@@ -46,7 +46,10 @@ from src.orchestration.backup_scheduler import (
     start_backup_scheduler,
 )
 from src.orchestration.engine_alert_watcher import start_engine_alert_watcher
-from src.orchestration.investor_reporting_scheduler import start_investor_reporting_scheduler
+from src.orchestration.investor_reporting_scheduler import (
+    investor_report_catch_up,
+    start_investor_reporting_scheduler,
+)
 from src.orchestration.job_schedule_store import apply_stored_overrides
 from src.orchestration.live_trading_scheduler import start_live_trading_scheduler
 from src.orchestration.market_data_scheduler import start_market_data_scheduler
@@ -247,6 +250,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     post_trade_review_scheduler = start_post_trade_review_scheduler(AsyncSessionLocal)
     investor_reporting_scheduler = start_investor_reporting_scheduler(AsyncSessionLocal)
+    # A Monday the machine was off made no report; once started, the missed weeks are written.
+    investor_report_catch_up_task = investor_report_catch_up(AsyncSessionLocal)
 
     # Phase 19 (docs/phase19-audit.md Part 1.2): registers every real
     # APScheduler instance so GET /api/v1/system/scheduled-jobs can read
@@ -291,6 +296,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     trading_holiday_task.cancel()
     backup_gauge_task.cancel()
     backup_catch_up_task.cancel()
+    investor_report_catch_up_task.cancel()
     for task in recovery_tasks:
         task.cancel()
     market_data_scheduler.shutdown(wait=False)
