@@ -188,12 +188,13 @@ async def test_a_refused_seed_never_opens_the_database(monkeypatch):
 async def test_the_watchers_first_look_comes_within_seconds_of_a_start(db_session_factory):
     from src.orchestration.engine_alert_watcher import (
         FIRST_LOOK_DELAY_SECONDS,
+        WATCH_JOB_ID,
         start_engine_alert_watcher,
     )
 
     scheduler = start_engine_alert_watcher(db_session_factory, redis=None, price_provider=None)  # type: ignore[arg-type]
     try:
-        [job] = scheduler.get_jobs()
+        job = scheduler.get_job(WATCH_JOB_ID)
         wait = (job.next_run_time - datetime.now(UTC)).total_seconds()
         assert 0 <= wait <= FIRST_LOOK_DELAY_SECONDS <= 10
     finally:

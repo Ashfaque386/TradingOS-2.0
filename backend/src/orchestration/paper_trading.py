@@ -68,6 +68,7 @@ from src.models.paper_position import PaperPosition
 from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.orchestration.engine_alerts import AlertCandidate, record_event_safely
 from src.orchestration.risk_gate import OrderIntentRejectedError, create_order_intent
+from src.orchestration.strategy_retirement import assert_strategy_tradeable
 
 logger = structlog.get_logger(__name__)
 
@@ -102,6 +103,7 @@ async def enroll_in_paper_trading(
     `src.engine.paper_trading.option_strategies`)."""
     if contract is not None and option_strategy is not None:
         raise ValueError("a subscription trades a future or an option strategy, not both")
+    await assert_strategy_tradeable(db, strategy_version_id)
     kind = "future" if contract is not None else "option" if option_strategy else "equity"
     subscription = PaperTradingSubscription(
         strategy_version_id=strategy_version_id,

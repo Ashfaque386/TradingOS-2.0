@@ -853,6 +853,10 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/strategies/{strategy_id}/deprecate": [
+    "PortfolioManager",
+    "SystemAdministrator"
+  ],
   "POST /api/v1/strategies/{strategy_id}/promote": [
     "PortfolioManager",
     "SystemAdministrator"

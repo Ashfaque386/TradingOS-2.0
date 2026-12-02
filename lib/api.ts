@@ -1397,6 +1397,10 @@ export const requestPromotion = (strategyId: string) =>
   apiPost<ApprovalRequestDto>(`/api/v1/strategies/${strategyId}/request-promotion`)
 export const promoteStrategy = (strategyId: string) =>
   apiPost<Strategy>(`/api/v1/strategies/${strategyId}/promote`)
+// Retire a strategy (any status but Deprecated). Refused (409) while any of its paper or live
+// subscriptions is still on; one way, and a retired strategy cannot be traded again.
+export const deprecateStrategy = (strategyId: string, reason: string) =>
+  apiPost<Strategy>(`/api/v1/strategies/${strategyId}/deprecate`, { reason })
 export const requestLiveEligibility = (strategyId: string) =>
   apiPost<ApprovalRequestDto>(`/api/v1/strategies/${strategyId}/request-live-eligibility`)
 // Sign a strategy off for live eligibility. With no override the gate is judged on the evidence the

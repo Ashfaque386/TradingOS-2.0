@@ -18,6 +18,7 @@ from src.api.schemas import (
     ApprovalRequestResponse,
     ApproveLiveEligibilityRequest,
     CreateStrategyRequest,
+    DeprecateStrategyRequest,
     GoLiveEvidenceResponse,
     GoLiveInputsResponse,
     GoLiveThresholdsResponse,
@@ -54,6 +55,12 @@ from src.orchestration.strategies import (
     CorrelationConstraintBreachedError,
     GoLiveGateNotPassedError,
 )
+from src.orchestration.strategy_retirement import (
+    StrategyAlreadyDeprecatedError,
+    StrategyNotFoundError,
+    StrategyStillTradingError,
+    deprecate_strategy,
+)
 from src.orchestration.transitions import ApprovalRequiredError
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
@@ -86,6 +93,8 @@ register_policy(
 )
 register_policy("POST", "/api/v1/strategies/{strategy_id}/request-promotion", roles=_OPERATOR_ROLES)
 register_policy("POST", "/api/v1/strategies/{strategy_id}/promote", roles=_OPERATOR_ROLES)
+# Retiring a strategy is the operators' call, like creating and promoting one.
+register_policy("POST", "/api/v1/strategies/{strategy_id}/deprecate", roles=_OPERATOR_ROLES)
 register_policy(
     "POST", "/api/v1/strategies/{strategy_id}/request-live-eligibility", roles=_LIVE_SIGNOFF_ROLES
 )
@@ -308,6 +317,27 @@ async def promote_strategy_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="Strategy is not in Backtesting status (or does not exist)",
         )
+    return await _load_strategy_response(db, strategy_id)
+
+
+@router.post("/{strategy_id}/deprecate")
+async def deprecate_strategy_endpoint(
+    strategy_id: uuid.UUID,
+    body: DeprecateStrategyRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role),
+) -> StrategyResponse:
+    """Retire a strategy (any status but Deprecated). Refused while any of its paper or live
+    subscriptions is still on; once retired it cannot be traded again. See
+    `src.orchestration.strategy_retirement`."""
+    try:
+        await deprecate_strategy(db, strategy_id, actor=current_user.email, reason=body.reason)
+    except StrategyNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (StrategyAlreadyDeprecatedError, StrategyStillTradingError) as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return await _load_strategy_response(db, strategy_id)
 
 

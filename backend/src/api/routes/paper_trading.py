@@ -95,6 +95,10 @@ from src.orchestration.paper_trading import (
     process_tick,
     run_daily_signal_generation,
 )
+from src.orchestration.strategy_retirement import (
+    StrategyDeprecatedError,
+    assert_strategy_tradeable,
+)
 
 router = APIRouter(prefix="/paper-trading", tags=["paper-trading"])
 
@@ -328,13 +332,14 @@ async def enroll_subscription_endpoint(
     if body.instrument_kind == "option":
         await _check_options_listed(provider, body.symbol)
     try:
+        await assert_strategy_tradeable(db, body.strategy_version_id)
         await assert_no_active_duplicate(
             db,
             strategy_version_id=body.strategy_version_id,
             symbol=body.symbol,
             instrument_kind=body.instrument_kind,
         )
-    except SubscriptionStateError as exc:
+    except (StrategyDeprecatedError, SubscriptionStateError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     subscription = await enroll_in_paper_trading(
         db,

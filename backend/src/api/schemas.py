@@ -884,6 +884,10 @@ class ApproveLiveEligibilityRequest(BaseModel):
     override: GoLiveOverride | None = None
 
 
+class DeprecateStrategyRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class OrderIntentRequest(BaseModel):
     mode: KillSwitchMode
     symbol: str = Field(min_length=1, max_length=32)

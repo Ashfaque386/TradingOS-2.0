@@ -16,6 +16,7 @@ import {
   reviewSuggestion,
   submitSuggestion,
 } from '@/lib/api'
+import { DeprecatePanel } from '@/components/strategies/deprecate-panel'
 import { GoLiveEvidencePanel } from '@/components/strategies/go-live-evidence'
 import { LiveTradingPanel } from '@/components/strategies/live-trading-panel'
 import { ShadowModePanel } from '@/components/strategies/shadow-mode-panel'
@@ -148,11 +149,12 @@ export function StrategyReview({
       {tab === 'Options Legs' && <div className="review-content"><div className="flex items-center justify-between"><div><p className="eyebrow">DEFINED RISK STRUCTURE</p><h2 className="mt-2">Options legs</h2></div>{latestVersion?.options_legs && <Badge tone="green"><ShieldCheck className="size-3" /> {String((latestVersion.options_legs as Record<string, unknown>).naked_scan_status ?? 'grounded')}</Badge>}</div><pre className="strategy-code mt-4"><code>{latestVersion?.options_legs ? JSON.stringify(latestVersion.options_legs, null, 2) : 'No options legs recorded for this version.'}</code></pre></div>}
       {tab === 'Shadow Mode' && <ShadowModePanel strategyId={strategy.id} defaultSymbol="" canRun={canOperate || canSignOffLive} />}
       {tab === 'Lifecycle' && <div className="review-content">
-        <div className="readiness-banner"><Gauge className="size-5" /><div><strong>Current stage: {stage}</strong><p>Advance this strategy through the real pipeline gates below.</p></div></div>
+        <div className="readiness-banner"><Gauge className="size-5" /><div><strong>Current stage: {stage}</strong><p>{stage === 'Deprecated' ? 'Retired: it cannot be traded again. Its history stays for reference.' : 'Advance this strategy through the real pipeline gates below.'}</p></div></div>
         {canOperate && stage === 'Backtesting' && <div className="mt-4 flex gap-2"><button disabled={busy} onClick={() => handleLifecycleAction('request-promotion')} className="button-secondary">Request promotion to paper trading</button><button disabled={busy} onClick={() => handleLifecycleAction('promote')} className="button-primary"><Check className="size-3" />Promote (after approval)</button></div>}
         {canSignOffLive && stage === 'Paper Trading' && <div className="mt-4"><button disabled={busy} onClick={() => handleLifecycleAction('request-live')} className="button-secondary">Request live-eligibility sign-off</button></div>}
         {(stage === 'Paper Trading' || stage === 'Live Eligible') && <GoLiveEvidencePanel strategyId={strategy.id} stage={stage} canSignOff={canSignOffLive} onChanged={() => void reloadAll()} />}
         {(stage === 'Live Eligible' || stage === 'Live') && <LiveTradingPanel strategyId={strategy.id} canOperate={canOperate} canSignOffLive={canSignOffLive} />}
+        {canOperate && stage !== 'Deprecated' && <DeprecatePanel strategyId={strategy.id} strategyName={strategy.name} onDone={() => void reloadAll()} />}
         {!canOperate && !canSignOffLive && <p className="mt-4 text-xs text-muted-foreground">Your role has read-only access to lifecycle actions.</p>}
       </div>}
     </div>

@@ -62,6 +62,7 @@ from src.models.paper_position import PaperPosition
 from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.orchestration.paper_trading import _get_or_create_position, _persist_fill
 from src.orchestration.risk_gate import OrderIntentRejectedError, create_order_intent
+from src.orchestration.strategy_retirement import is_version_deprecated
 
 logger = structlog.get_logger(__name__)
 
@@ -758,6 +759,10 @@ async def activate_subscription(
     subscription = await _load(db, subscription_id)
     if subscription.is_active:
         raise SubscriptionStateError(f"the {subscription.symbol} subscription is already active")
+    if await is_version_deprecated(db, subscription.strategy_version_id):
+        raise SubscriptionStateError(
+            f"the {subscription.symbol} subscription's strategy is deprecated and cannot be traded"
+        )
     # (This subscription is inactive here, so it cannot match its own duplicate check.)
     await assert_no_active_duplicate(
         db,

@@ -38,6 +38,11 @@ from src.observability.metrics import (
     engine_alert_watch_last_success_timestamp_seconds,
     engine_alerts_open,
 )
+from src.orchestration.alertmanager_reconcile import (
+    RECONCILE_INTERVAL_SECONDS,
+    RECONCILE_JOB_ID,
+    reconcile_alertmanager_episodes,
+)
 from src.orchestration.engine_alerts import (
     SEVERITY_RANK,
     AlertCandidate,
@@ -167,6 +172,18 @@ def start_engine_alert_watcher(
         # that stopped long ago; with only `for: 2m` between a restart and the alert, a slow first
         # look raised a false critical on rebuilds (seen 2026-11-18).
         next_run_time=datetime.now(UTC) + timedelta(seconds=FIRST_LOOK_DELAY_SECONDS),
+    )
+    # Prometheus-raised episodes close on Alertmanager's "resolved"; this closes one whose resolved
+    # message was lost (src.orchestration.alertmanager_reconcile).
+    scheduler.add_job(
+        with_job_correlation_id(RECONCILE_JOB_ID, reconcile_alertmanager_episodes),
+        "interval",
+        seconds=RECONCILE_INTERVAL_SECONDS,
+        args=[session_factory],
+        id=RECONCILE_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
     scheduler.start()
     return scheduler

@@ -345,7 +345,9 @@ async def test_the_watcher_is_one_job_a_minute_that_never_overlaps_itself(db_ses
 
     scheduler = start_engine_alert_watcher(db_session_factory, redis=None, price_provider=None)  # type: ignore[arg-type]
     try:
-        [job] = scheduler.get_jobs()
+        # Beside it, since 2026-12-03, the Alertmanager reconcile (test_alertmanager_reconcile.py).
+        assert {job.id for job in scheduler.get_jobs()} == {WATCH_JOB_ID, "alertmanager_reconcile"}
+        job = scheduler.get_job(WATCH_JOB_ID)
         assert job.id == WATCH_JOB_ID == "engine_alert_watch"
         assert job.trigger.interval.total_seconds() == WATCH_INTERVAL_SECONDS == 60
         assert job.max_instances == 1  # a slow look is not started again on top of itself
