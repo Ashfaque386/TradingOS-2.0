@@ -15,3 +15,7 @@ overrides:
   'source-map-js@<1.2.2': '>=1.2.2'
   'browserslist@<4.28.7': '>=4.28.7'
   'baseline-browser-mapping@<2.11.0': '>=2.11.0'
+  # Not Next: @react-three/drei depends on cross-env 7, which pins cross-spawn ^7.0.1; 7.0.x has a
+  # critical advisory (GHSA-ghv9-86vm-4v8m, command injection when spawning a Windows batch file),
+  # fixed in 7.1.0. The console never runs cross-env, but the audit counts it as a production dep.
+  'cross-spawn@<7.1.0': '>=7.1.0 <8'
