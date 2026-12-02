@@ -9,7 +9,7 @@ dependencies = [
     # starlette>=1.3.1) -- closed in Phase 26's dependency-CVE pass,
     # docs/phase20-old-vs-new-comparison.md item 28, by bumping FastAPI to
     # the version whose own pin resolves a fixed starlette.
-    "fastapi>=0.141,<0.163",
+    "fastapi>=0.141,<0.166",
     "uvicorn[standard]>=0.32,<0.55",
     # [asyncio] is the extra that installs greenlet, which the async engine needs. SQLAlchemy 2.0
     # brought it unasked; 2.1 does not, so a bump to 2.1 failed every import of the async engine.
@@ -59,7 +59,7 @@ dependencies = [
     "scikit-learn>=1.5,<1.10",
     # >=1.35: the Rust core compiled into 1.7 carried crates with published advisories (zip, quinn-proto,
     # rustls-webpki, pyo3: Trivy reports them from the wheel's Cargo.lock); 1.35 ships fixed ones.
-    "temporalio>=1.35,<1.37",
+    "temporalio>=1.35,<1.38",
     # Phase 7 (Build Spec §11): autonomous daily-cron + intraday-interval
     # scheduling for the paper trading engine.
     "apscheduler>=3.10,<3.12",
@@ -70,7 +70,7 @@ dependencies = [
     # Phase 8 (Build Spec §13): real httpx-calling broker adapters
     # (Zerodha Kite Connect, Upstox) -- moved out of dev-only now that
     # it's exercised by non-test code, not just FastAPI's TestClient.
-    "httpx>=0.27,<0.29",
+    "httpx>=0.27,<0.30",
     # Phase 8 (Build Spec §3, §20): the encrypted local secrets store for
     # broker credentials. src/security/secrets_store.py imports
     # cryptography.fernet directly, so it is a direct dependency, not
