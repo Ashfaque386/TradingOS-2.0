@@ -88,6 +88,39 @@ groups:
             No usable data lake backup is newer than BACKUP_STALE_AFTER_HOURS. The lake can be
             refetched, but a backup saves the time. Settings > System and backups shows what exists.
 
+  - name: tradingos-audit-archive
+    rules:
+      # The backend sets tradingos_audit_archive_failing from src/orchestration/audit_scheduler.py:
+      # 1 while the job's last run failed, 0 after a run succeeds. From 2026-11-20 to 2026-12-03 a
+      # torn write left the archive unreadable, both jobs failed every run, and only the backend
+      # log showed it. The sweep runs every 5 minutes, so 15 minutes is three failed runs in a row.
+      - alert: AuditArchiveSweepFailing
+        expr: tradingos_audit_archive_failing{job="sweep"} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "New audit entries are not reaching the audit archive"
+          description: >-
+            The audit archive sweep has failed for 15 minutes, so new audit entries are only in
+            the database. Check the backend logs for audit_archival_sweep errors; the archive is
+            audit_archive/audit_log.ndjson on the backend.
+
+      # The divergence check runs hourly. It sets 1 when it cannot run, or when it finds the
+      # archive's chain broken or different from the database: either way the audit trail can no
+      # longer be shown to be untouched.
+      - alert: AuditArchiveCheckFailing
+        expr: tradingos_audit_archive_failing{job="divergence"} == 1
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The audit archive check failed or found a difference"
+          description: >-
+            The hourly comparison of the audit archive with the database either could not run or
+            found them apart. A difference is also written to the audit log as
+            audit.divergence_detected. "Run verification" on the Audit Log page runs it on demand.
+
   - name: tradingos-latency-budgets
     rules:
       - alert: OrderDispatchLatencyBudgetBreached

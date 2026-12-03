@@ -6,10 +6,13 @@ copy -- this phase's explicit acceptance criterion.
 import json
 import subprocess
 
+import pytest
+
 from src.audit.archive import (
     append_entries_to_archive,
     last_archived_sequence,
     read_all_archived_entries,
+    repair_torn_tail,
     run_archival_sweep,
     verify_archive_chain_divergence,
 )
@@ -177,3 +180,77 @@ async def test_append_entries_to_archive_no_entries_is_a_no_op(tmp_path):
     result = append_entries_to_archive(tmp_path, [])
     assert result.entries_archived == 0
     assert not (tmp_path / "audit_log.ndjson").exists()
+
+
+# --- A torn write (2026-12-03) -------------------------------------------------------------
+# On 2026-11-20 the live archive was left with 784 NUL bytes after sequence 856: an append that
+# extended the file but never got its data onto disk. Every sweep and divergence check then
+# failed on them, for 13 days, with nothing but a log line to show it.
+
+
+async def _archive_two_entries(db_session_factory, tmp_path):
+    async with db_session_factory() as db:
+        await write_audit_entry(db, actor="alice", action="a")
+        await write_audit_entry(db, actor="bob", action="b")
+        await db.commit()
+    async with db_session_factory() as db:
+        await run_archival_sweep(db, tmp_path)
+    return tmp_path / "audit_log.ndjson"
+
+
+async def test_a_sweep_cuts_off_a_torn_tail_of_zeros_and_carries_on(db_session_factory, tmp_path):
+    path = await _archive_two_entries(db_session_factory, tmp_path)
+    intact = path.read_bytes()
+    with path.open("ab") as f:
+        f.write(b"\x00" * 784)
+    async with db_session_factory() as db:
+        await write_audit_entry(db, actor="carol", action="c")
+        await db.commit()
+
+    async with db_session_factory() as db:
+        result = await run_archival_sweep(db, tmp_path)
+
+    assert result.torn_tail_bytes_removed == 784
+    assert result.entries_archived == 1
+    data = path.read_bytes()
+    assert b"\x00" not in data
+    assert data.startswith(intact)
+    assert [e.sequence for e in read_all_archived_entries(tmp_path)] == [1, 2, 3]
+
+
+async def test_the_divergence_check_reads_past_a_torn_tail_before_any_repair(
+    db_session_factory, tmp_path
+):
+    path = await _archive_two_entries(db_session_factory, tmp_path)
+    with path.open("ab") as f:
+        f.write(b"\x00" * 16)
+
+    assert last_archived_sequence(tmp_path) == 2
+    async with db_session_factory() as db:
+        result = await verify_archive_chain_divergence(db, tmp_path)
+    assert result.diverged is False
+    assert path.read_bytes().endswith(b"\x00" * 16)  # reading never changes the file
+
+
+async def test_a_tail_that_is_not_all_zeros_is_left_alone_and_still_fails(
+    db_session_factory, tmp_path
+):
+    # Half an entry, or anything else, is not a recognised torn write: it might be tampering,
+    # so it is neither cut off nor skipped.
+    path = await _archive_two_entries(db_session_factory, tmp_path)
+    with path.open("ab") as f:
+        f.write(b'{"sequence": 3, "act\x00\x00')
+    before = path.read_bytes()
+
+    assert repair_torn_tail(tmp_path) == 0
+    assert path.read_bytes() == before
+    with pytest.raises(json.JSONDecodeError):
+        read_all_archived_entries(tmp_path)
+
+
+def test_repairing_an_archive_that_does_not_exist_or_is_whole_changes_nothing(tmp_path):
+    assert repair_torn_tail(tmp_path) == 0
+    path = tmp_path / "audit_log.ndjson"
+    path.write_bytes(b'{"a": 1}\n')
+    assert repair_torn_tail(tmp_path) == 0
+    assert path.read_bytes() == b'{"a": 1}\n'

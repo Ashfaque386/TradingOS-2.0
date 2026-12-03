@@ -164,6 +164,18 @@ backup_stale = Gauge(
 )
 
 
+# Audit archive (src.orchestration.audit_scheduler): 1 while the job's last run failed, 0 after
+# it succeeds; for the divergence check, a run that finds the archive and the database apart
+# also sets 1. Without it, a stuck archive is only visible in the backend log (2026-11-20 to
+# 2026-12-03, a torn write made both jobs fail every run and nothing alerted).
+audit_archive_failing = Gauge(
+    "tradingos_audit_archive_failing",
+    "1 if the audit archive job's last run failed (or, for the divergence check, found a "
+    "divergence), 0 if it succeeded, by job (sweep, divergence)",
+    labelnames=("job",),
+)
+
+
 def render_latest_metrics() -> tuple[bytes, str]:
     return generate_latest(), CONTENT_TYPE_LATEST
 

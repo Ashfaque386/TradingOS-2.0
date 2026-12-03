@@ -108,7 +108,8 @@ cluster, so the restored database is used as it is.
 The audit archive is an independent, append-only copy of the audit chain. A restore to an earlier backup leaves the
 archive **ahead of the database**: it holds entries the restored database no longer has. The hourly divergence check
 will say so (`sequence N exists in the archive but not in the live DB`) and write an audit entry for it. That is the
-audit trail doing its job: it records that history was lost, and when.
+audit trail doing its job: it records that history was lost, and when. It also raises the critical
+`AuditArchiveCheckFailing` alert, which stays on until the step below is done and the next hourly check passes.
 
 To start a consistent archive from the restored database, keep the old one as evidence and let a new one begin:
 

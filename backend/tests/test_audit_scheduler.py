@@ -1,0 +1,92 @@
+"""The audit archive's two jobs report how they went on a gauge that two alert rules read
+(observability/prometheus/alert_rules.yml), and a sweep that repairs a torn write records it.
+
+From 2026-11-20 to 2026-12-03 a torn write left the live archive unreadable; both jobs failed on
+every run and nothing but the backend log showed it.
+"""
+
+from pathlib import Path
+
+import pytest
+from prometheus_client import REGISTRY
+from sqlalchemy import select
+
+from src.audit.archive import run_archival_sweep
+from src.audit.service import write_audit_entry
+from src.models.audit_log import AuditLog
+from src.orchestration.audit_scheduler import run_archival_sweep_job, run_divergence_check_job
+
+
+def _failing(job: str) -> float | None:
+    return REGISTRY.get_sample_value("tradingos_audit_archive_failing", {"job": job})
+
+
+async def _one_entry_archived(db_session_factory, tmp_path: Path) -> Path:
+    async with db_session_factory() as db:
+        await write_audit_entry(db, actor="alice", action="a")
+        await db.commit()
+    async with db_session_factory() as db:
+        await run_archival_sweep(db, tmp_path)
+    return tmp_path / "audit_log.ndjson"
+
+
+async def test_a_sweep_that_fails_sets_the_gauge_and_one_that_succeeds_clears_it(
+    db_session_factory, tmp_path
+):
+    path = await _one_entry_archived(db_session_factory, tmp_path)
+    with path.open("ab") as f:
+        f.write(b"not an entry\n")
+
+    with pytest.raises(ValueError):
+        await run_archival_sweep_job(db_session_factory, tmp_path)
+    assert _failing("sweep") == 1
+
+    path.write_bytes(path.read_bytes().removesuffix(b"not an entry\n"))
+    await run_archival_sweep_job(db_session_factory, tmp_path)
+    assert _failing("sweep") == 0
+
+
+async def test_a_sweep_that_repairs_a_torn_tail_writes_it_to_the_audit_log(
+    db_session_factory, tmp_path
+):
+    path = await _one_entry_archived(db_session_factory, tmp_path)
+    with path.open("ab") as f:
+        f.write(b"\x00" * 40)
+
+    await run_archival_sweep_job(db_session_factory, tmp_path)
+
+    async with db_session_factory() as db:
+        rows = (
+            (
+                await db.execute(
+                    select(AuditLog).where(AuditLog.action == "audit.archive_torn_tail_repaired")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert [(r.actor, r.details) for r in rows] == [("system", {"bytes_removed": 40})]
+    assert b"\x00" not in path.read_bytes()
+    assert _failing("sweep") == 0
+
+
+async def test_the_divergence_check_sets_the_gauge_when_it_finds_a_difference_or_cannot_run(
+    db_session_factory, tmp_path
+):
+    path = await _one_entry_archived(db_session_factory, tmp_path)
+    await run_divergence_check_job(db_session_factory, tmp_path)
+    assert _failing("divergence") == 0
+
+    original = path.read_bytes()
+    path.write_bytes(original.replace(b'"actor": "alice"', b'"actor": "mallory"'))
+    await run_divergence_check_job(db_session_factory, tmp_path)
+    assert _failing("divergence") == 1
+
+    path.write_bytes(original)
+    await run_divergence_check_job(db_session_factory, tmp_path)
+    assert _failing("divergence") == 0
+
+    path.write_bytes(original + b"not an entry\n")
+    with pytest.raises(ValueError):
+        await run_divergence_check_job(db_session_factory, tmp_path)
+    assert _failing("divergence") == 1

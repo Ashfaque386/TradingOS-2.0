@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.audit.archive import run_archival_sweep, verify_archive_chain_divergence
 from src.audit.service import write_audit_entry
 from src.observability.correlation import with_job_correlation_id
+from src.observability.metrics import audit_archive_failing
 
 logger = structlog.get_logger(__name__)
 
@@ -39,8 +40,23 @@ DIVERGENCE_CHECK_JOB_ID = "audit_divergence_check"
 async def run_archival_sweep_job(
     session_factory: async_sessionmaker[AsyncSession], archive_root: Path
 ) -> None:
-    async with session_factory() as db:
-        result = await run_archival_sweep(db, archive_root)
+    try:
+        async with session_factory() as db:
+            result = await run_archival_sweep(db, archive_root)
+            if result.torn_tail_bytes_removed:
+                # The repair changes the archive file, so it is recorded like any other change.
+                await write_audit_entry(
+                    db,
+                    actor="system",
+                    action="audit.archive_torn_tail_repaired",
+                    entity_type="audit_log",
+                    details={"bytes_removed": result.torn_tail_bytes_removed},
+                )
+                await db.commit()
+    except Exception:
+        audit_archive_failing.labels("sweep").set(1)
+        raise
+    audit_archive_failing.labels("sweep").set(0)
     if result.entries_archived:
         logger.info("audit.archival_sweep_ran", entries_archived=result.entries_archived)
 
@@ -48,8 +64,19 @@ async def run_archival_sweep_job(
 async def run_divergence_check_job(
     session_factory: async_sessionmaker[AsyncSession], archive_root: Path
 ) -> None:
+    try:
+        await _check_divergence(session_factory, archive_root)
+    except Exception:
+        audit_archive_failing.labels("divergence").set(1)
+        raise
+
+
+async def _check_divergence(
+    session_factory: async_sessionmaker[AsyncSession], archive_root: Path
+) -> None:
     async with session_factory() as db:
         result = await verify_archive_chain_divergence(db, archive_root)
+        audit_archive_failing.labels("divergence").set(1 if result.diverged else 0)
         if result.diverged:
             logger.error(
                 "audit.chain_divergence_detected",

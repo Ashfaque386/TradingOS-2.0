@@ -120,6 +120,22 @@ def test_the_backup_rules_read_a_gauge_the_backend_really_exposes():
     assert "# TYPE tradingos_backup_newest_ok_age_seconds gauge" in exposed
 
 
+def test_the_audit_archive_rules_read_a_gauge_the_backend_really_exposes():
+    rules = {r["alert"]: r for group in RULES["groups"] for r in group["rules"]}
+    exposed = render_latest_metrics()[0].decode()
+
+    assert rules["AuditArchiveSweepFailing"]["labels"]["severity"] == "warning"
+    assert rules["AuditArchiveCheckFailing"]["labels"]["severity"] == "critical"
+    assert (
+        'tradingos_audit_archive_failing{job="sweep"}' in rules["AuditArchiveSweepFailing"]["expr"]
+    )
+    assert (
+        'tradingos_audit_archive_failing{job="divergence"}'
+        in rules["AuditArchiveCheckFailing"]["expr"]
+    )
+    assert "# TYPE tradingos_audit_archive_failing gauge" in exposed
+
+
 def test_every_alert_rule_carries_a_severity_the_webhook_understands():
     rules = [r for group in RULES["groups"] for r in group["rules"]]
 

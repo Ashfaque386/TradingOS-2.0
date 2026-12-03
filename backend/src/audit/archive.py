@@ -106,17 +106,53 @@ def _try_make_append_only(path: Path) -> bool:
         return False
 
 
+def _torn_tail_length(data: bytes) -> int:
+    """How many bytes after the last complete line are left over from an append that was cut
+    off, counting only a tail made of NUL bytes and nothing else.
+
+    A machine that loses power or sleeps mid-append can leave the file extended with zeros
+    that never got their data (seen live: 784 NUL bytes after sequence 856 on 2026-11-20,
+    after which every sweep and divergence check failed on them for 13 days). Zeros carry no
+    entry, so they can go. Anything else after the last newline (half a JSON object, stray
+    text) is not recognised as a torn write and is left for the reader to fail on, loudly.
+    """
+    cut = data.rfind(b"\n") + 1
+    tail = data[cut:]
+    return len(tail) if tail and tail.count(0) == len(tail) else 0
+
+
+def repair_torn_tail(archive_root: Path) -> int:
+    """Cut a NUL-only torn tail (see `_torn_tail_length`) off the archive, back to its last
+    complete line. Returns the number of bytes removed, 0 when there was nothing to repair.
+
+    Raises `OSError` when the file cannot be truncated (`chattr +a` is set on it): the sweep
+    must then stop rather than append after the zeros, which would spoil the next line too.
+    """
+    path = _archive_path(archive_root)
+    if not path.exists():
+        return 0
+    data = path.read_bytes()
+    removed = _torn_tail_length(data)
+    if removed:
+        with path.open("r+b") as f:
+            f.truncate(len(data) - removed)
+        logger.warning("audit.archive_torn_tail_repaired", path=str(path), bytes_removed=removed)
+    return removed
+
+
 def read_all_archived_entries(archive_root: Path) -> list[AuditChainEntry]:
     path = _archive_path(archive_root)
     if not path.exists():
         return []
-    entries = []
-    with path.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                entries.append(_json_line_to_entry(line))
-    return entries
+    data = path.read_bytes()
+    # A torn tail is not an entry. Skipping it here lets the divergence check verify what is
+    # really archived even before the next sweep has repaired the file.
+    data = data[: len(data) - _torn_tail_length(data)]
+    return [
+        _json_line_to_entry(line.strip())
+        for line in data.decode("utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def last_archived_sequence(archive_root: Path) -> int:
@@ -128,6 +164,7 @@ def last_archived_sequence(archive_root: Path) -> int:
 class ArchivalSweepResult:
     entries_archived: int
     made_append_only: bool | None  # None: file already existed, attribute not re-attempted
+    torn_tail_bytes_removed: int = 0
 
 
 def append_entries_to_archive(archive_root: Path, entries: list[AuditLog]) -> ArchivalSweepResult:
@@ -161,12 +198,19 @@ def append_entries_to_archive(archive_root: Path, entries: list[AuditLog]) -> Ar
 
 
 async def run_archival_sweep(db: AsyncSession, archive_root: Path) -> ArchivalSweepResult:
+    # Repair first: appending after a torn tail would glue the next entry onto the zeros.
+    torn_tail_bytes_removed = repair_torn_tail(archive_root)
     since_sequence = last_archived_sequence(archive_root)
     result = await db.execute(
         select(AuditLog).where(AuditLog.sequence > since_sequence).order_by(AuditLog.sequence)
     )
     new_rows = list(result.scalars().all())
-    return append_entries_to_archive(archive_root, new_rows)
+    appended = append_entries_to_archive(archive_root, new_rows)
+    return ArchivalSweepResult(
+        entries_archived=appended.entries_archived,
+        made_append_only=appended.made_append_only,
+        torn_tail_bytes_removed=torn_tail_bytes_removed,
+    )
 
 
 @dataclass(frozen=True, slots=True)
