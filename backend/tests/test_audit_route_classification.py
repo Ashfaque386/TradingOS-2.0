@@ -312,6 +312,10 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         X,
         f"{REFUSALS}::test_approving_live_eligibility_for_a_strategy_not_in_paper_trading_is_refused",
     ),
+    ("POST", "/strategies/{strategy_id}/deprecate"): (
+        X,
+        "tests/test_strategy_retirement.py::test_the_route_retires_it_and_says_why_it_will_not",
+    ),
     ("POST", "/system/scheduled-jobs/{scheduler_name}/{job_id}/run-now"): (N, "triggers a job"),
     ("PUT", "/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule"): (S, "saves a schedule"),
     ("DELETE", "/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule"): (
