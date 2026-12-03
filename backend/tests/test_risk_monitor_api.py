@@ -89,7 +89,7 @@ async def test_evaluating_live_without_a_starting_capital_cannot_be_judged(clien
     resp = await client.post("/api/v1/kill-switch/live/evaluate", headers=headers)
 
     assert resp.json()["outcome"] == "cannot_evaluate"
-    assert "LIVE_STARTING_CAPITAL is not set" in resp.json()["snapshot"]["note"]
+    assert "live starting capital is not set" in resp.json()["snapshot"]["note"]
 
 
 @pytest.mark.parametrize("role", [UserRole.PORTFOLIO_MANAGER, UserRole.READ_ONLY_AUDITOR])

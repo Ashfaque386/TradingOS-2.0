@@ -187,6 +187,18 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("PUT", "/settings/llm-providers/{provider}/default-model"): (S, "saves a default model"),
     ("POST", "/settings/llm-providers/{provider}/test"): (N, "tests a connection"),
+    ("PUT", "/settings/operating-values/{key}"): (S, "saves an operating value"),
+    ("DELETE", "/settings/operating-values/{key}"): (
+        X,
+        "tests/test_operator_settings.py::"
+        "test_restoring_a_value_that_was_never_changed_is_a_409_and_not_audited",
+    ),
+    ("POST", "/settings/nse-holidays"): (N, "adds a holiday (the same date again is a 409)"),
+    ("DELETE", "/settings/nse-holidays/{day}"): (
+        X,
+        "tests/test_nse_holiday_settings.py::"
+        "test_removing_a_holiday_makes_the_day_a_trading_day_again_and_a_repeat_is_a_404",
+    ),
     ("POST", "/market-data/ingest/daily"): (N, "triggers a job"),
     ("POST", "/market-data/ingest/intraday"): (N, "triggers a job"),
     ("POST", "/market-data/ingest/corporate-actions"): (N, "triggers a job"),

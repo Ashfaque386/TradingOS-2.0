@@ -178,6 +178,25 @@ def _forget_job_default_schedules():
     forget_defaults()
 
 
+@pytest.fixture(autouse=True)
+def _restore_operator_settings():
+    """A value saved in Settings > Operating values is set on the one shared settings instance, and
+    a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after
+    each test so neither leaks into the next."""
+    from src.core.operator_settings import OPERATING_VALUES, forget_defaults
+    from src.data.nse_calendar import set_settings_holidays
+
+    settings = get_settings()
+    saved = {entry.key: getattr(settings, entry.key) for entry in OPERATING_VALUES}
+    forget_defaults()
+    set_settings_holidays({})
+    yield
+    for key, value in saved.items():
+        setattr(settings, key, value)
+    forget_defaults()
+    set_settings_holidays({})
+
+
 @pytest_asyncio.fixture
 async def client(
     db_session_factory: async_sessionmaker[AsyncSession],

@@ -15,9 +15,11 @@ from src.brokers.factory import get_live_adapter
 from src.brokers.tick_source import get_tick_source
 from src.core.config import get_settings
 from src.core.db import AsyncSessionLocal
+from src.core.operator_settings import apply_stored as apply_stored_operating_values
 from src.core.redis_client import get_redis
 from src.core.security import warn_if_signing_key_weak
 from src.data.market_data_factory import get_market_data_provider
+from src.data.nse_holiday_store import load_at_startup as load_settings_holidays
 from src.data.price_provider import build_signal_price_provider
 from src.engine.paper_trading.depth import build_order_book_provider
 from src.engine.risk.compliance import ReferenceTableRegulatoryDataProvider
@@ -89,6 +91,20 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             version=result.version_id,
             errors=result.errors,
         )
+
+    # What the operator set in Settings (operating values, NSE holidays) goes on before any
+    # scheduler starts, since they read it. Neither may stop the app starting: the values then stay
+    # on their defaults, and the log says why.
+    try:
+        applied_values = await apply_stored_operating_values(AsyncSessionLocal)
+        if applied_values:
+            logger.info("operator_settings.applied", keys=applied_values)
+    except Exception:  # noqa: BLE001 - the defaults apply instead
+        logger.exception("operator_settings.not_applied")
+    try:
+        await load_settings_holidays(AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 - the calendar keeps its fixed and file holidays
+        logger.exception("nse_holidays.not_loaded")
 
     try:
         async with AsyncSessionLocal() as session:

@@ -66,7 +66,7 @@ async def test_while_the_market_is_open_both_modes_are_read(
     paper = next(r for r in rows if r.mode == "paper")
     assert paper.equity == 100_000.0
     live = next(r for r in rows if r.mode == "live")
-    assert live.equity is None  # no LIVE_STARTING_CAPITAL: a gap, stored as one
+    assert live.equity is None  # no live starting capital: a gap, stored as one
 
 
 async def test_while_the_market_is_shut_the_interval_job_reads_nothing(

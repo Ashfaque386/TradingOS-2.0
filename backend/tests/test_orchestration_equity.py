@@ -140,7 +140,7 @@ async def test_live_without_a_starting_capital_is_unknown(db_session_factory, re
 
     assert sample.mode == "live"
     assert sample.equity is None
-    assert "LIVE_STARTING_CAPITAL is not set" in sample.note
+    assert "live starting capital is not set" in sample.note
 
 
 async def test_live_with_a_starting_capital_is_measured_from_the_ledger(

@@ -123,3 +123,22 @@ def test_the_shipped_calendar_file_knows_the_2026_movable_holidays():
     assert date(2026, 3, 3) in days  # Holi
     assert date(2026, 11, 10) in days  # Diwali-Balipratipada
     assert all(day.weekday() < 5 for day in days if day.year == 2026)  # weekdays only
+
+
+def test_holidays_entered_in_settings_join_the_file_and_are_labelled_as_such(tmp_path):
+    from src.data.nse_calendar import SOURCE_SETTINGS, set_settings_holidays
+
+    calendar = tmp_path / "holidays.json"
+    _write(calendar, [{"date": "2027-11-09", "name": "Diwali-Balipratipada"}])
+    set_settings_holidays({date(2027, 3, 22): "Holi", date(2027, 11, 9): "Balipratipada"})
+
+    assert load_extra_holiday_entries(calendar) == {
+        date(2027, 3, 22): "Holi",
+        date(2027, 11, 9): "Balipratipada",  # the name entered in Settings wins
+    }
+    sources = {h.day: h.source for h in holidays_for_year(2027, path=calendar)}
+    assert sources[date(2027, 3, 22)] == SOURCE_SETTINGS
+    assert sources[date(2027, 11, 9)] == SOURCE_SETTINGS
+    assert sources[date(2027, 1, 26)] == SOURCE_FIXED
+    assert calendar_file_covers_year(2028, path=calendar) is False
+    assert is_nse_trading_day(date(2027, 3, 22)) is False

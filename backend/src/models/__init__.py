@@ -34,7 +34,9 @@ from src.models.live_position import LivePosition
 from src.models.live_trading_subscription import LiveTradingSubscription
 from src.models.market_data_provenance import MarketDataProvenance
 from src.models.memory_settings import MemorySettings
+from src.models.nse_holiday import NseHoliday
 from src.models.operator_guidance import OperatorGuidance
+from src.models.operator_setting import OperatorSetting
 from src.models.optimization_run import OptimizationRun
 from src.models.order import Order
 from src.models.organization_run import (
@@ -109,7 +111,9 @@ __all__ = [
     "LiveTradingSubscription",
     "MarketDataProvenance",
     "MemorySettings",
+    "NseHoliday",
     "OperatorGuidance",
+    "OperatorSetting",
     "OptimizationRun",
     "Order",
     "OrganizationRun",

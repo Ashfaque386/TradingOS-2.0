@@ -315,7 +315,8 @@ export type AttentionItem = {
   action: 'close' | 'activate' | 'deactivate' | null
 }
 
-/** The backend's PAPER_STALE_PRICE_SECONDS default; the shared fixture pins the two together. */
+/** The backend's default for the stale-price limit; the shared fixture pins the two together. The
+ * value in force is read from Settings > Operating values, this until it has loaded. */
 export const STALE_PRICE_SECONDS = 120
 const SEVERITY_ORDER = { critical: 0, warning: 1, info: 2 } as const
 
@@ -327,8 +328,13 @@ export function subscriptionName(sub: Pick<PaperSubscription, 'symbol' | 'instru
 }
 
 /** Everything an operator should look at, most urgent first. `marketOpen` decides whether a price
- * that has stopped moving is a problem (a shut market is not). */
-export function attentionItems(subs: PaperSubscription[], marketOpen: boolean): AttentionItem[] {
+ * that has stopped moving is a problem (a shut market is not). `staleAfterSeconds` is the server's
+ * current limit (Settings > Operating values), so the screen and the engine alert agree after a change. */
+export function attentionItems(
+  subs: PaperSubscription[],
+  marketOpen: boolean,
+  staleAfterSeconds: number = STALE_PRICE_SECONDS,
+): AttentionItem[] {
   const items: AttentionItem[] = []
   for (const sub of subs) {
     const name = subscriptionName(sub)
@@ -386,7 +392,7 @@ export function attentionItems(subs: PaperSubscription[], marketOpen: boolean): 
       sub.is_active &&
       sub.state === 'active' &&
       sub.last_tick !== null &&
-      sub.last_tick.age_seconds > STALE_PRICE_SECONDS
+      sub.last_tick.age_seconds > staleAfterSeconds
     ) {
       items.push({
         id: `${sub.id}:stale`,

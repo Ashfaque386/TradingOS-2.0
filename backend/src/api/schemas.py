@@ -2076,3 +2076,44 @@ class SystemVitalsResponse(BaseModel):
     latency: LatencyVitals
     market: MarketVitals
     as_of: str
+
+
+class OperatingValueResponse(BaseModel):
+    """One value in Settings > Operating values (src.core.operator_settings)."""
+
+    key: str
+    group: str
+    group_label: str
+    label: str
+    help: str
+    kind: Literal["number", "integer", "choice"]
+    unit: str | None
+    minimum: float | None
+    maximum: float | None
+    choices: list[str]
+    nullable: bool
+    value: float | int | str | None
+    default: float | int | str | None
+    # True while a value saved in Settings replaces the default.
+    overridden: bool
+    updated_by: str | None
+    updated_at: str | None
+
+
+class OperatingValuesResponse(BaseModel):
+    values: list[OperatingValueResponse]
+
+
+class SetOperatingValueRequest(BaseModel):
+    # A number, a choice, or null (only where the value may be unset).
+    value: float | int | str | None
+
+
+class AddNseHolidayRequest(BaseModel):
+    date: date_type
+    name: str = Field(max_length=200)
+
+
+class NseHolidayChangeResponse(BaseModel):
+    date: str
+    name: str

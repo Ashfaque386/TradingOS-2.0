@@ -192,8 +192,8 @@ async def holidays_endpoint(
         if covered
         else (
             f"The holiday calendar file lists no movable holidays for {target_year}: Holi, Eid, "
-            "Diwali and the other movable holidays are being treated as trading days. Update "
-            "config/nse_holidays.json from NSE's circular."
+            "Diwali and the other movable holidays are being treated as trading days. Add them "
+            "in Settings > NSE holidays from NSE's circular."
         ),
     )
 

@@ -15,15 +15,18 @@ import {
   type PaperSubscription,
   type TodaysPaperPnl,
   type UnrealizedPaperPnl,
+  getOperatingValues,
   getTodaysPaperPnl,
   getUnrealizedPaperPnl,
   listPaperSubscriptions,
 } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
+import { staleAfterSeconds } from '@/lib/operating-values'
 import { type AttentionItem, type DeskReading, attentionItems, isHistoryWait, settleDesk } from '@/lib/paper-trading'
 import { can } from '@/lib/permissions'
 import { useConsoleState } from '@/components/shell/console-state'
 import { usePolling } from '@/lib/use-polling'
+import { useQuery } from '@/lib/use-query'
 
 type Filter = 'all' | 'active' | 'attention' | 'off'
 const FILTERS: { id: Filter; label: string }[] = [
@@ -91,7 +94,10 @@ export default function PaperTradingPage() {
     setActionError(null) // a fresh read supersedes the last action's complaint
   }, [updatedAt])
 
-  const items = useMemo(() => attentionItems(subs ?? [], marketOpen), [subs, marketOpen])
+  // The stale-price limit in force (Settings > Operating values), so this list and the engine alert agree.
+  const operating = useQuery('operating-values', getOperatingValues, { intervalMs: 300_000 })
+  const staleAfter = staleAfterSeconds(operating.data?.values ?? null)
+  const items = useMemo(() => attentionItems(subs ?? [], marketOpen, staleAfter), [subs, marketOpen, staleAfter])
   const attentionIds = useMemo(() => new Set(items.map((item) => item.subscriptionId)), [items])
   const openCount = useMemo(() => (subs ?? []).reduce((sum, s) => sum + s.open_legs, 0), [subs])
 

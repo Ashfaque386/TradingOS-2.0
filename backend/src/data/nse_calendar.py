@@ -26,6 +26,11 @@ by trading on a closed day.
 
 Each entry in the file is either a bare "YYYY-MM-DD" string or an object
 {"date": "YYYY-MM-DD", "name": "Holi"}; the name is only for display.
+
+**Holidays entered in Settings.** Since 2026-12-03 an administrator enters a new year's movable
+holidays in Settings > NSE holidays, from NSE's circular, instead of editing the file: they are
+kept in the `nse_holidays` table (`src.data.nse_holiday_store`) and held here as an overlay, loaded
+at startup and after every change, that every reader below sees together with the file's dates.
 """
 
 import json
@@ -52,6 +57,11 @@ _FIXED_HOLIDAY_YEARS = range(2020, 2041)
 
 SOURCE_FIXED = "built in (fixed date)"
 SOURCE_CALENDAR_FILE = "calendar file"
+SOURCE_SETTINGS = "added in Settings"
+
+# The holidays entered in Settings > NSE holidays, {date: name}. Replaced whole by
+# `set_settings_holidays` (src.data.nse_holiday_store loads it from the database).
+_settings_holidays: dict[date, str] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +89,31 @@ def _fixed_holidays() -> frozenset[date]:
     return frozenset(_fixed_holiday_names())
 
 
+def set_settings_holidays(entries: dict[date, str]) -> None:
+    """Replaces the overlay of holidays entered in Settings."""
+    global _settings_holidays
+    _settings_holidays = dict(entries)
+
+
+def settings_holidays() -> dict[date, str]:
+    """The holidays entered in Settings, {date: name}."""
+    return dict(_settings_holidays)
+
+
+def fixed_holiday_name(day: date) -> str | None:
+    """The name of the fixed-date holiday on `day` (Republic Day ...), or None."""
+    return _fixed_holiday_names().get(day)
+
+
 def load_extra_holiday_entries(path: str | Path | None = None) -> dict[date, str | None]:
+    """The movable holidays as {date: name or None}: the file's, and those entered in Settings
+    (whose name wins for a date in both)."""
+    entries: dict[date, str | None] = dict(load_file_holiday_entries(path))
+    entries.update(_settings_holidays)
+    return entries
+
+
+def load_file_holiday_entries(path: str | Path | None = None) -> dict[date, str | None]:
     """Reads the movable-holiday JSON reference file as {date: name or None}. Returns an empty
     mapping (not an error) if the file is absent -- same "protocol swap, missing is fine" posture
     as every other optional data source in this codebase."""
@@ -103,8 +137,9 @@ def load_extra_holidays(path: str | Path | None = None) -> frozenset[date]:
 
 
 def calendar_file_covers_year(year: int, *, path: str | Path | None = None) -> bool:
-    """Whether the movable-holiday file lists anything for `year`. False means every movable
-    holiday of that year (Holi, Eid, Diwali ...) is currently treated as a trading day."""
+    """Whether the movable holidays (the file's, or those entered in Settings) include anything for
+    `year`. False means every movable holiday of that year (Holi, Eid, Diwali ...) is currently
+    treated as a trading day."""
     return any(day.year == year for day in load_extra_holiday_entries(path))
 
 
@@ -113,7 +148,8 @@ def holidays_for_year(year: int, *, path: str | Path | None = None) -> list[Holi
     holidays: dict[date, Holiday] = {}
     for day, name in load_extra_holiday_entries(path).items():
         if day.year == year:
-            holidays[day] = Holiday(day, name, SOURCE_CALENDAR_FILE)
+            source = SOURCE_SETTINGS if day in _settings_holidays else SOURCE_CALENDAR_FILE
+            holidays[day] = Holiday(day, name, source)
     for day, name in _fixed_holiday_names().items():
         if day.year == year:
             holidays[day] = Holiday(day, name, SOURCE_FIXED)

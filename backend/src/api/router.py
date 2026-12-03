@@ -23,6 +23,7 @@ from src.api.routes import (
     memory,
     notification_channels,
     operator_guidance,
+    operator_settings,
     orchestration,
     orders,
     paper_trading,
@@ -69,4 +70,5 @@ api_router.include_router(llm_providers.router)
 api_router.include_router(system.router)
 api_router.include_router(investor_reports.router)
 api_router.include_router(operator_guidance.router)
+api_router.include_router(operator_settings.router)
 api_router.include_router(websockets.router)

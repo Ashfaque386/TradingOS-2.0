@@ -226,9 +226,11 @@ pins today's `None` changes with it).
 
 - **2027 holidays.** `config/nse_holidays.json` has 2025 and 2026. 2026's dates were taken from broker pages, not
   NSE's circular. Open NSE's trading-holiday circular for 2026 and compare each date; correct any difference.
-  When NSE publishes 2027's list (normally around December), add its movable dates to the file; fixed-date
-  holidays are generated in code. The endpoint `GET /market-data/holidays?year=2027` warns while the year is
-  missing. Restart the backend after editing the file.
+  When NSE publishes 2027's list (normally around December), add its movable dates in Settings > NSE holidays
+  (pick 2027, then the date and the name as the circular has it); fixed-date holidays are generated in code. The
+  calendar has them at once, with no restart. That page and Analysis > Holidays warn while the year has none.
+- **Live starting capital.** Settings > Operating values > Live starting capital: what the live account really
+  started with, before live autonomy is switched on for any strategy. Unset, live equity cannot be measured.
 - **JWT signing key.** Settings > Security > **Rotate signing key** (SystemAdministrator). Everyone is signed in
   again afterwards, so do it when nobody else is. Confirm `GET /api/v1/system/jwt-signing-key` shows the new
   rotation time and that you can sign in. Rotate on a schedule you will keep (every few months), and after any

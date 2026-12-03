@@ -20,6 +20,12 @@
   "DELETE /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/settings/nse-holidays/{day}": [
+    "SystemAdministrator"
+  ],
+  "DELETE /api/v1/settings/operating-values/{key}": [
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule": [
     "SystemAdministrator"
   ],
@@ -484,6 +490,12 @@
   "GET /api/v1/settings/llm-providers/{provider}/models": [
     "SystemAdministrator"
   ],
+  "GET /api/v1/settings/operating-values": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/shadow-mode/runs": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -840,6 +852,9 @@
   "POST /api/v1/settings/llm-providers/{provider}/test": [
     "SystemAdministrator"
   ],
+  "POST /api/v1/settings/nse-holidays": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/shadow-mode/check": [
     "PortfolioManager",
     "RiskManager",
@@ -906,6 +921,9 @@
     "SystemAdministrator"
   ],
   "PUT /api/v1/settings/llm-providers/{provider}/default-model": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/settings/operating-values/{key}": [
     "SystemAdministrator"
   ],
   "PUT /api/v1/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule": [

@@ -2277,12 +2277,47 @@ export type HolidayEntry = {
 export type Holidays = {
   year: number
   holidays: HolidayEntry[]
-  // False: the calendar file lists nothing for this year, so its movable holidays are being treated as trading days
+  // False: neither the calendar file nor Settings lists anything for this year, so its movable holidays are being treated as trading days
   calendar_file_covers_year: boolean
   warning: string | null
 }
 export const getHolidays = (year?: number) =>
   apiGet<Holidays>(`/api/v1/market-data/holidays${year === undefined ? '' : `?year=${year}`}`)
+
+// ---- Settings > NSE holidays: a new year's holidays entered from NSE's circular ----
+export type NseHolidayChange = { date: string; name: string }
+export const addNseHoliday = (date: string, name: string) =>
+  apiPost<NseHolidayChange>('/api/v1/settings/nse-holidays', { date, name })
+export const removeNseHoliday = (date: string) =>
+  apiDelete<NseHolidayChange>(`/api/v1/settings/nse-holidays/${encodeURIComponent(date)}`)
+
+// ---- Settings > Operating values: what used to be environment variables ----
+export type OperatingValueKind = 'number' | 'integer' | 'choice'
+export type OperatingValueValue = number | string | null
+export type OperatingValue = {
+  key: string
+  group: string
+  group_label: string
+  label: string
+  help: string
+  kind: OperatingValueKind
+  unit: string | null
+  minimum: number | null
+  maximum: number | null
+  choices: string[]
+  nullable: boolean
+  value: OperatingValueValue
+  default: OperatingValueValue
+  // True while a value saved in Settings replaces the default
+  overridden: boolean
+  updated_by: string | null
+  updated_at: string | null
+}
+export const getOperatingValues = () => apiGet<{ values: OperatingValue[] }>('/api/v1/settings/operating-values')
+export const setOperatingValue = (key: string, value: OperatingValueValue) =>
+  apiPut<OperatingValue>(`/api/v1/settings/operating-values/${encodeURIComponent(key)}`, { value })
+export const restoreOperatingValue = (key: string) =>
+  apiDelete<OperatingValue>(`/api/v1/settings/operating-values/${encodeURIComponent(key)}`)
 
 // ---- Data lake provenance + status (Phase 23,
 // docs/phase20-old-vs-new-comparison.md item 35) -- `/provenance` is the

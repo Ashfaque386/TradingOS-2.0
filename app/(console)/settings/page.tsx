@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  CalendarDays,
   Braces,
   Check,
   CheckCircle2,
@@ -28,6 +29,7 @@ import {
   Send,
   ShieldCheck,
   SlidersHorizontal,
+  Gauge,
   Sparkles,
   Timer,
   Wand2,
@@ -41,6 +43,8 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import { TabList } from '@/components/ui/tab-list'
 import { AlertmanagerStatus } from '@/components/settings/alertmanager-status'
 import { BackupsSection } from '@/components/settings/backups-section'
+import { NseHolidaysSection } from '@/components/settings/nse-holidays-section'
+import { OperatingValuesSection } from '@/components/settings/operating-values-section'
 import { SignInPolicyCard } from '@/components/settings/sign-in-policy'
 import { UsersSection } from '@/components/settings/users-section'
 import { describeQuoteRefusals } from '@/lib/broker-quotes'
@@ -106,6 +110,8 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Braces; desc: strin
   { id: 'risk', label: 'Risk Limits', icon: SlidersHorizontal, desc: 'Dual-control thresholds' },
   { id: 'users', label: 'Users', icon: Users, desc: 'Accounts, roles, locks' },
   { id: 'security', label: 'Security', icon: Lock, desc: 'Sign-in rules, signing key' },
+  { id: 'operating', label: 'Operating values', icon: Gauge, desc: 'Live capital, paper limits, lockout' },
+  { id: 'holidays', label: 'NSE holidays', icon: CalendarDays, desc: 'Trading holidays by year' },
   { id: 'backups', label: 'System and backups', icon: DatabaseBackup, desc: 'Database and data lake backups' },
 ]
 
@@ -1252,7 +1258,7 @@ export default function SettingsPage() {
         <header className="set-header">
           <p className="eyebrow">TRADINGOS // CONTROL PLANE</p>
           <h1>Settings</h1>
-          <p>Gateway configuration, LLM routing, broker connections, notifications, skill grants, and dual-controlled risk limits.</p>
+          <p>Gateway configuration, LLM routing, broker connections, notifications, skill grants, dual-controlled risk limits, operating values and trading holidays.</p>
         </header>
 
         <StatusStrip onNavigate={setSection} refreshKey={statusRefreshKey} />
@@ -1286,6 +1292,8 @@ export default function SettingsPage() {
                 <SigningKeyCard />
               </>
             )}
+            {section === 'operating' && <OperatingValuesSection />}
+            {section === 'holidays' && <NseHolidaysSection />}
             {section === 'backups' && <BackupsSection />}
           </section>
         </div>

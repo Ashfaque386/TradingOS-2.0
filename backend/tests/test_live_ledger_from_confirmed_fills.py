@@ -299,7 +299,7 @@ async def test_live_equity_is_unknown_without_a_starting_capital(db_session_fact
 
     assert sample.mode == "live"
     assert sample.equity is None
-    assert "LIVE_STARTING_CAPITAL is not set" in sample.note
+    assert "live starting capital is not set" in sample.note
     async with db_session_factory() as db:
         zero = await measure_live_equity(db, starting_capital=0.0, quote=await _quote_from({}))
     assert zero.equity is None

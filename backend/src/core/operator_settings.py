@@ -1,0 +1,429 @@
+"""Operating values: the `Settings` fields an administrator sets in Settings > Operating values.
+
+The operator configures this app in its own Settings page, not through `.env`. Until 2026-12-03
+these values (the live account's starting capital, the paper trading limits, the sign-in lockout,
+backup retention) could only be set as environment variables, so on the live stack every one of
+them ran on its code default and "set LIVE_STARTING_CAPITAL" had no place to be done.
+
+**How a value takes effect.** Every field listed here is read at call time through
+`get_settings()`, one cached instance for the process. A saved value is written to the
+`operator_settings` table and set on that instance, so it applies from the next read, with no
+restart; at startup `apply_stored` sets every saved value before any scheduler starts. What the
+environment (or the code) gives a field is remembered first, as its default: "Restore default"
+deletes the row and puts that back. An environment value therefore still works, as the default.
+
+**Not here, on purpose.** Values the app needs before it can reach its database (the database and
+Redis URLs, the secrets key), and ones whose wrong value can lock everyone out or need a restart
+(CORS, trusted proxies, HSTS, token lifetimes), stay deploy settings. The backup's time of day is
+a job schedule, already edited in Mission Control.
+"""
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import structlog
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from src.core.config import get_settings
+from src.models.operator_setting import OperatorSetting
+
+logger = structlog.get_logger(__name__)
+
+Kind = Literal["number", "integer", "choice"]
+
+
+@dataclass(frozen=True, slots=True)
+class OperatingValue:
+    key: str  # the `Settings` field
+    group: str
+    label: str
+    help: str
+    kind: Kind
+    unit: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    choices: tuple[str, ...] = ()
+    # May be left unset (null). Only the live starting capital: unset means "not measured".
+    nullable: bool = False
+
+
+GROUP_LABELS: dict[str, str] = {
+    "live": "Live account",
+    "paper": "Paper trading",
+    "sign_in": "Sign-in",
+    "backups": "Backups",
+    "engine": "Engine",
+}
+
+OPERATING_VALUES: tuple[OperatingValue, ...] = (
+    OperatingValue(
+        "live_starting_capital",
+        "live",
+        "Live starting capital",
+        "What the live broker account started with. Live equity is this plus what the confirmed "
+        "fills have realized plus open positions at the broker's price. Unset, live equity cannot "
+        "be measured and the live kill switch does not judge drawdown.",
+        "number",
+        unit="₹",
+        minimum=1.0,
+        maximum=1e12,
+        nullable=True,
+    ),
+    OperatingValue(
+        "paper_trading_product",
+        "paper",
+        "Paper fills charged as",
+        "Delivery (CNC) for positions held overnight, intraday (MIS) for ones closed the same day. "
+        "They differ in brokerage, STT and stamp duty.",
+        "choice",
+        choices=("cnc", "mis"),
+    ),
+    OperatingValue(
+        "paper_tick_max_age_seconds",
+        "paper",
+        "Oldest tick acted on",
+        "A tick older than this when the engine reaches it is skipped: no entry or stop-loss on "
+        "a price that old.",
+        "number",
+        unit="s",
+        minimum=1.0,
+        maximum=600.0,
+    ),
+    OperatingValue(
+        "paper_stale_price_seconds",
+        "paper",
+        "Price counts as stale after",
+        "The Paper Desk's stale-price notice, the engine alert and a manual close all use this.",
+        "number",
+        unit="s",
+        minimum=10.0,
+        maximum=3600.0,
+    ),
+    OperatingValue(
+        "paper_depth_max_age_seconds",
+        "paper",
+        "Oldest market depth filled against",
+        "A fill walks the broker's order book; one older than this is refused until a fresh one "
+        "arrives.",
+        "number",
+        unit="s",
+        minimum=1.0,
+        maximum=600.0,
+    ),
+    OperatingValue(
+        "paper_quote_max_exchange_age_seconds",
+        "paper",
+        "Oldest exchange stamp on a quote",
+        "A quote stamped on an earlier day is always refused; this also refuses one older than "
+        "this many seconds. 0 switches the limit off (a quiet instrument has an old stamp).",
+        "number",
+        unit="s",
+        minimum=0.0,
+        maximum=86400.0,
+    ),
+    OperatingValue(
+        "paper_futures_margin_pct",
+        "paper",
+        "Futures margin",
+        "Margin as a share of notional. An approximation, not SPAN.",
+        "number",
+        unit="%",
+        minimum=1.0,
+        maximum=100.0,
+    ),
+    OperatingValue(
+        "paper_futures_max_margin_utilisation_pct",
+        "paper",
+        "Most of the capital futures margin may use",
+        "An entry that would commit more than this share of the subscription's capital is "
+        "refused.",
+        "number",
+        unit="%",
+        minimum=1.0,
+        maximum=100.0,
+    ),
+    OperatingValue(
+        "paper_futures_roll_days",
+        "paper",
+        "Roll futures before expiry",
+        "A future is rolled into the next month this many calendar days before it expires.",
+        "integer",
+        unit="days",
+        minimum=0,
+        maximum=30,
+    ),
+    OperatingValue(
+        "paper_options_min_days_to_expiry",
+        "paper",
+        "Least days to expiry for a new option",
+        "A new option position is only opened in a contract with more days to expiry than this.",
+        "integer",
+        unit="days",
+        minimum=0,
+        maximum=60,
+    ),
+    OperatingValue(
+        "paper_options_squareoff_days",
+        "paper",
+        "Square off options before expiry",
+        "An option position is closed this many days before its expiry (1 = the day before).",
+        "integer",
+        unit="days",
+        minimum=0,
+        maximum=30,
+    ),
+    OperatingValue(
+        "paper_options_plan_ttl_seconds",
+        "paper",
+        "Option legs chosen for at most",
+        "The legs picked for an entry are quoted for this long; after that they are chosen "
+        "again from the current spot.",
+        "integer",
+        unit="s",
+        minimum=10,
+        maximum=3600,
+    ),
+    OperatingValue(
+        "login_max_failed_attempts",
+        "sign_in",
+        "Wrong passwords before a lock",
+        "This many wrong passwords within the window below lock the account.",
+        "integer",
+        minimum=1,
+        maximum=100,
+    ),
+    OperatingValue(
+        "login_failure_window_minutes",
+        "sign_in",
+        "Counted within",
+        "The window the wrong passwords are counted in.",
+        "integer",
+        unit="min",
+        minimum=1,
+        maximum=1440,
+    ),
+    OperatingValue(
+        "login_lockout_minutes",
+        "sign_in",
+        "Account locked for",
+        "An administrator can unlock it sooner in Users.",
+        "integer",
+        unit="min",
+        minimum=1,
+        maximum=1440,
+    ),
+    OperatingValue(
+        "login_rate_limit_per_minute",
+        "sign_in",
+        "Sign-in attempts per address",
+        "The most sign-in attempts one address may make in a minute, whatever the account.",
+        "integer",
+        unit="per min",
+        minimum=1,
+        maximum=1000,
+    ),
+    OperatingValue(
+        "postgres_backup_keep_count",
+        "backups",
+        "Database backups kept",
+        "The newest this many are always kept (and the newest complete one in any case).",
+        "integer",
+        minimum=1,
+        maximum=365,
+    ),
+    OperatingValue(
+        "postgres_backup_retention_days",
+        "backups",
+        "Also keep backups younger than",
+        "A backup is kept if it is among the newest above or younger than this.",
+        "integer",
+        unit="days",
+        minimum=1,
+        maximum=3650,
+    ),
+    OperatingValue(
+        "backup_stale_after_hours",
+        "backups",
+        "Warn when the newest backup is older than",
+        "Settings and the PostgresBackupStale / LakeBackupStale alerts use this.",
+        "number",
+        unit="h",
+        minimum=1.0,
+        maximum=720.0,
+    ),
+    OperatingValue(
+        "engine_alert_confirm_seconds",
+        "engine",
+        "Announce a warning after it lasts",
+        "A warning condition is announced once it has lasted this long, so one late price does "
+        "not message anyone. Critical ones are announced at once.",
+        "number",
+        unit="s",
+        minimum=0.0,
+        maximum=3600.0,
+    ),
+    OperatingValue(
+        "order_dispatch_latency_budget_ms",
+        "engine",
+        "Order dispatch budget",
+        "An order handed to the broker slower than this counts against the latency budget "
+        "(and its alert).",
+        "number",
+        unit="ms",
+        minimum=50.0,
+        maximum=10000.0,
+    ),
+    OperatingValue(
+        "risk_free_rate",
+        "engine",
+        "Risk-free rate",
+        "Used to work out implied volatility from Zerodha's option prices. Stored as a fraction: "
+        "0.07 is 7%.",
+        "number",
+        unit="fraction",
+        minimum=0.0,
+        maximum=0.2,
+    ),
+)
+
+_BY_KEY: dict[str, OperatingValue] = {entry.key: entry for entry in OPERATING_VALUES}
+
+# What each field was before any saved value replaced it: the environment's or the code's.
+_defaults: dict[str, Any] = {}
+
+
+class OperatingValueRefused(ValueError):
+    """The value is not one this setting takes; the message says why, in words."""
+
+
+def entry_for(key: str) -> OperatingValue:
+    """The registry entry; `KeyError` when `key` is not an operating value."""
+    return _BY_KEY[key]
+
+
+def _bounds_words(entry: OperatingValue) -> str:
+    unit = f" {entry.unit}" if entry.unit and entry.unit not in ("₹", "fraction") else ""
+    low = _plain(entry.minimum)
+    high = _plain(entry.maximum)
+    return f"from {low} to {high}{unit}"
+
+
+def _plain(number: float | None) -> str:
+    if number is None:
+        return ""
+    return str(int(number)) if float(number).is_integer() else str(number)
+
+
+def validate(key: str, raw: Any) -> Any:
+    """`raw` as the value `key` takes (an int, a float, a choice, or None where allowed).
+
+    Raises `KeyError` for a key that is not an operating value, and `OperatingValueRefused` with
+    a sentence for a value it does not take.
+    """
+    entry = entry_for(key)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        if entry.nullable:
+            return None
+        raise OperatingValueRefused(f"{entry.label}: needs a value.")
+    if entry.kind == "choice":
+        if not isinstance(raw, str) or raw not in entry.choices:
+            choices = ", ".join(entry.choices)
+            raise OperatingValueRefused(f"{entry.label}: must be one of {choices}.")
+        return raw
+    if isinstance(raw, bool):
+        raise OperatingValueRefused(f"{entry.label}: must be a number.")
+    try:
+        number = float(raw)
+    except (TypeError, ValueError):
+        raise OperatingValueRefused(f"{entry.label}: must be a number.") from None
+    if not math.isfinite(number):
+        raise OperatingValueRefused(f"{entry.label}: must be a number.")
+    if entry.kind == "integer" and not number.is_integer():
+        raise OperatingValueRefused(f"{entry.label}: must be a whole number.")
+    if (entry.minimum is not None and number < entry.minimum) or (
+        entry.maximum is not None and number > entry.maximum
+    ):
+        raise OperatingValueRefused(f"{entry.label}: must be {_bounds_words(entry)}.")
+    return int(number) if entry.kind == "integer" else number
+
+
+def remember_defaults() -> None:
+    """Records what each field has now, before any saved value: the default "Restore" puts back.
+    A field already remembered keeps its first value, so calling this again is harmless."""
+    settings = get_settings()
+    for entry in OPERATING_VALUES:
+        _defaults.setdefault(entry.key, getattr(settings, entry.key))
+
+
+def default_of(key: str) -> Any:
+    entry = entry_for(key)
+    if entry.key in _defaults:
+        return _defaults[entry.key]
+    return getattr(get_settings(), entry.key)
+
+
+def current_value(key: str) -> Any:
+    return getattr(get_settings(), entry_for(key).key)
+
+
+def apply_value(key: str, value: Any) -> None:
+    """Sets `value` on the process's settings, where every reader of the field looks."""
+    remember_defaults()
+    setattr(get_settings(), entry_for(key).key, value)
+
+
+async def stored_rows(db: AsyncSession) -> dict[str, OperatorSetting]:
+    rows = (await db.execute(select(OperatorSetting))).scalars().all()
+    return {row.key: row for row in rows}
+
+
+async def save_value(db: AsyncSession, key: str, value: Any, *, updated_by: str) -> None:
+    """Keeps `value` for `key`, replacing an earlier one. The caller commits, then `apply_value`."""
+    values: dict[str, Any] = {"key": key, "value": value, "updated_by": updated_by[:64]}
+    stmt = pg_insert(OperatorSetting).values(**values)
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["key"],
+            set_={"value": stmt.excluded.value, "updated_by": stmt.excluded.updated_by}
+            | {"updated_at": func.now()},
+        )
+    )
+
+
+async def delete_value(db: AsyncSession, key: str) -> bool:
+    """Forgets the saved value; False when there was none. The caller commits."""
+    result = await db.execute(delete(OperatorSetting).where(OperatorSetting.key == key))
+    return bool(getattr(result, "rowcount", 0))
+
+
+def apply_rows(rows: Mapping[str, Any]) -> list[str]:
+    """Sets each saved value that is still a valid operating value; returns the keys applied. A
+    row that no longer is one (a key removed from the registry, a value outside new limits) is
+    skipped and logged: the field keeps its default, and the app still starts."""
+    remember_defaults()
+    applied: list[str] = []
+    for key, raw in rows.items():
+        try:
+            value = validate(key, raw)
+        except (KeyError, OperatingValueRefused) as exc:
+            logger.warning("operator_settings.stored_value_skipped", key=key, reason=str(exc))
+            continue
+        apply_value(key, value)
+        applied.append(key)
+    return applied
+
+
+async def apply_stored(session_factory: async_sessionmaker[AsyncSession]) -> list[str]:
+    """At startup: every saved operating value onto the settings, before the schedulers start."""
+    async with session_factory() as db:
+        rows = await stored_rows(db)
+    return apply_rows({key: row.value for key, row in rows.items()})
+
+
+def forget_defaults() -> None:
+    """Tests only: start again with no default remembered."""
+    _defaults.clear()

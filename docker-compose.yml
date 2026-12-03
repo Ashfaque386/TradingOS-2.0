@@ -20,7 +20,8 @@ services:
       # Paper trading runs on real market data only. true = generated demo data (never for a
       # session whose results are meant to be believed); see src/core/config.py.
       PAPER_TRADING_SYNTHETIC: ${PAPER_TRADING_SYNTHETIC:-false}
-      # The paper-trading tunables (src/core/config.py documents each). Only variables listed here
+      # The paper-trading tunables (src/core/config.py documents each). The operator sets these in
+      # Settings > Operating values; a value forwarded here is only the default. Only variables listed here
       # reach the container, so a setting that is not forwarded cannot be changed in Docker; the
       # defaults below are the code's own.
       PAPER_TRADING_PRODUCT: ${PAPER_TRADING_PRODUCT:-cnc}

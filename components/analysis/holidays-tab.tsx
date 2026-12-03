@@ -10,8 +10,9 @@ import { useQuery } from '@/lib/use-query'
 /**
  * The days the exchange is shut for a holiday, from the same calendar the backtest gate, the Paper
  * Desk's market clock and the order checks read. Its movable holidays (Holi, Eid, Diwali) come from a
- * file kept against the exchange's circular; for a year the file does not cover they are treated as
- * trading days, and the page says so in the server's words rather than showing a list that looks whole.
+ * file kept against the exchange's circular and from those an administrator adds in Settings > NSE
+ * holidays; for a year neither covers they are treated as trading days, and the page says so in the
+ * server's words rather than showing a list that looks whole.
  */
 export function HolidaysTab({ year, onYear }: { year: number; onYear: (year: number) => void }) {
   const calendar = useQuery(`holidays:${year}`, () => getHolidays(year))
