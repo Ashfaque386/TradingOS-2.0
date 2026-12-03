@@ -342,7 +342,7 @@ services:
     # channels subscribed to the `engine` alert level. Not published to the host: nothing outside
     # the stack needs to reach it, and Prometheus and the backend do so over the internal network.
     # The tag is pinned (the other images here still float on `latest`).
-    image: prom/alertmanager:v0.35.0
+    image: prom/alertmanager:v0.35.1
     container_name: TradingOS-2.0-Alertmanager
     restart: unless-stopped
     command:
@@ -365,7 +365,7 @@ services:
   grafana:
     # Dashboard + alert visualization (Build Spec §19, item 5). Same
     # unverified-in-this-sandbox posture as `prometheus`/`temporal` above.
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     container_name: TradingOS-2.0-Grafana
     restart: unless-stopped
     depends_on:
