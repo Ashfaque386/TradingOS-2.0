@@ -27,6 +27,11 @@ def _mounts_of(service: str) -> dict[str, str]:
     """container path -> the named volume or host path mounted there."""
     mounts: dict[str, str] = {}
     for entry in _compose()["services"][service]["volumes"]:
+        if isinstance(entry, dict):  # long syntax (the off-machine copy folder's bind mount)
+            source = str(entry["source"])
+            # A bind mount is a host path, however its source is spelled (a ${...} default here).
+            mounts[entry["target"]] = ("./" + source) if entry.get("type") == "bind" else source
+            continue
         source, target = str(entry).split(":")[:2]
         mounts[target] = source
     return mounts
