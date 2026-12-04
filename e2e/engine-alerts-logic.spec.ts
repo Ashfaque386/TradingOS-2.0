@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { alertFacts, alertmanagerSummary, chipLabel, formatDuration, splitAlerts } from '../lib/engine-alerts'
+import {
+  alertFacts,
+  alertmanagerSummary,
+  chipLabel,
+  directDeliverySummary,
+  formatDuration,
+  splitAlerts,
+  testAlertSummary,
+} from '../lib/engine-alerts'
 import type { AlertmanagerStatus, EngineAlert } from '../lib/api'
 
 // The wording of the engine-alert panel, the top-bar count and Settings' Alertmanager line.
@@ -104,7 +112,8 @@ test.describe('the count in the top bar', () => {
 
 test.describe('the Alertmanager line in Settings', () => {
   const status = (overrides: Partial<AlertmanagerStatus> = {}): AlertmanagerStatus => ({
-    configured: true, reachable: true, detail: 'Alertmanager is up.', token_ready: true, last_alert_received_at: null, ...overrides,
+    configured: true, reachable: true, detail: 'Alertmanager is up.', token_ready: true, last_alert_received_at: null,
+    direct_channels: [], last_test_delivered_at: null, ...overrides,
   })
 
   test('a deployment without one says Prometheus alerts do not reach the channels', () => {
@@ -130,5 +139,24 @@ test.describe('the Alertmanager line in Settings', () => {
     const done = alertmanagerSummary(status({ last_alert_received_at: '2026-11-02T04:20:00Z' }))
     expect(done.tone).toBe('ok')
     expect(done.text).toMatch(/^Alertmanager is up\. The last alert came through at /)
+  })
+
+  test('the backend being down reaches only the channels Alertmanager posts to directly', () => {
+    expect(directDeliverySummary(status({ configured: false })).tone).toBe('off')
+    expect(directDeliverySummary(status()).tone).toBe('warn')
+    expect(directDeliverySummary(status({ direct_channels: ['discord'] }))).toEqual({
+      tone: 'ok',
+      text: 'If the backend is down, Alertmanager tells Discord directly.',
+    })
+    expect(directDeliverySummary(status({ direct_channels: ['discord', 'slack', 'telegram'] })).text).toBe(
+      'If the backend is down, Alertmanager tells Discord, Slack and Telegram directly.',
+    )
+  })
+
+  test('a test alert that came back says when, in India time', () => {
+    expect(testAlertSummary(status())).toBe('No test alert has made the round trip yet.')
+    expect(testAlertSummary(status({ last_test_delivered_at: '2026-12-04T06:00:00Z' }))).toBe(
+      'The last test alert went out on 04 Dec 2026, 11:30:00 IST.',
+    )
   })
 })

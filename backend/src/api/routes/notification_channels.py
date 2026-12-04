@@ -32,9 +32,11 @@ from src.api.schemas import (
     WriteNotificationChannelRequest,
 )
 from src.audit.service import write_audit_entry
+from src.core.config import get_settings
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.models.user import User
+from src.notifications.alertmanager_config import apply_alertmanager_config
 from src.notifications.channel_store import (
     NotificationChannelConfig,
     NotificationChannelStore,
@@ -56,6 +58,17 @@ register_policy("PATCH", "/api/v1/notification-channels/{channel}", roles=_WRITE
 register_policy("DELETE", "/api/v1/notification-channels/{channel}", roles=_WRITE_ROLES)
 register_policy("POST", "/api/v1/notification-channels/{channel}/test", roles=_WRITE_ROLES)
 register_policy("POST", "/api/v1/notification-channels/telegram/detect-chat-id", roles=_WRITE_ROLES)
+
+
+async def _refresh_alertmanager(store: NotificationChannelStore) -> None:
+    """A channel that receives `engine` alerts also receives, straight from Alertmanager, the ones
+    about the backend being down; its configuration follows every change here."""
+    settings = get_settings()
+    await apply_alertmanager_config(
+        store,
+        token_path=settings.alertmanager_token_path,
+        alertmanager_url=settings.alertmanager_url,
+    )
 
 
 def get_channel_store() -> NotificationChannelStore:
@@ -131,6 +144,7 @@ async def write_notification_channel_endpoint(
         },
     )
     await db.commit()
+    await _refresh_alertmanager(store)
     logger.info("notification_channels.updated", channel=channel, updated_by=str(current_user.id))
 
 
@@ -165,6 +179,7 @@ async def update_notification_channel_endpoint(
         },
     )
     await db.commit()
+    await _refresh_alertmanager(store)
     logger.info("notification_channels.settings_changed", channel=channel, fields=sorted(changes))
 
 
@@ -186,6 +201,7 @@ async def delete_notification_channel_endpoint(
         entity_id=channel,
     )
     await db.commit()
+    await _refresh_alertmanager(store)
     logger.info("notification_channels.deleted", channel=channel, deleted_by=str(current_user.id))
 
 

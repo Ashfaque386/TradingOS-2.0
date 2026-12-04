@@ -3,6 +3,7 @@
 // directly (e2e/engine-alerts-logic.spec.ts).
 
 import type { AlertmanagerStatus, EngineAlert, EngineAlertSource } from './api'
+import { indiaStamp } from './time'
 
 export const SOURCE_LABEL: Record<EngineAlertSource, string> = {
   watcher: 'Paper desk check',
@@ -73,4 +74,31 @@ export function alertmanagerSummary(status: AlertmanagerStatus): { tone: 'ok' | 
       ? `Alertmanager is up. The last alert came through at ${new Date(status.last_alert_received_at).toLocaleString()}.`
       : 'Alertmanager is up. No alert has come through it yet.',
   }
+}
+
+const CHANNEL_NAMES: Record<string, string> = { discord: 'Discord', slack: 'Slack', telegram: 'Telegram' }
+
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** Who hears that the backend is down: only a channel Alertmanager posts to directly can. */
+export function directDeliverySummary(status: AlertmanagerStatus): { tone: 'ok' | 'warn' | 'off'; text: string } {
+  if (!status.configured) return { tone: 'off', text: 'Without Alertmanager, nothing can say that the backend is down.' }
+  if (status.direct_channels.length === 0) {
+    return {
+      tone: 'warn',
+      text: 'No channel takes engine alerts, so an alert that the backend is down reaches nobody. Subscribe Discord, Slack or Telegram (with a numeric chat id) to Engine alerts.',
+    }
+  }
+  const names = joinNames(status.direct_channels.map((c) => CHANNEL_NAMES[c] ?? c))
+  return { tone: 'ok', text: `If the backend is down, Alertmanager tells ${names} directly.` }
+}
+
+/** When a test alert last made the whole round trip. */
+export function testAlertSummary(status: AlertmanagerStatus): string {
+  return status.last_test_delivered_at
+    ? `The last test alert went out on ${indiaStamp(status.last_test_delivered_at)} IST.`
+    : 'No test alert has made the round trip yet.'
 }

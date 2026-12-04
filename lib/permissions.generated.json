@@ -662,6 +662,9 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/engine-alerts/alertmanager/test": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/gateway/config/validate": [
     "SystemAdministrator"
   ],

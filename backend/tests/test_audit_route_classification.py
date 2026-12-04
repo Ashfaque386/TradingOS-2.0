@@ -223,6 +223,7 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         f"{SWEEP}::test_deleting_credentials_that_are_not_stored_is_a_404_and_not_audited",
     ),
     ("POST", "/notification-channels/{channel}/test"): (N, "sends a test message"),
+    ("POST", "/engine-alerts/alertmanager/test"): (N, "sends a test alert every time"),
     ("POST", "/notification-channels/telegram/detect-chat-id"): (N, "queries Telegram"),
     ("POST", "/operator-guidance"): (N, "creates guidance"),
     ("POST", "/operator-guidance/{guidance_id}/deactivate"): (

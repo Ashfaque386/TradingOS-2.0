@@ -28,7 +28,9 @@ from src.gateway.apply import apply_config_from_file
 from src.gateway.watcher import ConfigWatcher
 from src.models.agent_config_version import ConfigVersionStatus
 from src.models.organization_run import RunStatus
+from src.notifications.alertmanager_config import apply_alertmanager_config
 from src.notifications.alertmanager_token import ensure_token
+from src.notifications.channel_store import get_notification_channel_store
 from src.observability.audit_middleware import AuditLoggingMiddleware
 from src.observability.correlation import CorrelationIdMiddleware
 from src.observability.logging import configure_logging
@@ -124,6 +126,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # The bearer token Alertmanager presents to the alert webhook: created on first boot, on a
     # volume of its own (see src/notifications/alertmanager_token.py).
     ensure_token(settings.alertmanager_token_path)
+    # Beside it, the Alertmanager configuration with the channels that receive an alert straight
+    # from Alertmanager when the backend itself is down (src/notifications/alertmanager_config.py).
+    try:
+        await apply_alertmanager_config(
+            get_notification_channel_store(),
+            token_path=settings.alertmanager_token_path,
+            alertmanager_url=settings.alertmanager_url,
+        )
+    except Exception:  # noqa: BLE001 - no encryption key: the backend-only path stays
+        logger.warning("alertmanager_config.channels_unreadable")
 
     watcher = ConfigWatcher(config_path)
     watcher.start()

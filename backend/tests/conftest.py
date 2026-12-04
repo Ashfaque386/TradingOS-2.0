@@ -1,10 +1,18 @@
 import os
+import tempfile
 import time
 
 os.environ.setdefault(
     "DATABASE_URL", "postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test"
 )
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-do-not-use-in-production")
+# Saving a notification channel rewrites the Alertmanager configuration beside the webhook token
+# (src/notifications/alertmanager_config.py). Its default path is relative to backend/, so a test
+# run would leave files in the checkout; they go to a scratch folder instead.
+os.environ.setdefault(
+    "ALERTMANAGER_TOKEN_PATH",
+    os.path.join(tempfile.mkdtemp(prefix="tradingos-alertmanager-"), "webhook_token"),
+)
 
 from collections.abc import AsyncIterator, Callable, Coroutine
 

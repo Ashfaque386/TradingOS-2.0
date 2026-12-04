@@ -1874,6 +1874,17 @@ class AlertmanagerStatusResponse(BaseModel):
     token_ready: bool
     # Newest alert Prometheus has sent through it: the proof the whole path works.
     last_alert_received_at: datetime_type | None
+    # The channels an alert about the backend being down reaches straight from Alertmanager.
+    direct_channels: list[str] = []
+    # Newest test alert (Settings > Notification channels) that came back and was sent on.
+    last_test_delivered_at: datetime_type | None = None
+
+
+class AlertmanagerTestResponse(BaseModel):
+    sent_at: datetime_type
+    # Alertmanager resolves it by itself then, and the channels are told it cleared.
+    resolves_at: datetime_type
+    direct_channels: list[str]
 
 
 class DetectTelegramChatIdRequest(BaseModel):

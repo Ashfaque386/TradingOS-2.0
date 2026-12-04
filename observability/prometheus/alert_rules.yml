@@ -29,6 +29,8 @@ groups:
         for: 1m
         labels:
           severity: critical
+          # Sent to the channels straight from Alertmanager too: the backend cannot pass it on.
+          delivery: direct
         annotations:
           summary: "TradingOS backend is unreachable during NSE market hours"
           description: >-
@@ -36,6 +38,20 @@ groups:
             during the approximate NSE trading window (09:15-15:30 IST,
             Mon-Fri). No orders, signals, or risk-gate checks can run while
             the backend is down -- page immediately.
+
+      # Any time of day: a backend that is down at night misses the backup and the reconcile
+      # jobs, and nothing else would say so until morning.
+      - alert: BackendDown
+        expr: up{job="tradingos-backend"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          delivery: direct
+        annotations:
+          summary: "TradingOS backend is unreachable"
+          description: >-
+            Prometheus has not reached the backend for 5 minutes. Nothing scheduled runs while it
+            is down: signals, backups, reconciliation, alerts. Check the backend container.
 
   - name: tradingos-engine-alerts
     rules:

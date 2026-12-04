@@ -2108,8 +2108,15 @@ export type AlertmanagerStatus = {
   detail: string
   token_ready: boolean
   last_alert_received_at: string | null
+  /** The channels an alert about the backend being down reaches straight from Alertmanager. */
+  direct_channels: string[]
+  /** Newest test alert that came back through the backend and was sent on. */
+  last_test_delivered_at: string | null
 }
 export const getAlertmanagerStatus = () => apiGet<AlertmanagerStatus>('/api/v1/engine-alerts/alertmanager')
+export type AlertmanagerTest = { sent_at: string; resolves_at: string; direct_channels: string[] }
+/** Sends Alertmanager an alert that clears itself a minute later (SystemAdministrator). */
+export const sendTestAlert = () => apiPost<AlertmanagerTest>('/api/v1/engine-alerts/alertmanager/test')
 
 // ---- Dual-control risk limits ----
 export type RiskLimit = { name: string; value: number }

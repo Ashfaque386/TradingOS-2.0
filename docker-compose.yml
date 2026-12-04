@@ -346,9 +346,15 @@ services:
     image: prom/alertmanager:v0.35.1
     container_name: TradingOS-2.0-Alertmanager
     restart: unless-stopped
+    # The backend writes the configuration into the token volume (src/notifications/alertmanager_config.py):
+    # the repository file below plus the channels that hear an alert about the backend being down
+    # straight from Alertmanager. Until it has, the repository file is used.
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - --config.file=/etc/alertmanager/alertmanager.yml
-      - --storage.path=/alertmanager
+      - |
+        config=/etc/alertmanager/token/alertmanager.yml
+        [ -s "$config" ] || config=/etc/alertmanager/alertmanager.yml
+        exec /bin/alertmanager --config.file="$config" --storage.path=/alertmanager
     depends_on:
       backend:
         condition: service_healthy

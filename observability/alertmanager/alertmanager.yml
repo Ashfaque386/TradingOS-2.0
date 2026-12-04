@@ -11,8 +11,11 @@
 # repeats a still-firing alert every `repeat_interval`; the backend counts that as the same
 # episode and does not message again.
 #
-# One limit: if the backend is down it cannot receive this call, so an alert about the backend
-# being down is visible in Prometheus/Grafana but reaches no channel through here.
+# This file is what Alertmanager starts from until the backend has written its own copy into the
+# token volume (src/notifications/alertmanager_config.py): this, plus a route that sends the alerts
+# labelled `delivery: direct` (the backend being down, which the backend cannot pass on) straight
+# to the Discord, Slack and Telegram channels subscribed to `engine` in Settings. A test pins that
+# the backend renders exactly this file when no channel takes engine alerts.
 global:
   resolve_timeout: 5m
 
