@@ -25,7 +25,7 @@ test('the view tabs are a tab list: arrow keys move between them and open them',
   await pulse.focus()
   await page.keyboard.press('End')
 
-  await expect(tabs.getByRole('tab', { name: 'Live Option Chain' })).toHaveAttribute('aria-selected', 'true')
+  await expect(tabs.getByRole('tab', { name: 'Broker Check' })).toHaveAttribute('aria-selected', 'true')
   await expect(pulse).toHaveAttribute('aria-selected', 'false')
 })
 
