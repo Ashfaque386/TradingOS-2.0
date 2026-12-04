@@ -31,9 +31,11 @@ from src.api.schemas import (
     BackupsResponse,
     BaseBackupEntryResponse,
     EncryptionKeyStatusResponse,
+    FirstSessionReadinessResponse,
     JwtSigningKeyRotateResponse,
     JwtSigningKeyStatusResponse,
     PostgresBackupRunResponse,
+    ReadinessCheckResponse,
     SystemVitalsResponse,
     WalArchiveResponse,
 )
@@ -71,6 +73,7 @@ from src.orchestration.job_schedule import (
     trigger_for,
 )
 from src.orchestration.job_schedule_store import delete_override, overrides_by_job, save_override
+from src.orchestration.readiness import readiness_checks
 from src.security.key_custody import (
     confirm_custody,
     custody_of,
@@ -104,6 +107,7 @@ register_policy("GET", "/api/v1/system/backups", roles=[Role.SYSTEM_ADMINISTRATO
 register_policy("POST", "/api/v1/system/postgres-backup", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/jwt-signing-key", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/encryption-key", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("GET", "/api/v1/system/first-session-readiness", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("POST", "/api/v1/system/encryption-key/custody", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("POST", "/api/v1/system/jwt-signing-key/rotate", roles=[Role.SYSTEM_ADMINISTRATOR])
 
@@ -567,6 +571,26 @@ async def confirm_encryption_key_custody_endpoint(
     await db.commit()
     await sync_custody_alert(db)
     return await _key_status(db)
+
+
+@router.get("/first-session-readiness")
+async def first_session_readiness_endpoint(
+    _current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> FirstSessionReadinessResponse:
+    """Before the first live session (docs/runbooks/first-session.md): each thing the app can check
+    for itself, whether it holds, and where to put it right. The session itself is the
+    operator's."""
+    checks = await readiness_checks(db)
+    return FirstSessionReadinessResponse(
+        ready=all(c.ok for c in checks),
+        checks=[
+            ReadinessCheckResponse(
+                key=c.key, label=c.label, ok=c.ok, detail=c.detail, where=c.where
+            )
+            for c in checks
+        ],
+    )
 
 
 @router.get("/jwt-signing-key")

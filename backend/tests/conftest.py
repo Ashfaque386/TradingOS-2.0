@@ -187,6 +187,18 @@ def _forget_job_default_schedules():
 
 
 @pytest.fixture(autouse=True)
+def _forget_cached_channel_store():
+    """The notification channel store is built once per process from the settings (lru_cache). A
+    test that sets an encryption key or a store path must not leave a store built from them for the
+    next test, which would then read or write the wrong file with the wrong key."""
+    from src.notifications.channel_store import get_notification_channel_store
+
+    get_notification_channel_store.cache_clear()
+    yield
+    get_notification_channel_store.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _restore_operator_settings():
     """A value saved in Settings > Operating values is set on the one shared settings instance, and
     a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after

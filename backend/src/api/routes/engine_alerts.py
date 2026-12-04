@@ -28,7 +28,7 @@ from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.user import User
-from src.notifications.alertmanager_config import render
+from src.notifications.alertmanager_config import TEST_ALERT_NAME, render
 from src.notifications.alertmanager_token import read_token
 from src.notifications.channel_store import (
     NotificationChannelStoreError,
@@ -112,7 +112,6 @@ async def list_engine_alerts_endpoint(
     )
 
 
-TEST_ALERT_NAME = "TradingOSTestAlert"
 TEST_ALERT_SECONDS = 60
 
 

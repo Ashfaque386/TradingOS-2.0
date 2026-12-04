@@ -2220,3 +2220,19 @@ class BrokerComparisonResponse(BaseModel):
     # Each day the ratio between the two brokers' closes moves: where an adjustment differs.
     steps: list[RatioStepResponse]
     largest: list[DayDifferenceResponse]
+
+
+class ReadinessCheckResponse(BaseModel):
+    key: str
+    label: str
+    ok: bool
+    detail: str
+    # Where to put it right.
+    where: str
+
+
+class FirstSessionReadinessResponse(BaseModel):
+    """What the app can check before the first live session (src/orchestration/readiness.py)."""
+
+    ready: bool
+    checks: list[ReadinessCheckResponse]

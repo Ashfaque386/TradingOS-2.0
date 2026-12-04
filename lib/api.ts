@@ -2663,3 +2663,8 @@ export type BrokerComparison = {
 }
 export const compareBrokerCloses = (symbol: string, days = 400) =>
   apiGet<BrokerComparison>(`/api/v1/market-data/broker-comparison?symbol=${encodeURIComponent(symbol)}&days=${days}`)
+
+// ---- Before the first live session (gap G10): what the app checks for itself ----
+export type ReadinessCheck = { key: string; label: string; ok: boolean; detail: string; where: string }
+export type FirstSessionReadiness = { ready: boolean; checks: ReadinessCheck[] }
+export const getFirstSessionReadiness = () => apiGet<FirstSessionReadiness>('/api/v1/system/first-session-readiness')

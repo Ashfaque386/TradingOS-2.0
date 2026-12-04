@@ -39,6 +39,8 @@ BACKEND_WEBHOOK_URL = "http://backend:8000/api/v1/webhooks/alertmanager"
 BACKEND_RECEIVER = "tradingos-backend"
 DIRECT_RECEIVER = "tradingos-direct"
 DIRECT_MATCHER = 'delivery="direct"'
+# The alert Settings sends to prove the path end to end (POST /engine-alerts/alertmanager/test).
+TEST_ALERT_NAME = "TradingOSTestAlert"
 
 DISCORD_URL_FILE = "discord_webhook_url"
 SLACK_URL_FILE = "slack_webhook_url"

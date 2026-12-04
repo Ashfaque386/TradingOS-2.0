@@ -54,6 +54,7 @@ import { InboundSettings } from '@/components/settings/inbound-settings'
 import { RiskLimitsSection } from '@/components/settings/risk-limits-section'
 import { SigningKeyCard } from '@/components/settings/signing-key-card'
 import { EncryptionKeyCard } from '@/components/settings/encryption-key-card'
+import { ReadinessCard } from '@/components/settings/readiness-card'
 import { useAuth } from '@/components/auth/auth-provider'
 import {
   type AgentSummary,
@@ -1296,7 +1297,12 @@ export default function SettingsPage() {
             )}
             {section === 'operating' && <OperatingValuesSection />}
             {section === 'holidays' && <NseHolidaysSection />}
-            {section === 'backups' && <BackupsSection />}
+            {section === 'backups' && (
+              <>
+                <ReadinessCard />
+                <BackupsSection />
+              </>
+            )}
           </section>
         </div>
       </main>
