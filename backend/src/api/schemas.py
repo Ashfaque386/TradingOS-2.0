@@ -2177,3 +2177,46 @@ class AddNseHolidayRequest(BaseModel):
 class NseHolidayChangeResponse(BaseModel):
     date: str
     name: str
+
+
+class BrokerRecordingResponse(BaseModel):
+    name: str
+    session: str  # open | closed
+    captured_at: datetime_type
+    size_bytes: int
+
+
+class BrokerRecordingsResponse(BaseModel):
+    """Upstox's quote answers the app recorded (gap G17), newest first."""
+
+    recordings: list[BrokerRecordingResponse]
+    # The kinds still to be recorded (open, closed); empty once there is one of each.
+    still_needed: list[str]
+
+
+class RatioStepResponse(BaseModel):
+    day: date_type
+    ratio_before: float
+    ratio_after: float
+
+
+class DayDifferenceResponse(BaseModel):
+    day: date_type
+    zerodha_close: float
+    upstox_close: float
+    # (zerodha / upstox - 1) in percent
+    difference_pct: float
+
+
+class BrokerComparisonResponse(BaseModel):
+    symbol: str
+    start: date_type
+    end: date_type
+    days_compared: int
+    days_differing: int
+    max_difference_pct: float | None
+    only_zerodha: int
+    only_upstox: int
+    # Each day the ratio between the two brokers' closes moves: where an adjustment differs.
+    steps: list[RatioStepResponse]
+    largest: list[DayDifferenceResponse]

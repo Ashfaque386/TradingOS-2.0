@@ -2641,3 +2641,25 @@ export async function streamChatMessage(
 }
 
 export { API_BASE_URL }
+
+// ---- Gap G17: Upstox's quote recordings and the brokers' closes compared ----
+export type BrokerRecording = { name: string; session: 'open' | 'closed'; captured_at: string; size_bytes: number }
+export type BrokerRecordings = { recordings: BrokerRecording[]; still_needed: ('open' | 'closed')[] }
+export const getBrokerRecordings = () => apiGet<BrokerRecordings>('/api/v1/market-data/broker-recordings')
+export const downloadBrokerRecording = (name: string) =>
+  downloadAuthenticated(`/api/v1/market-data/broker-recordings/${encodeURIComponent(name)}`, name)
+export type BrokerComparison = {
+  symbol: string
+  start: string
+  end: string
+  days_compared: number
+  days_differing: number
+  max_difference_pct: number | null
+  only_zerodha: number
+  only_upstox: number
+  /** Each day the ratio of Zerodha's close to Upstox's moves: an adjustment that differs. */
+  steps: { day: string; ratio_before: number; ratio_after: number }[]
+  largest: { day: string; zerodha_close: number; upstox_close: number; difference_pct: number }[]
+}
+export const compareBrokerCloses = (symbol: string, days = 400) =>
+  apiGet<BrokerComparison>(`/api/v1/market-data/broker-comparison?symbol=${encodeURIComponent(symbol)}&days=${days}`)

@@ -18,32 +18,13 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from src.brokers.base import BrokerCredentials
 from src.brokers.upstox import UpstoxAdapter
-from src.engine.paper_trading.market_hours import is_market_open_ist
+from src.data.broker_recordings import record_quotes
 from src.security.secrets_store import get_secrets_store
 
 ENDPOINT = "/market-quote/quotes"
-
-
-async def record_quotes(
-    adapter: UpstoxAdapter, symbols: list[str], *, now: datetime
-) -> dict[str, Any]:
-    """The recording: when it was made, whether the NSE session was open, and per symbol the
-    instrument key asked for and the response body untouched."""
-    responses: dict[str, Any] = {}
-    for symbol in symbols:
-        key, body = await adapter.raw_quote(symbol)
-        responses[symbol] = {"instrument_key": key, "response": body}
-    return {
-        "broker": "upstox",
-        "endpoint": ENDPOINT,
-        "captured_at_utc": now.astimezone(UTC).isoformat(),
-        "nse_session_open": is_market_open_ist(now),
-        "quotes": responses,
-    }
 
 
 async def main(out: Path, symbols: list[str]) -> None:

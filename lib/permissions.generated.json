@@ -259,6 +259,24 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/market-data/broker-comparison": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/market-data/broker-recordings": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/market-data/broker-recordings/{name}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/market-data/datalake/status": [
     "PortfolioManager",
     "ReadOnlyAuditor",

@@ -2,7 +2,7 @@
 // reload, a bookmark or a link lands on the same view. Anything in the address that is not a view the
 // page knows is ignored, not obeyed.
 
-export const ANALYSIS_TABS = ['pulse', 'technical', 'freshness', 'datalake', 'holidays', 'providers', 'chain'] as const
+export const ANALYSIS_TABS = ['pulse', 'technical', 'freshness', 'datalake', 'holidays', 'providers', 'chain', 'brokers'] as const
 export type AnalysisTab = (typeof ANALYSIS_TABS)[number]
 
 export interface AnalysisView {

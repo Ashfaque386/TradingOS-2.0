@@ -8,6 +8,7 @@ from src.api.routes import (
     audit,
     auth,
     backtests,
+    broker_checks,
     broker_credentials,
     broker_oauth,
     canvas,
@@ -71,4 +72,5 @@ api_router.include_router(system.router)
 api_router.include_router(investor_reports.router)
 api_router.include_router(operator_guidance.router)
 api_router.include_router(operator_settings.router)
+api_router.include_router(broker_checks.router)
 api_router.include_router(websockets.router)

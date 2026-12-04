@@ -32,6 +32,8 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.core.config import get_settings
+from src.data.broker_recordings import RECORDINGS_DIR, record_if_needed
 from src.data.nse_calendar import is_nse_trading_day
 from src.data.providers import AnyMarketDataProvider
 from src.engine.paper_trading.market_hours import IST, is_market_open_ist
@@ -43,6 +45,7 @@ from src.observability.correlation import with_job_correlation_id
 from src.orchestration import market_data as market_data_orch
 from src.orchestration.holiday_reminder import HOLIDAY_REMINDER_JOB_ID, run_holiday_reminder_job
 from src.orchestration.job_schedule import RUN_LATE_IF_MISSED
+from src.security.secrets_store import SecretsStoreError, get_secrets_store
 
 logger = structlog.get_logger(__name__)
 
@@ -58,6 +61,9 @@ BACKUP_HOUR_IST = 22
 BACKUP_MINUTE_IST = 15
 INTRADAY_INGESTION_INTERVAL_SECONDS = 300
 HOLIDAY_REMINDER_HOUR_IST = 9
+BROKER_RECORDING_JOB_ID = "broker_quote_recording"
+# Upstox's quote answer with the market open, and after the close (src/data/broker_recordings.py).
+BROKER_RECORDING_TIMES_IST = ((10, 30), (15, 50))
 CORPORATE_ACTIONS_LOOKBACK_DAYS = 400
 
 HISTORY_GAP_REPAIR_JOB_ID = "market_data_history_gap_repair"
@@ -278,5 +284,28 @@ def start_market_data_scheduler(
         **RUN_LATE_IF_MISSED,
     )
 
+    for hour, minute in BROKER_RECORDING_TIMES_IST:
+        job_id = f"{BROKER_RECORDING_JOB_ID}_{hour:02d}{minute:02d}"
+        scheduler.add_job(
+            with_job_correlation_id(job_id, run_broker_recording_job),
+            CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone=IST),
+            id=job_id,
+            replace_existing=True,
+        )
+
     scheduler.start()
     return scheduler
+
+
+async def run_broker_recording_job() -> None:
+    """Records Upstox's quote answer while one of that kind (open, after the close) is still
+    missing and Upstox is connected; nothing otherwise. Never raises."""
+    try:
+        credentials = get_secrets_store().get_credentials("upstox")
+    except SecretsStoreError:
+        credentials = None
+    root = Path(get_settings().postgres_backup_path) / RECORDINGS_DIR
+    try:
+        await record_if_needed(root, credentials)
+    except Exception:  # noqa: BLE001 - tried again at the next time
+        logger.exception("broker_recordings.failed")

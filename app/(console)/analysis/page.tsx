@@ -4,8 +4,9 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePolling } from '@/lib/use-polling'
 import { Bar, CartesianGrid, ComposedChart, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
-import { Activity, AlertTriangle, Cable, CalendarDays, CheckCircle2, Clock3, Database, Globe2, LineChart as LineChartIcon, ListTree, Search, Sparkles, XCircle } from 'lucide-react'
+import { Activity, AlertTriangle, Cable, CalendarDays, CheckCircle2, Clock3, Database, Globe2, LineChart as LineChartIcon, ListTree, Scale, Search, Sparkles, XCircle } from 'lucide-react'
 import { IndicatorForm } from '@/components/analysis/indicator-form'
+import { BrokerCheckTab } from '@/components/analysis/broker-check-tab'
 import { HolidaysTab } from '@/components/analysis/holidays-tab'
 import { ChartContainer } from '@/components/ui/chart'
 import { ErrorNotice } from '@/components/ui/error-notice'
@@ -51,6 +52,7 @@ const TABS: { id: AnalysisTab; label: string; icon: typeof Activity }[] = [
   { id: 'holidays', label: 'Holiday Calendar', icon: CalendarDays },
   { id: 'providers', label: 'Provider Status', icon: Cable },
   { id: 'chain', label: 'Live Option Chain', icon: ListTree },
+  { id: 'brokers', label: 'Broker Check', icon: Scale },
 ]
 
 function Panel({ title, eyebrow, children, actions, className = '' }: { title: string; eyebrow?: string; children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
@@ -625,6 +627,7 @@ function MarketAnalysis() {
         {view.tab === 'holidays' && <HolidaysTab year={view.year} onYear={(year) => setView((v) => ({ ...v, year }))} />}
         {view.tab === 'providers' && <ProvidersTab />}
         {view.tab === 'chain' && <OptionChainTab />}
+        {view.tab === 'brokers' && <BrokerCheckTab />}
       </main>
     </>
   )
