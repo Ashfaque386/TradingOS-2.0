@@ -75,8 +75,16 @@ test.describe('everything else', () => {
     expect(directive(csp, 'default-src')).toBe("'self'")
   })
 
-  test('styles may be inline (the console sets style attributes) but come from nowhere else', () => {
-    expect(directive(policy(), 'style-src')).toBe("'self' 'unsafe-inline'")
+  test('a style element needs this response nonce; style attributes are allowed', () => {
+    const styles = directive(policy(), 'style-src')
+
+    expect(styles).toBe("'self' 'nonce-abc123'")
+    expect(styles).not.toContain('unsafe-inline')
+    expect(directive(policy(), 'style-src-attr')).toBe("'unsafe-inline'")
+  })
+
+  test('the dev server keeps inline style elements: its own overlay inserts them without the nonce', () => {
+    expect(directive(policy({ isDev: true }), 'style-src')).toBe("'self' 'unsafe-inline'")
   })
 
   test('images and fonts: this origin, plus inline data', () => {

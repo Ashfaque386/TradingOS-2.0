@@ -69,6 +69,10 @@ test('a page carries a policy with its own nonce, different each time, and the s
   expect(policy).toContain("frame-ancestors 'none'")
   expect(policy).toContain("object-src 'none'")
   expect(policy).not.toMatch(/script-src[^;]*'unsafe-inline'/)
+  if (!policy.includes("'unsafe-eval'")) {
+    // A production build: a style element needs the nonce too (the dev server's overlay cannot).
+    expect(policy).not.toMatch(/style-src [^;]*'unsafe-inline'/)
+  }
   expect(nonceOf(policy)).toBeTruthy()
   expect(nonceOf(policy)).not.toEqual(nonceOf(second!.headers()['content-security-policy']))
 

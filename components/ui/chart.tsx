@@ -1,5 +1,6 @@
 "use client"
 
+import { useNonce } from "@/components/providers/nonce-provider"
 import * as React from "react"
 import { cn } from "cn"
 import * as RechartsPrimitive from "recharts"
@@ -85,12 +86,15 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
     ([, config]) => config.theme ?? config.color
   )
 
+  const nonce = useNonce()
+
   if (!colorConfig.length) {
     return null
   }
 
   return (
     <style
+      nonce={nonce}
       dangerouslySetInnerHTML={{
         __html: Object.entries(THEMES)
           .map(

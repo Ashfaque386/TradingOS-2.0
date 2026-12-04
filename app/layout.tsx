@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
 import { connection } from 'next/server'
 import './globals.css'
 import { AuthProvider } from '@/components/auth/auth-provider'
+import { NonceProvider } from '@/components/providers/nonce-provider'
 import { PreferencesProvider } from '@/components/providers/preferences-provider'
 import { CommandPalette } from '@/components/shell/command-palette'
 
@@ -47,15 +49,19 @@ export default async function RootLayout({
   // different for every response (proxy.ts), and Next can only put it on the scripts of a page it renders
   // per request. The console is behind a sign-in and has nothing to gain from being a static file.
   await connection()
+  // The same nonce for the few <style> elements the console renders itself (the chart theme).
+  const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang="en">
       <body className="antialiased">
-        <PreferencesProvider>
-          <AuthProvider>
-            {children}
-            <CommandPalette />
-          </AuthProvider>
-        </PreferencesProvider>
+        <NonceProvider nonce={nonce}>
+          <PreferencesProvider>
+            <AuthProvider>
+              {children}
+              <CommandPalette />
+            </AuthProvider>
+          </PreferencesProvider>
+        </NonceProvider>
       </body>
     </html>
   )

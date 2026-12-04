@@ -3,9 +3,10 @@
 // Scripts are the part that matters: only the scripts Next itself renders for this response may run
 // (each carries this response's random nonce, and 'strict-dynamic' lets those load their own chunks).
 // An attacker who gets markup into a page can add a <script> tag but cannot guess the nonce, and cannot
-// load one from another host. Styles keep 'unsafe-inline' because the console sets inline style
-// attributes and the chart theme is a <style> element; a style cannot run code, which is why that is the
-// concession and scripts are not.
+// load one from another host. A <style> element needs the nonce too (the chart theme's carries it:
+// components/providers/nonce-provider.tsx), so markup an attacker adds cannot restyle the page into a
+// fake form. Style attributes stay allowed (`style-src-attr 'unsafe-inline'`): the console sets them
+// everywhere, and an attribute cannot load anything or reach past its own element.
 //
 // connect-src names the API (and its WebSocket) the build was pointed at: the page may talk to those and
 // to itself, nowhere else, so a script that did run could not post what it read to another host.
@@ -55,7 +56,10 @@ export function buildCsp({ nonce, isDev, apiUrl, wsUrl, host }: CspInput): strin
   const directives: string[][] = [
     ['default-src', "'self'"],
     ['script-src', "'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(isDev ? ["'unsafe-eval'"] : [])],
-    ['style-src', "'self'", "'unsafe-inline'"],
+    // The dev server's own overlay (next-devtools) inserts <style> elements without the nonce, so only
+    // there do styles stay 'unsafe-inline' (with a nonce present a browser would ignore it).
+    ['style-src', "'self'", ...(isDev ? ["'unsafe-inline'"] : [`'nonce-${nonce}'`])],
+    ['style-src-attr', "'unsafe-inline'"],
     ['img-src', "'self'", 'data:', 'blob:'],
     ['font-src', "'self'", 'data:'],
     ['connect-src', ...connect],
