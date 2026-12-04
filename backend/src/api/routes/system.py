@@ -10,17 +10,16 @@ codebase (not `/metrics`'s unauthenticated Prometheus scrape convention).
 """
 
 import asyncio
-import secrets
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from apscheduler.job import Job
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from redis.asyncio import Redis
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.agents.llm_router import active_llm_provider, llm_provider_health_vitals
@@ -39,12 +38,11 @@ from src.core.config import get_settings
 from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
 from src.core.redis_client import get_redis
-from src.core.security import get_signing_key_status, invalidate_signing_key_cache
+from src.core.security import get_signing_key_status
+from src.core.signing_key_rotation import rotate_signing_key
 from src.data.backup import LakeBackupInfo, list_lake_backups
 from src.data.pg_backup import BackupInfo, PostgresBackupError, backup_is_stale, list_backups
 from src.gateway.schema import LlmProvider
-from src.models.jwt_signing_key import JwtSigningKey
-from src.models.refresh_token import RefreshToken
 from src.models.scheduled_job_run import ScheduledJobRun
 from src.models.user import User
 from src.observability.scheduler_registry import get_all_schedulers
@@ -484,36 +482,13 @@ async def rotate_jwt_signing_key_endpoint(
     transaction so nothing can silently mint a new access token under the
     new key either. The new key value itself is never returned -- same
     write-only posture as every other credential store in this codebase.
+    Startup does the same through the same function when the stored key is
+    weak (`src.core.signing_key_rotation`).
     """
-    new_key = secrets.token_urlsafe(48)
-    now = datetime.now(UTC)
-
-    db.add(JwtSigningKey(key=new_key, created_at=now, created_by=current_user.email))
-
-    revoked_result = await db.execute(
-        update(RefreshToken).where(RefreshToken.revoked_at.is_(None)).values(revoked_at=now)
-    )
-    # An UPDATE statement's execute() always returns a real CursorResult at
-    # runtime (.rowcount is populated) -- Result[Any] is only the generic
-    # base type db.execute()'s signature can express statically.
-    revoked = cast(CursorResult[Any], revoked_result)
-
-    await write_audit_entry(
-        db,
-        actor=current_user.email,
-        action="system.jwt_signing_key_rotated",
-        entity_type="jwt_signing_key",
-        details={"sessions_revoked": revoked.rowcount},
-    )
-    await db.commit()
-
-    # Only after the new row is durably committed -- if the commit above
-    # failed, the next request must keep using the still-valid old key,
-    # never a phantom one this process merely thought it wrote.
-    invalidate_signing_key_cache()
+    rotation = await rotate_signing_key(db, actor=current_user.email)
 
     return JwtSigningKeyRotateResponse(
-        rotated_at=now.isoformat(),
-        rotated_by=current_user.email,
-        sessions_revoked=revoked.rowcount,
+        rotated_at=rotation.rotated_at.isoformat(),
+        rotated_by=rotation.rotated_by,
+        sessions_revoked=rotation.sessions_revoked,
     )

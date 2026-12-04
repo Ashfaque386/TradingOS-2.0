@@ -18,6 +18,7 @@ from src.core.db import AsyncSessionLocal
 from src.core.operator_settings import apply_stored as apply_stored_operating_values
 from src.core.redis_client import get_redis
 from src.core.security import warn_if_signing_key_weak
+from src.core.signing_key_rotation import rotate_if_signing_key_weak
 from src.data.market_data_factory import get_market_data_provider
 from src.data.nse_holiday_store import load_at_startup as load_settings_holidays
 from src.data.price_provider import build_signal_price_provider
@@ -106,11 +107,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception:  # noqa: BLE001 - the calendar keeps its fixed and file holidays
         logger.exception("nse_holidays.not_loaded")
 
+    # A stored signing key anyone could know (the public placeholder) is replaced here, before the
+    # first request: every session ends once, and the audit log and the log say so. If that fails,
+    # the old warning still says where the fix is; neither may stop the app starting.
     try:
         async with AsyncSessionLocal() as session:
-            await warn_if_signing_key_weak(session)
-    except Exception:  # noqa: BLE001 - a diagnostic must never stop the app starting
-        logger.warning("security.jwt_signing_key_check_failed")
+            await rotate_if_signing_key_weak(session)
+    except Exception:  # noqa: BLE001 - the warning below takes over
+        logger.exception("security.jwt_signing_key_rotation_failed")
+        try:
+            async with AsyncSessionLocal() as session:
+                await warn_if_signing_key_weak(session)
+        except Exception:  # noqa: BLE001 - a diagnostic must never stop the app starting
+            logger.warning("security.jwt_signing_key_check_failed")
 
     # The bearer token Alertmanager presents to the alert webhook: created on first boot, on a
     # volume of its own (see src/notifications/alertmanager_token.py).
