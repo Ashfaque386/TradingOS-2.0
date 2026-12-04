@@ -30,6 +30,7 @@ from src.data.nse_holiday_store import (
 )
 from src.models.operator_setting import OperatorSetting
 from src.models.user import User
+from src.orchestration.holiday_reminder import sync_holiday_reminders
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -161,6 +162,7 @@ async def add_nse_holiday(
     )
     await db.commit()
     await load_into_calendar(db)
+    await sync_holiday_reminders(db)  # a year that is now covered stops being reminded of
     return NseHolidayChangeResponse(date=row.day.isoformat(), name=row.name)
 
 
@@ -185,4 +187,5 @@ async def remove_nse_holiday(
     )
     await db.commit()
     await load_into_calendar(db)
+    await sync_holiday_reminders(db)  # a year that is now covered stops being reminded of
     return NseHolidayChangeResponse(date=day.isoformat(), name=name)

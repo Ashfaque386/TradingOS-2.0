@@ -23,7 +23,7 @@ Catalog refresh and backup run later still, after the day's writes are
 done.
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import structlog
@@ -41,6 +41,7 @@ from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration import market_data as market_data_orch
+from src.orchestration.holiday_reminder import HOLIDAY_REMINDER_JOB_ID, run_holiday_reminder_job
 from src.orchestration.job_schedule import RUN_LATE_IF_MISSED
 
 logger = structlog.get_logger(__name__)
@@ -56,6 +57,7 @@ CATALOG_REFRESH_HOUR_IST = 22
 BACKUP_HOUR_IST = 22
 BACKUP_MINUTE_IST = 15
 INTRADAY_INGESTION_INTERVAL_SECONDS = 300
+HOLIDAY_REMINDER_HOUR_IST = 9
 CORPORATE_ACTIONS_LOOKBACK_DAYS = 400
 
 HISTORY_GAP_REPAIR_JOB_ID = "market_data_history_gap_repair"
@@ -263,6 +265,17 @@ def start_market_data_scheduler(
         id=BACKUP_JOB_ID,
         replace_existing=True,
         **RUN_LATE_IF_MISSED,  # housekeeping: still worth doing if the host slept through it
+    )
+    # Whether a year's movable holidays are missing (src/orchestration/holiday_reminder.py): once a
+    # day, and once now, so a stack started in December says so at once.
+    scheduler.add_job(
+        with_job_correlation_id(HOLIDAY_REMINDER_JOB_ID, run_holiday_reminder_job),
+        CronTrigger(hour=HOLIDAY_REMINDER_HOUR_IST, minute=0, timezone=IST),
+        args=[session_factory],
+        id=HOLIDAY_REMINDER_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC),
+        **RUN_LATE_IF_MISSED,
     )
 
     scheduler.start()

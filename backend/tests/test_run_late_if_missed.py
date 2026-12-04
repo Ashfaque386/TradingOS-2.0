@@ -21,7 +21,12 @@ from src.orchestration.job_schedule import (
     trigger_for,
 )
 
-HOUSEKEEPING = {market_data_module.CATALOG_REFRESH_JOB_ID, market_data_module.BACKUP_JOB_ID}
+# The holiday reminder reads "today" too, but a late look is still the right answer for that day.
+HOUSEKEEPING = {
+    market_data_module.CATALOG_REFRESH_JOB_ID,
+    market_data_module.BACKUP_JOB_ID,
+    market_data_module.HOLIDAY_REMINDER_JOB_ID,
+}
 
 
 async def _runs_after_waking(missed_by: timedelta, every: timedelta, **options) -> int:
