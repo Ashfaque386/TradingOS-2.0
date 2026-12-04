@@ -34,7 +34,7 @@ logger = structlog.get_logger(__name__)
 
 CONFIG_FILE_NAME = "alertmanager.yml"
 # Where Alertmanager sees the backend's token volume (docker-compose.yml).
-ALERTMANAGER_TOKEN_DIR = "/etc/alertmanager/token"
+ALERTMANAGER_TOKEN_DIR = "/etc/alertmanager/token"  # nosec B105: a directory, not a credential
 BACKEND_WEBHOOK_URL = "http://backend:8000/api/v1/webhooks/alertmanager"
 BACKEND_RECEIVER = "tradingos-backend"
 DIRECT_RECEIVER = "tradingos-direct"
@@ -42,7 +42,7 @@ DIRECT_MATCHER = 'delivery="direct"'
 
 DISCORD_URL_FILE = "discord_webhook_url"
 SLACK_URL_FILE = "slack_webhook_url"
-TELEGRAM_TOKEN_FILE = "telegram_bot_token"
+TELEGRAM_TOKEN_FILE = "telegram_bot_token"  # nosec B105: a file name, not the token
 SECRET_FILES = (DISCORD_URL_FILE, SLACK_URL_FILE, TELEGRAM_TOKEN_FILE)
 
 
