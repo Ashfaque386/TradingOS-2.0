@@ -10,6 +10,33 @@ compose, CI, the frontend pages and the E2E specs, plus the earlier audits
 was measured against a live broker or a live market session, and no security scan, load test or
 penetration test was run. Where a claim rests on a vendor's documentation, it says so.
 
+## Status on 2026-12-04 (commits `11f5369` to `d6b6c8e`, local; not yet on the live stack)
+
+The open table below (2026-11-11) was worked through item by item. What changed, and what is still the operator's:
+
+- **JWT signing key**: startup now replaces a weak stored key itself (`11f5369`): one rotation, every session signed
+  out once, an audit row from `system:startup`. Takes effect on the next rebuild.
+- **G3**: an engine alert from 1 December until next year's movable holidays are in, critical once a year is under
+  way without them (`138f9bb`). The dates themselves are still the operator's, from NSE's circular.
+- **Alerts**: an alert that the backend is down now reaches the Discord, Slack and Telegram channels taking engine
+  alerts straight from Alertmanager (the backend writes Alertmanager's configuration with them); a "Send a test
+  alert" button proves the whole path, which is how v0.35 is to be seen carrying one (`c518191`).
+- **Exposure**: a browser that has signed in to an account keeps a lockout of its own, so knowing an email no longer
+  locks its owner out (`97d806f`); a `<style>` element needs the page's nonce in production (`afa88e3`); an opt-in
+  HTTPS proxy (Caddy, local CA) for reaching the stack from another device (`0ab4d2e`). Still true: an XSS that runs
+  can use the session while its page is open.
+- **Backups** (`9b72282`): WAL archiving with nightly base backups, so a restore can reach any moment, not only last
+  night (drilled in a throwaway container); copies of everything worth keeping in OneDrive's TradingOS-backups every
+  five minutes; nightly Qdrant snapshots; Redis and the monitoring volumes closed with reasons (nothing in them needs a
+  backup); `SECRETS_ENCRYPTION_KEY` custody confirmed once per key in Settings > Security, with an alert until it is.
+- **G17**: the app records Upstox's quote answer itself (market open, after the close) on trading days while Upstox is
+  connected, and compares the two brokers' closes for the days the ratio steps (`0bbe7a1`). Pinning Upstox's
+  timestamp field waits for those recordings.
+- **G10**: Settings > System and backups checks what it can before the first session (`d6b6c8e`). The session is
+  still the operator's.
+- **G28**: not done. Its sources (NSE's and BSE's results, RBI's and MOSPI's calendars) could not be probed from this
+  session, and a parser written for an answer nobody has seen would be a guess.
+
 ## Status on 2026-11-21 (commit `e3d869d`, live stack rebuilt on it)
 
 **Changed since 2026-11-11:**
@@ -71,15 +98,15 @@ changed; closed gaps in section 2 are struck through and name the phase that clo
 
 | Item | What remains | Who |
 |---|---|---|
-| JWT signing key | The live stack signs sessions with the key this repository ships as its default, so anyone who has read the repository can forge a session for any account. Settings > Security > Rotate (it signs everyone out once). Do this first. | operator |
-| G10 (Phase 17) | The live path has never met a real broker or real money. The first session, as the runbook lays it out. | operator |
-| G3 (data) | NSE's 2027 movable holidays, published in December: add them in Settings > NSE holidays (since 2026-12-03; not out yet that day). (The 2026 dates, taken from broker pages, were checked against NSE's own holiday master on 2026-11-11 and match it.) | operator |
-| G17 | Upstox's exchange stamp (two recorded quote answers, market open and after the close) and the INFY adjusted-price gap between the brokers. | operator, with a connected broker |
-| Backups (phase 7) | No WAL archiving, so up to a day of changes can be lost; the dumps sit on the same machine (copy the newest off it); Qdrant, Redis and the monitoring volumes have no backup; custody of `SECRETS_ENCRYPTION_KEY`. (Closed on 2026-11-11: the first restore drill on the live data, 3.4 s, every check passing; and a night the machine was off is now made up once the app starts, instead of waiting for the next 22:45. Closed on 2026-11-18: a night the machine slept through is made when it wakes.) | operator |
-| Exposure (phase 8) | No TLS or HSTS: put a proxy in front before the stack is reachable from anywhere but this machine, then set `TRUSTED_PROXIES` and `HSTS_ENABLED`. An XSS can still use the session while its page is open; styles keep `'unsafe-inline'`; anyone who knows an email can lock that account for 15 minutes (an administrator can unlock). | before exposing it |
-| Alerts (phase 5) | An alert about the backend being down cannot be delivered by the backend; Prometheus and Grafana show it. | accepted |
-| G28 | The fundamentals, valuation and macro agents have no data source. | code, not scheduled |
-| Unproven version | *(2026-11-21: v0.34.2 carried real alerts end to end between 11 and 20 November; v0.35.0, live since 2026-11-21, has not carried one yet.)* Alertmanager v0.34.2 has loaded the config and Prometheus reaches it, but no real alert has gone through it yet. (sentence-transformers 6 was checked on 2026-11-11: 6.2.0 installs with the backend's pinned packages, numpy 1.26 included, and has the two calls the provider makes; a model was not downloaded.) | watch |
+| ~~JWT signing key~~ | *Closed in code 2026-12-04 (`11f5369`): startup replaces a weak stored key itself. On the live stack at its next rebuild.* The live stack signs sessions with the key this repository ships as its default, so anyone who has read the repository can forge a session for any account. | code |
+| G10 (Phase 17) | The live path has never met a real broker or real money. The first session, as the runbook lays it out. *2026-12-04: the app checks what it can beforehand (Settings > System and backups, `d6b6c8e`).* | operator |
+| G3 (data) | NSE's 2027 movable holidays, published in December: add them in Settings > NSE holidays (since 2026-12-03; not out yet that day; an engine alert asks for them from 1 December, `138f9bb`). (The 2026 dates, taken from broker pages, were checked against NSE's own holiday master on 2026-11-11 and match it.) | operator |
+| G17 | Upstox's exchange stamp (two recorded quote answers, market open and after the close) and the INFY adjusted-price gap between the brokers. *2026-12-04 (`0bbe7a1`): both are gathered by the app once the brokers are connected (Analysis > Broker Check); reading the recordings and pinning the field is what remains.* | operator, with a connected broker |
+| ~~Backups (phase 7)~~ | *Closed in code 2026-12-04 (`9b72282`): WAL archiving and base backups (restore to a moment, `docs/runbooks/pitr-restore.md`), copies off the machine to OneDrive, Qdrant snapshots, Redis and monitoring closed with reasons, key custody asked for in Settings > Security. The operator's part: confirm the key is stored elsewhere.* No WAL archiving, so up to a day of changes can be lost; the dumps sit on the same machine (copy the newest off it); Qdrant, Redis and the monitoring volumes have no backup; custody of `SECRETS_ENCRYPTION_KEY`. (Closed on 2026-11-11: the first restore drill on the live data, 3.4 s, every check passing; and a night the machine was off is now made up once the app starts, instead of waiting for the next 22:45. Closed on 2026-11-18: a night the machine slept through is made when it wakes.) | operator |
+| Exposure (phase 8) | *2026-12-04: an opt-in HTTPS proxy (`docker-compose.proxy.yml`, `docs/runbooks/tls-proxy.md`, `0ab4d2e`); style elements need the nonce in production (`afa88e3`); a known email no longer locks its owner out (`97d806f`).* Still true: an XSS that runs can use the session while its page is open. No TLS or HSTS: put a proxy in front before the stack is reachable from anywhere but this machine, then set `TRUSTED_PROXIES` and `HSTS_ENABLED`. | before exposing it |
+| ~~Alerts (phase 5)~~ | *Closed 2026-12-04 (`c518191`): Alertmanager sends the backend-down alerts to the engine-alert channels itself.* An alert about the backend being down cannot be delivered by the backend; Prometheus and Grafana show it. | code |
+| G28 | The fundamentals, valuation and macro agents have no data source. *2026-12-04: free public sources were chosen (NSE/BSE results, RBI/MOSPI calendars); the probe of those sources could not be run from the session, so nothing was built against them yet.* | code, waiting on a probe |
+| Unproven version | *(2026-11-21: v0.34.2 carried real alerts end to end between 11 and 20 November; v0.35.0, live since 2026-11-21, has not carried one yet.)* Alertmanager v0.34.2 has loaded the config and Prometheus reaches it, but no real alert has gone through it yet. *2026-12-04: Settings > Notification channels > Send a test alert makes that round trip on request (`c518191`).* (sentence-transformers 6 was checked on 2026-11-11: 6.2.0 installs with the backend's pinned packages, numpy 1.26 included, and has the two calls the provider makes; a model was not downloaded.) | watch |
 | Telegram | A live send failed once with no reason in the log; the rebuilt stack logs the reason, and "Send test message" in Settings shows it. | watch |
 | P3 | The known limits at the end of section 2 are unchanged. | accepted |
 

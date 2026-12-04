@@ -20,6 +20,11 @@ The live path stays untouched until the paper numbers below are in hand (Part 8)
 
 Write the findings of each part into the table at the end (**Record**) as you go. Part 9 turns it into doc updates.
 
+**Before anything else (since 2026-12-04):** Settings > System and backups opens with "Before the first live session",
+the twelve things the app checks for itself (keys, live starting capital, both brokers' tokens today, a recent backup
+copied off the machine, WAL archiving, the holiday calendar, the kill switches, an alert channel a test alert has
+reached, no strategy trading by itself). Clear that list first; each line says where to fix it.
+
 ## Part 0: make sure the live stack runs the current code
 
 The stack has to run what is on `main` before you start, above all for Part 5: `scripts/record_broker_quote.py` ships

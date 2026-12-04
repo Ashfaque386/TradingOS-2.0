@@ -18,6 +18,12 @@ and the restore checks itself.
 The files are readable by their owner only. **The dump holds the login signing keys and password hashes in plain
 text**: copy it as carefully as you would the keys.
 
+Since 2026-12-04 the database can also be brought back to a moment, not only to last night: WAL archiving and a
+nightly base backup (`pitr-restore.md`). Every backup, the WAL archive, the agent-memory snapshots, the audit archive
+and the encrypted stores are copied every five minutes to OneDrive's TradingOS-backups (Settings > Operating values >
+Backups turns it on or off). Redis holds nothing that needs a backup (every key the backend writes is a cache or has a
+time limit), and Grafana is provisioned from the repository; Prometheus's own history is metrics only.
+
 ## What a backup does not hold, and what is lost with each thing
 
 | If you lose... | You lose... | How you get back |
