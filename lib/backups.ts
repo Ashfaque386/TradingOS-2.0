@@ -1,4 +1,4 @@
-import type { BackupEntry, BackupKind, PostgresBackupRun } from './api'
+import type { BackupCopy, BackupEntry, BackupKind, PostgresBackupRun, WalArchive } from './api'
 
 // What Settings says about the backups, worked out from the API's numbers. Pure: no browser, no fetch.
 
@@ -85,4 +85,29 @@ export function backupContents(kind: BackupKind['kind'], entry: BackupEntry): st
   if (kind === 'lake') return [entry.files === null ? '' : `${entry.files} files`, rows].filter(Boolean).join(', ')
   const tip = entry.audit_tip_sequence === null ? 'audit log empty' : `audit entry ${entry.audit_tip_sequence}`
   return [entry.table_count === null ? '' : `${entry.table_count} tables`, rows, tip].filter(Boolean).join(', ')
+}
+
+/** The point-in-time line: can the database be restored to a moment, and between when. */
+export function walArchiveSummary(archive: WalArchive): BackupSummary {
+  if (archive.problem) return { tone: 'warn', text: archive.problem }
+  if (!archive.restorable_from || !archive.restorable_to) {
+    return {
+      tone: 'warn',
+      text: 'WAL is being archived, but there is no base backup yet to replay it onto. The first one is made with tonight’s backup (or Back up now).',
+    }
+  }
+  return {
+    tone: 'ok',
+    text: `The database can be restored to any moment from ${formatMadeAt(archive.restorable_from)} to ${formatMadeAt(archive.restorable_to)}.`,
+  }
+}
+
+/** Whether the backups also exist somewhere other than this machine. */
+export function copySummary(copy: BackupCopy | null): BackupSummary {
+  if (!copy) return { tone: 'warn', text: 'No copy folder is mounted, so the backups exist only on this machine.' }
+  if (!copy.enabled) return { tone: 'warn', text: 'Copying off this machine is switched off (Settings > Operating values > Backups).' }
+  if (!copy.mounted) return { tone: 'warn', text: 'The copy folder is not mounted into the backend, so nothing is being copied.' }
+  if (copy.problems.length > 0) return { tone: 'warn', text: `The last copy pass had problems: ${copy.problems.join('; ')}` }
+  if (!copy.last_pass_at) return { tone: 'warn', text: 'No copy has been made yet; the first pass runs within five minutes.' }
+  return { tone: 'ok', text: `Copied off this machine; the last pass finished ${formatMadeAt(copy.last_pass_at)}.` }
 }

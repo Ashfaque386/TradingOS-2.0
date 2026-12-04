@@ -178,6 +178,9 @@ def test_alertmanager_starts_from_the_rendered_file_and_falls_back_to_the_reposi
     assert "/etc/alertmanager/token/" + CONFIG_FILE_NAME in script
     assert "/etc/alertmanager/alertmanager.yml" in script
     assert "--storage.path=/alertmanager" in script
+    # Compose interpolates a single $ itself (to nothing); the shell variable must be written $$.
+    assert '"$$config"' in script
+    assert '"$config"' not in script.replace("$$config", "")
 
 
 # ---- the routes ----

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { BackupEntry, BackupKind, PostgresBackupRun } from '../lib/api'
+import type { BackupCopy, BackupEntry, BackupKind, PostgresBackupRun, WalArchive } from '../lib/api'
 import {
   backupContents,
   backupRunSummary,
@@ -7,7 +7,9 @@ import {
   formatAge,
   formatBytes,
   formatMadeAt,
+  copySummary,
   shortHash,
+  walArchiveSummary,
 } from '../lib/backups'
 
 // What Settings says about the backups. No browser, no backend: each case states the answer worked out by hand.
@@ -151,5 +153,48 @@ test.describe('what a row holds', () => {
   test('an unusable backup says why instead', () => {
     expect(backupContents('postgres', entry({ status: 'incomplete', note: 'the dump file is missing' }))).toBe('the dump file is missing')
     expect(backupContents('postgres', entry({ status: 'incomplete', note: null }))).toBe('not usable')
+  })
+})
+
+test.describe('restoring to a moment', () => {
+  const archive = (over: Partial<WalArchive> = {}): WalArchive => ({
+    problem: null, last_archived_wal: '000000010000000000000003', last_archived_at: '2026-12-05T04:30:00Z', segments: 2,
+    size_bytes: 33_554_432, restorable_from: '2026-12-04T17:16:00Z', restorable_to: '2026-12-05T04:30:00Z', base_backups: [],
+    ...over,
+  })
+
+  test('says the span a restore can reach, in India time', () => {
+    expect(walArchiveSummary(archive())).toEqual({
+      tone: 'ok',
+      text: 'The database can be restored to any moment from 04 Dec, 22:46 IST to 05 Dec, 10:00 IST.',
+    })
+  })
+
+  test('a problem is said as the server put it', () => {
+    expect(walArchiveSummary(archive({ problem: 'WAL archiving is off in Postgres' }))).toEqual({ tone: 'warn', text: 'WAL archiving is off in Postgres' })
+  })
+
+  test('with no base backup yet there is nothing to replay onto', () => {
+    const none = walArchiveSummary(archive({ restorable_from: null, restorable_to: null }))
+    expect(none.tone).toBe('warn')
+    expect(none.text).toContain('no base backup yet')
+  })
+})
+
+test.describe('copies off this machine', () => {
+  const copy = (over: Partial<BackupCopy> = {}): BackupCopy => ({
+    enabled: true, mounted: true, last_pass_at: '2026-12-05T04:35:00Z', problems: [], ...over,
+  })
+
+  test('a working copy says when the last pass finished', () => {
+    expect(copySummary(copy())).toEqual({ tone: 'ok', text: 'Copied off this machine; the last pass finished 05 Dec, 10:05 IST.' })
+  })
+
+  test('each way it is not happening is said plainly', () => {
+    expect(copySummary(null).text).toBe('No copy folder is mounted, so the backups exist only on this machine.')
+    expect(copySummary(copy({ enabled: false })).text).toContain('switched off')
+    expect(copySummary(copy({ mounted: false })).text).toContain('not mounted')
+    expect(copySummary(copy({ problems: ['WAL archive: disk full'] })).text).toBe('The last copy pass had problems: WAL archive: disk full')
+    expect(copySummary(copy({ last_pass_at: null })).tone).toBe('warn')
   })
 })

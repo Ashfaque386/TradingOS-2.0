@@ -105,6 +105,51 @@ class BackupKindResponse(BaseModel):
     stale: bool
 
 
+class BaseBackupEntryResponse(BaseModel):
+    backup_id: str
+    status: str  # ok | incomplete
+    finished_at: datetime_type | None
+    size_bytes: int
+    start_wal: str | None
+    note: str | None
+
+
+class WalArchiveResponse(BaseModel):
+    """The WAL archive and the base backups it replays onto (src/data/wal_archive.py)."""
+
+    # Why it is not keeping up (off, failing, changes waiting); null when it is.
+    problem: str | None
+    last_archived_wal: str | None
+    last_archived_at: datetime_type | None
+    segments: int
+    size_bytes: int
+    # The span a restore can reach: from the oldest base backup's end to the newest segment.
+    restorable_from: datetime_type | None
+    restorable_to: datetime_type | None
+    base_backups: list[BaseBackupEntryResponse]
+
+
+class BackupCopyResponse(BaseModel):
+    """The off-machine copy (src/data/backup_copy.py)."""
+
+    # The folder is mounted and copying is switched on in Settings.
+    enabled: bool
+    # The host folder is there (mounted into the backend).
+    mounted: bool
+    last_pass_at: datetime_type | None
+    problems: list[str]
+
+
+class EncryptionKeyStatusResponse(BaseModel):
+    """SECRETS_ENCRYPTION_KEY, by fingerprint only: is one set, and has an administrator said it is
+    stored somewhere other than this machine (src.security.key_custody)."""
+
+    configured: bool
+    fingerprint: str | None
+    confirmed_by: str | None
+    confirmed_at: datetime_type | None
+
+
 class BackupsResponse(BaseModel):
     stale_after_hours: float
     keep_count: int
@@ -112,6 +157,10 @@ class BackupsResponse(BaseModel):
     schedule: str
     postgres: BackupKindResponse
     lake: BackupKindResponse
+    # Null where WAL archiving is not configured (WAL_ARCHIVE_PATH empty).
+    wal_archive: WalArchiveResponse | None = None
+    # Null where no copy folder is mounted (BACKUP_COPY_PATH empty).
+    off_machine_copy: BackupCopyResponse | None = None
 
 
 class PostgresBackupRunResponse(BaseModel):

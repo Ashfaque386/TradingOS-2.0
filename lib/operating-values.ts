@@ -6,7 +6,7 @@
 import type { OperatingValue, OperatingValueValue } from '@/lib/api'
 import { STALE_PRICE_SECONDS } from '@/lib/paper-trading'
 
-const CHOICE_LABELS: Record<string, string> = { cnc: 'Delivery (CNC)', mis: 'Intraday (MIS)' }
+const CHOICE_LABELS: Record<string, string> = { cnc: 'Delivery (CNC)', mis: 'Intraday (MIS)', on: 'On', off: 'Off' }
 
 export function choiceLabel(choice: string): string {
   return CHOICE_LABELS[choice] ?? choice

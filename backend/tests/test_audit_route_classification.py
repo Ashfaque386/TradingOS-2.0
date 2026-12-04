@@ -337,6 +337,10 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "test_a_job_already_on_its_own_schedule_is_refused_a_restore_and_nothing_is_audited",
     ),
     ("POST", "/system/jwt-signing-key/rotate"): (N, "always rotates"),
+    ("POST", "/system/encryption-key/custody"): (
+        X,
+        "tests/test_backup_copy.py::test_custody_is_asked_for_once_per_key_and_audited",
+    ),
     ("POST", "/system/postgres-backup"): (N, "makes a new backup every time"),
     ("POST", "/webhooks/telegram"): (N, "inbound webhook"),
     ("POST", "/webhooks/discord"): (N, "inbound webhook"),

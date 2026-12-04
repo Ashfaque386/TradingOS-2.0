@@ -47,8 +47,8 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     fi \
     && pip install -c requirements.txt . \
     && rm -f /tmp/ca-bundle.pem \
-    && sed -i 's/\r$//' scripts/container-entrypoint.sh scripts/api-entrypoint.sh \
-    && chmod +x scripts/container-entrypoint.sh scripts/api-entrypoint.sh
+    && sed -i 's/\r$//' scripts/container-entrypoint.sh scripts/api-entrypoint.sh scripts/archive-wal.sh \
+    && chmod +x scripts/container-entrypoint.sh scripts/api-entrypoint.sh scripts/archive-wal.sh
 
 # The API runs as an unprivileged user. Only supervisord (which must start as root to give each program
 # its user) and the entrypoint's one-time ownership fix run as root; Postgres keeps its own `postgres` user.
@@ -64,8 +64,11 @@ RUN groupadd --system --gid 10001 tradingos \
 
 COPY supervisord.conf /etc/supervisor/conf.d/tradingos.conf
 
-RUN mkdir -p /var/log/supervisor "$PGDATA" \
-    && chown -R postgres:postgres "$PGDATA"
+# The WAL archive (scripts/archive-wal.sh) belongs to postgres, with the API's group: a fresh named volume
+# mounted on it inherits that.
+RUN mkdir -p /var/log/supervisor "$PGDATA" /app/wal_archive \
+    && chown -R postgres:postgres "$PGDATA" \
+    && chown postgres:tradingos /app/wal_archive && chmod 2770 /app/wal_archive
 
 EXPOSE 8000 5432
 

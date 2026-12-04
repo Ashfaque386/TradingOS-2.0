@@ -98,7 +98,20 @@ test('the page reminds an administrator what no backup holds', async ({ page }) 
   const reminder = section(page).getByTestId('key-custody')
   await expect(reminder).toContainText('SECRETS_ENCRYPTION_KEY')
   await expect(reminder).toContainText('cannot be read after a restore')
-  await expect(reminder).toContainText('same machine as the database')
+  await expect(reminder).toContainText('Settings > Security')
+  // This test deployment mounts no copy folder, and the page says what that means.
+  await expect(section(page).getByTestId('copy-summary')).toContainText('exist only on this machine')
+  await expect(section(page).getByTestId('backups-wal')).toHaveCount(0) // no WAL archive configured here
+})
+
+test('Settings > Security asks for the encryption key to be kept elsewhere, by fingerprint only', async ({ page }) => {
+  await login(page, E2E_USERS.admin)
+  await page.goto('/settings?section=security')
+
+  const card = page.getByTestId('encryption-key-card')
+  await expect(card).toContainText('Encryption key')
+  await expect(card.getByText(/fingerprint/).first()).toBeVisible()
+  await expect(card).not.toContainText('SECRETS_ENCRYPTION_KEY=')
 })
 
 test('anyone else sees the section but no backups and no button, and the API refuses them', async ({ page }) => {

@@ -2168,6 +2168,16 @@ export type JwtSigningKeyStatus = {
   weakness: string | null
 }
 export const getJwtSigningKeyStatus = () => apiGet<JwtSigningKeyStatus>('/api/v1/system/jwt-signing-key')
+// SECRETS_ENCRYPTION_KEY, by fingerprint only, and whether an administrator has said it is kept off this
+// machine (no backup holds it, on purpose).
+export type EncryptionKeyStatus = {
+  configured: boolean
+  fingerprint: string | null
+  confirmed_by: string | null
+  confirmed_at: string | null
+}
+export const getEncryptionKeyStatus = () => apiGet<EncryptionKeyStatus>('/api/v1/system/encryption-key')
+export const confirmEncryptionKeyCustody = () => apiPost<EncryptionKeyStatus>('/api/v1/system/encryption-key/custody')
 export const rotateJwtSigningKey = () =>
   apiPost<{ rotated_at: string; rotated_by: string; sessions_revoked: number }>('/api/v1/system/jwt-signing-key/rotate')
 // Backups of the database (Postgres dumps) and of the data lake. Listing reads the folders and the
@@ -2208,6 +2218,40 @@ export type BackupsResponse = {
   schedule: string
   postgres: BackupKind
   lake: BackupKind
+  /** Null where WAL archiving is not configured. */
+  wal_archive: WalArchive | null
+  /** Null where no copy folder is mounted. */
+  off_machine_copy: BackupCopy | null
+}
+/** The copies kept in the folder mounted for them (OneDrive's TradingOS-backups by default). */
+export type BackupCopy = {
+  /** Copying is switched on in Settings > Operating values > Backups. */
+  enabled: boolean
+  /** The host folder is mounted into the backend. */
+  mounted: boolean
+  last_pass_at: string | null
+  problems: string[]
+}
+export type BaseBackupEntry = {
+  backup_id: string
+  status: 'ok' | 'incomplete'
+  finished_at: string | null
+  size_bytes: number
+  start_wal: string | null
+  note: string | null
+}
+/** Postgres's write-ahead log archived every few minutes, and the nightly base backups it replays onto. */
+export type WalArchive = {
+  /** Why it is not keeping up; null when it is. */
+  problem: string | null
+  last_archived_wal: string | null
+  last_archived_at: string | null
+  segments: number
+  size_bytes: number
+  /** The span a restore to a moment can reach. */
+  restorable_from: string | null
+  restorable_to: string | null
+  base_backups: BaseBackupEntry[]
 }
 export type PostgresBackupRun = { backup: BackupEntry; pruned: string[] }
 export const getBackups = () => apiGet<BackupsResponse>('/api/v1/system/backups')

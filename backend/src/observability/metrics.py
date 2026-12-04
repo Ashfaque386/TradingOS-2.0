@@ -162,6 +162,14 @@ backup_stale = Gauge(
     "since this process started that long ago, by kind",
     labelnames=("kind",),
 )
+wal_archive_last_archived_age_seconds = Gauge(
+    "tradingos_wal_archive_last_archived_age_seconds",
+    "Seconds since Postgres last archived a WAL segment (absent before the first)",
+)
+wal_archive_problem = Gauge(
+    "tradingos_wal_archive_problem",
+    "1 when WAL archiving is off, failing, or not keeping up while changes wait",
+)
 
 
 # Audit archive (src.orchestration.audit_scheduler): 1 while the job's last run failed, 0 after

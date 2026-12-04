@@ -529,6 +529,9 @@
   "GET /api/v1/system/backups": [
     "SystemAdministrator"
   ],
+  "GET /api/v1/system/encryption-key": [
+    "SystemAdministrator"
+  ],
   "GET /api/v1/system/jwt-signing-key": [
     "SystemAdministrator"
   ],
@@ -897,6 +900,9 @@
   ],
   "POST /api/v1/strategies/{strategy_id}/suggestions/{suggestion_id}/review": [
     "PortfolioManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/system/encryption-key/custody": [
     "SystemAdministrator"
   ],
   "POST /api/v1/system/jwt-signing-key/rotate": [

@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import src.models  # noqa: F401 - registers every table on the metadata (the manifest's list)
 from src.audit.service import verify_db_chain
 from src.models.base import Base
+from src.security.key_custody import key_fingerprint
 
 logger = structlog.get_logger(__name__)
 
@@ -77,6 +78,9 @@ class PostgresBackupManifest:
     toc_sha256: str
     pg_dump_version: str
     server_version: str
+    # The fingerprint of SECRETS_ENCRYPTION_KEY when the backup was made (src.security.key_custody):
+    # a restore can tell it is being paired with another key. Absent from backups made before.
+    encryption_key_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,6 +326,7 @@ async def create_postgres_backup(
         toc_sha256=toc_sha,
         pg_dump_version=dump_version,
         server_version=facts.server_version,
+        encryption_key_fingerprint=key_fingerprint(),
     )
     target = manifest_path(root, backup_id)
     temporary = target.with_suffix(target.suffix + PARTIAL_SUFFIX)

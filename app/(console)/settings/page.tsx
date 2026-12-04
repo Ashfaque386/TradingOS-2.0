@@ -53,6 +53,7 @@ import { indiaStamp } from '@/lib/time'
 import { InboundSettings } from '@/components/settings/inbound-settings'
 import { RiskLimitsSection } from '@/components/settings/risk-limits-section'
 import { SigningKeyCard } from '@/components/settings/signing-key-card'
+import { EncryptionKeyCard } from '@/components/settings/encryption-key-card'
 import { useAuth } from '@/components/auth/auth-provider'
 import {
   type AgentSummary,
@@ -1290,6 +1291,7 @@ export default function SettingsPage() {
               <>
                 <SignInPolicyCard />
                 <SigningKeyCard />
+                <EncryptionKeyCard />
               </>
             )}
             {section === 'operating' && <OperatingValuesSection />}

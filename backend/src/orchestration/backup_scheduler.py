@@ -19,10 +19,12 @@ from pathlib import Path
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import get_settings
 from src.data.backup import list_lake_backups
+from src.data.backup_copy import CopyResult, CopySources, copy_off_machine
 from src.data.pg_backup import (
     PostgresBackupError,
     PostgresBackupManifest,
@@ -31,16 +33,41 @@ from src.data.pg_backup import (
     list_backups,
     prune_backups,
 )
+from src.data.qdrant_snapshot import snapshot_collections
+from src.data.wal_archive import (
+    archive_problem,
+    create_base_backup,
+    list_base_backups,
+    prune_base_backups,
+    prune_wal,
+    read_archive_status,
+)
 from src.engine.paper_trading.market_hours import IST
 from src.observability.correlation import with_job_correlation_id
-from src.observability.metrics import backup_newest_ok_age_seconds, backup_stale
+from src.observability.metrics import (
+    backup_newest_ok_age_seconds,
+    backup_stale,
+    wal_archive_last_archived_age_seconds,
+    wal_archive_problem,
+)
 from src.orchestration.engine_alerts import AlertCandidate, sync_conditions_safely
 from src.orchestration.job_schedule import RUN_LATE_IF_MISSED
+from src.security.key_custody import sync_custody_alert
 
 logger = structlog.get_logger(__name__)
 
 POSTGRES_BACKUP_JOB_ID = "postgres_backup"
 BACKUP_ALERT_PREFIX = "backup:postgres"
+BASE_BACKUP_DIR = "base"
+WAL_ALERT_PREFIX = "wal:archive"
+WAL_ARCHIVE_CHECK_JOB_ID = "wal_archive_check"
+WAL_ARCHIVE_CHECK_INTERVAL_SECONDS = 300
+QDRANT_SNAPSHOT_DIR = "qdrant"
+COPY_ALERT_PREFIX = "backup:copy"
+BACKUP_COPY_JOB_ID = "backup_copy"
+BACKUP_COPY_INTERVAL_SECONDS = 300
+CUSTODY_CHECK_JOB_ID = "encryption_key_custody_check"
+CUSTODY_CHECK_INTERVAL_SECONDS = 3600
 
 BACKUP_GAUGE_UPDATE_INTERVAL_SECONDS = 300
 
@@ -104,11 +131,135 @@ async def run_postgres_backup(
             keep_count=settings.postgres_backup_keep_count,
             retention_days=settings.postgres_backup_retention_days,
         )
+        present: list[AlertCandidate] = []
+        if settings.wal_archive_path:
+            base_problem = await _base_backup_and_prune(session_factory, root)
+            if base_problem is not None:
+                present.append(base_problem)
+        if settings.qdrant_url:
+            qdrant_problem = await _snapshot_qdrant(root)
+            if qdrant_problem is not None:
+                present.append(qdrant_problem)
         async with session_factory() as db:
-            await sync_conditions_safely(db, source="event", prefix=BACKUP_ALERT_PREFIX, present=[])
+            await sync_conditions_safely(
+                db, source="event", prefix=BACKUP_ALERT_PREFIX, present=present
+            )
         return BackupRun(manifest=manifest, pruned=pruned)
     finally:
         _running = False
+
+
+async def _base_backup_and_prune(
+    session_factory: async_sessionmaker[AsyncSession], root: Path
+) -> AlertCandidate | None:
+    """After the dump: a base backup for the WAL archive to replay onto (src/data/wal_archive.py),
+    then base backups and WAL nothing could replay any more are removed. The dump already
+    succeeded, so a failure here is its own alert, not the backup's."""
+    settings = get_settings()
+    base_root = root / BASE_BACKUP_DIR
+    try:
+        await create_base_backup(
+            session_factory,
+            base_root,
+            replication_url=settings.postgres_replication_url,
+            timeout_seconds=settings.postgres_backup_timeout_seconds,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported as an engine alert below
+        logger.exception("pg_basebackup.failed")
+        return AlertCandidate(
+            key=f"{BACKUP_ALERT_PREFIX}:base_failed",
+            kind="postgres_base_backup_failed",
+            severity="critical",
+            title="The nightly base backup failed",
+            detail=(
+                f"{exc} The dump was made, but the archived WAL has no new base backup to replay "
+                "onto, so a restore to a moment after the last good base backup is not possible."
+            )[:2000],
+        )
+    prune_base_backups(
+        base_root,
+        keep_count=settings.postgres_backup_keep_count,
+        retention_days=settings.postgres_backup_retention_days,
+    )
+    kept = [b for b in list_base_backups(base_root) if b.status == "ok" and b.start_wal]
+    if kept:
+        oldest = min(b.start_wal for b in kept if b.start_wal)
+        removed = prune_wal(Path(settings.wal_archive_path), oldest)
+        logger.info("wal_archive.pruned", removed=len(removed), oldest_kept=oldest)
+    return None
+
+
+async def _snapshot_qdrant(root: Path) -> AlertCandidate | None:
+    """The agents' memory, snapshotted beside the database backup (src/data/qdrant_snapshot.py)."""
+    settings = get_settings()
+    try:
+        await snapshot_collections(
+            settings.qdrant_url,
+            root / QDRANT_SNAPSHOT_DIR,
+            keep_count=settings.qdrant_snapshot_keep_count,
+            api_key=settings.qdrant_api_key,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported as an engine alert below
+        logger.exception("qdrant_snapshot.failed")
+        return AlertCandidate(
+            key=f"{BACKUP_ALERT_PREFIX}:qdrant_failed",
+            kind="qdrant_snapshot_failed",
+            severity="warning",
+            title="The agent-memory snapshot failed",
+            detail=(
+                f"{exc} The database was backed up; the agents' memory (Qdrant) was not, tonight."
+            )[:2000],
+        )
+    return None
+
+
+def copy_sources(root: Path) -> CopySources:
+    settings = get_settings()
+    return CopySources(
+        postgres_root=root,
+        base_root=root / BASE_BACKUP_DIR,
+        wal_archive=Path(settings.wal_archive_path) if settings.wal_archive_path else None,
+        qdrant_root=root / QDRANT_SNAPSHOT_DIR,
+        audit_archive=Path(settings.audit_archive_path),
+        secrets_dir=Path(settings.secrets_store_path).parent,
+    )
+
+
+async def run_backup_copy(
+    session_factory: async_sessionmaker[AsyncSession], root: Path
+) -> CopyResult | None:
+    """One pass of the off-machine copy (src/data/backup_copy.py), when it is switched on. A pass
+    that could not copy something keeps one engine alert open until a pass succeeds."""
+    settings = get_settings()
+    result: CopyResult | None = None
+    present: list[AlertCandidate] = []
+    if settings.backup_copy_path and settings.backup_copy_enabled == "on":
+        result = await asyncio.to_thread(
+            copy_off_machine,
+            Path(settings.backup_copy_path),
+            copy_sources(root),
+            keep_count=settings.backup_copy_keep_count,
+        )
+        if result.problems:
+            present.append(
+                AlertCandidate(
+                    key=f"{COPY_ALERT_PREFIX}:failed",
+                    kind="backup_copy_failed",
+                    severity="critical",
+                    title="Backups are not being copied off this machine",
+                    detail=("; ".join(result.problems))[:2000],
+                )
+            )
+        if result.copied or result.removed:
+            logger.info("backup_copy.pass", copied=len(result.copied), removed=len(result.removed))
+    async with session_factory() as db:
+        await sync_conditions_safely(db, source="event", prefix=COPY_ALERT_PREFIX, present=present)
+    return result
+
+
+async def run_custody_check(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    async with session_factory() as db:
+        await sync_custody_alert(db)
 
 
 async def run_postgres_backup_job(
@@ -140,8 +291,65 @@ def start_backup_scheduler(
         replace_existing=True,
         **RUN_LATE_IF_MISSED,  # a night the host slept through is backed up when it wakes
     )
+    if settings.backup_copy_path:
+        scheduler.add_job(
+            with_job_correlation_id(BACKUP_COPY_JOB_ID, run_backup_copy),
+            IntervalTrigger(seconds=BACKUP_COPY_INTERVAL_SECONDS),
+            args=[session_factory, root],
+            id=BACKUP_COPY_JOB_ID,
+            replace_existing=True,
+            next_run_time=datetime.now(UTC),
+        )
+    scheduler.add_job(
+        with_job_correlation_id(CUSTODY_CHECK_JOB_ID, run_custody_check),
+        IntervalTrigger(seconds=CUSTODY_CHECK_INTERVAL_SECONDS),
+        args=[session_factory],
+        id=CUSTODY_CHECK_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC),
+    )
+    if settings.wal_archive_path:
+        scheduler.add_job(
+            with_job_correlation_id(WAL_ARCHIVE_CHECK_JOB_ID, check_wal_archive),
+            IntervalTrigger(seconds=WAL_ARCHIVE_CHECK_INTERVAL_SECONDS),
+            args=[session_factory],
+            id=WAL_ARCHIVE_CHECK_JOB_ID,
+            replace_existing=True,
+            next_run_time=datetime.now(UTC),
+        )
     scheduler.start()
     return scheduler
+
+
+async def check_wal_archive(
+    session_factory: async_sessionmaker[AsyncSession], *, now: datetime | None = None
+) -> str | None:
+    """Is Postgres archiving WAL and keeping up? Sets the gauges and keeps one engine alert open
+    while it is not. Returns the problem, or None."""
+    moment = now or datetime.now(UTC)
+    async with session_factory() as db:
+        status = await read_archive_status(db)
+        problem = archive_problem(status, moment)
+        if status.last_archived_at is not None:
+            wal_archive_last_archived_age_seconds.set(
+                max(0.0, (moment - status.last_archived_at).total_seconds())
+            )
+        wal_archive_problem.set(1 if problem else 0)
+        present = (
+            [
+                AlertCandidate(
+                    key=f"{WAL_ALERT_PREFIX}:problem",
+                    kind="wal_archive_problem",
+                    severity="critical",
+                    title="WAL archiving is not keeping up",
+                    detail=problem,
+                )
+            ]
+            if problem
+            else []
+        )
+        await sync_conditions_safely(db, source="event", prefix=WAL_ALERT_PREFIX, present=present)
+    return problem
 
 
 # A night the process was not running at 22:45 IST makes no backup, and APScheduler does not run a

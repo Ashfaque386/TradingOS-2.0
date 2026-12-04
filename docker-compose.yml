@@ -45,6 +45,12 @@ services:
       POSTGRES_BACKUP_MINUTE_IST: ${POSTGRES_BACKUP_MINUTE_IST:-45}
       POSTGRES_BACKUP_TIMEOUT_SECONDS: ${POSTGRES_BACKUP_TIMEOUT_SECONDS:-1800}
       BACKUP_STALE_AFTER_HOURS: ${BACKUP_STALE_AFTER_HOURS:-36}
+      # Every finished WAL segment is archived here (src/data/wal_archive.py), for restoring to a moment.
+      WAL_ARCHIVE_PATH: /app/wal_archive
+      # Copies of the backups, the WAL archive, the agent-memory snapshots, the audit archive and the
+      # encrypted credential stores go to this folder (src/data/backup_copy.py); on/off and how many
+      # are kept are set in Settings > Operating values > Backups.
+      BACKUP_COPY_PATH: /app/backup_copies
       # Sign-in and sessions (src/api/routes/auth.py). Wrong passwords are counted against the account:
       # MAX_FAILED_ATTEMPTS within FAILURE_WINDOW_MINUTES lock it for LOCKOUT_MINUTES. RATE_LIMIT is the
       # separate per-address ceiling on sign-in attempts a minute.
@@ -207,6 +213,16 @@ services:
       # Docker host: copy the newest dump off this machine too (docs/runbooks/postgres-restore.md).
       # A dump holds the JWT signing keys and password hashes in plaintext; the files are 0600.
       - tradingos-2.0_backups:/app/backups
+      # The WAL archive: with the nightly base backups, a restore to any moment, not only last night.
+      - tradingos-2.0_wal_archive:/app/wal_archive
+      # A host folder for the off-machine copies: by default OneDrive's TradingOS-backups, which
+      # OneDrive syncs to the cloud. BACKUP_COPY_HOST_DIR names another (a disk kept elsewhere).
+      # Without a Windows profile (CI) it falls back to .local/, which git ignores.
+      - type: bind
+        source: ${BACKUP_COPY_HOST_DIR:-${USERPROFILE:-./.local}/OneDrive/TradingOS-backups}
+        target: /app/backup_copies
+        bind:
+          create_host_path: true
       # The bearer token Alertmanager presents to the alert webhook. Its own volume, written here on
       # first boot and mounted read-only into Alertmanager, so neither the encrypted stores above
       # nor anything else is ever visible to that container.
@@ -353,8 +369,8 @@ services:
     command:
       - |
         config=/etc/alertmanager/token/alertmanager.yml
-        [ -s "$config" ] || config=/etc/alertmanager/alertmanager.yml
-        exec /bin/alertmanager --config.file="$config" --storage.path=/alertmanager
+        [ -s "$$config" ] || config=/etc/alertmanager/alertmanager.yml
+        exec /bin/alertmanager --config.file="$$config" --storage.path=/alertmanager
     depends_on:
       backend:
         condition: service_healthy
@@ -428,6 +444,8 @@ volumes:
     name: tradingos-2.0_audit_archive
   tradingos-2.0_backups:
     name: tradingos-2.0_backups
+  tradingos-2.0_wal_archive:
+    name: tradingos-2.0_wal_archive
   tradingos-2.0_qdrant_data:
     name: tradingos-2.0_qdrant_data
   tradingos-2.0_alertmanager_token:

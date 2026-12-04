@@ -52,6 +52,7 @@ test.describe('how a value reads', () => {
     expect(limitsText(roll)).toBe('0 to 30 days')
     expect(limitsText(capital)).toBe('₹1 to ₹10,00,00,00,00,000')
     expect(limitsText(product)).toBe('Delivery (CNC) or Intraday (MIS)')
+    expect(limitsText(entry({ kind: 'choice', unit: null, minimum: null, maximum: null, choices: ['on', 'off'] }))).toBe('On or Off')
   })
 
   test('an edit starts from the value as typed: a rate as a percentage, unset as empty', () => {

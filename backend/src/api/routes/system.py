@@ -25,13 +25,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.agents.llm_router import active_llm_provider, llm_provider_health_vitals
 from src.agents.scheduler import DEFAULT_HEARTBEAT_INTERVAL_SECONDS
 from src.api.schemas import (
+    BackupCopyResponse,
     BackupEntryResponse,
     BackupKindResponse,
     BackupsResponse,
+    BaseBackupEntryResponse,
+    EncryptionKeyStatusResponse,
     JwtSigningKeyRotateResponse,
     JwtSigningKeyStatusResponse,
     PostgresBackupRunResponse,
     SystemVitalsResponse,
+    WalArchiveResponse,
 )
 from src.audit.service import write_audit_entry
 from src.core.config import get_settings
@@ -41,13 +45,24 @@ from src.core.redis_client import get_redis
 from src.core.security import get_signing_key_status
 from src.core.signing_key_rotation import rotate_signing_key
 from src.data.backup import LakeBackupInfo, list_lake_backups
+from src.data.backup_copy import read_copy_status
 from src.data.pg_backup import BackupInfo, PostgresBackupError, backup_is_stale, list_backups
+from src.data.wal_archive import (
+    archive_problem,
+    archive_span,
+    list_base_backups,
+    read_archive_status,
+)
 from src.gateway.schema import LlmProvider
 from src.models.scheduled_job_run import ScheduledJobRun
 from src.models.user import User
 from src.observability.scheduler_registry import get_all_schedulers
 from src.observability.vitals import build_system_vitals
-from src.orchestration.backup_scheduler import BackupAlreadyRunningError, run_postgres_backup
+from src.orchestration.backup_scheduler import (
+    BASE_BACKUP_DIR,
+    BackupAlreadyRunningError,
+    run_postgres_backup,
+)
 from src.orchestration.job_schedule import (
     ScheduleRefused,
     ScheduleSpec,
@@ -56,6 +71,12 @@ from src.orchestration.job_schedule import (
     trigger_for,
 )
 from src.orchestration.job_schedule_store import delete_override, overrides_by_job, save_override
+from src.security.key_custody import (
+    confirm_custody,
+    custody_of,
+    key_fingerprint,
+    sync_custody_alert,
+)
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -82,6 +103,8 @@ register_policy(
 register_policy("GET", "/api/v1/system/backups", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("POST", "/api/v1/system/postgres-backup", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/jwt-signing-key", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("GET", "/api/v1/system/encryption-key", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("POST", "/api/v1/system/encryption-key/custody", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("POST", "/api/v1/system/jwt-signing-key/rotate", roles=[Role.SYSTEM_ADMINISTRATOR])
 
 
@@ -396,9 +419,57 @@ def _backup_kind(
     )
 
 
+async def _wal_archive_response(db: AsyncSession) -> WalArchiveResponse | None:
+    settings = get_settings()
+    if not settings.wal_archive_path:
+        return None
+    now = datetime.now(UTC)
+    status_now = await read_archive_status(db)
+    base_root = Path(settings.postgres_backup_path) / BASE_BACKUP_DIR
+    bases, span = await asyncio.gather(
+        asyncio.to_thread(list_base_backups, base_root),
+        asyncio.to_thread(archive_span, Path(settings.wal_archive_path)),
+    )
+    oldest_ok = next((b for b in reversed(bases) if b.status == "ok"), None)
+    return WalArchiveResponse(
+        problem=archive_problem(status_now, now),
+        last_archived_wal=status_now.last_archived_wal,
+        last_archived_at=status_now.last_archived_at,
+        segments=span.segments,
+        size_bytes=span.size_bytes,
+        restorable_from=oldest_ok.finished_at if oldest_ok else None,
+        restorable_to=span.newest_at if oldest_ok else None,
+        base_backups=[
+            BaseBackupEntryResponse(
+                backup_id=b.backup_id,
+                status=b.status,
+                finished_at=b.finished_at,
+                size_bytes=b.size_bytes,
+                start_wal=b.start_wal,
+                note=b.note,
+            )
+            for b in bases[:_BACKUPS_SHOWN]
+        ],
+    )
+
+
+def _copy_response() -> BackupCopyResponse | None:
+    settings = get_settings()
+    if not settings.backup_copy_path:
+        return None
+    copy_status = read_copy_status(Path(settings.backup_copy_path))
+    return BackupCopyResponse(
+        enabled=settings.backup_copy_enabled == "on",
+        mounted=copy_status.mounted,
+        last_pass_at=copy_status.finished_at,
+        problems=copy_status.problems,
+    )
+
+
 @router.get("/backups")
 async def list_backups_endpoint(
     _current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
 ) -> BackupsResponse:
     """What backups exist, of the database and of the data lake: when, how big, their checksum, and
     whether the newest is older than it should be. Reads the folders and the manifests only; it does
@@ -422,6 +493,8 @@ async def list_backups_endpoint(
         lake=_backup_kind(
             "lake", settings.data_lake_backup_path, lake, settings.backup_stale_after_hours
         ),
+        wal_archive=await _wal_archive_response(db),
+        off_machine_copy=_copy_response(),
     )
 
 
@@ -444,6 +517,56 @@ async def run_postgres_backup_endpoint(
     return PostgresBackupRunResponse(
         backup=_backup_entry(made, datetime.now(UTC)), pruned=run.pruned
     )
+
+
+async def _key_status(db: AsyncSession) -> EncryptionKeyStatusResponse:
+    fingerprint = key_fingerprint()
+    custody = await custody_of(db, fingerprint) if fingerprint else None
+    return EncryptionKeyStatusResponse(
+        configured=fingerprint is not None,
+        fingerprint=fingerprint,
+        confirmed_by=custody.confirmed_by if custody else None,
+        confirmed_at=custody.confirmed_at if custody else None,
+    )
+
+
+@router.get("/encryption-key")
+async def get_encryption_key_status_endpoint(
+    _current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> EncryptionKeyStatusResponse:
+    """Whether the key that seals the credential stores is set and is known to be kept off this
+    machine. Never the key itself: only a fingerprint."""
+    return await _key_status(db)
+
+
+@router.post("/encryption-key/custody")
+async def confirm_encryption_key_custody_endpoint(
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> EncryptionKeyStatusResponse:
+    """An administrator's word that the current key is stored somewhere other than this machine.
+    Once per key; a new key asks again. Closes the engine alert that asks for it."""
+    fingerprint = key_fingerprint()
+    if fingerprint is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "No encryption key is set, so there is none to keep."
+        )
+    if await custody_of(db, fingerprint) is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This key has already been confirmed as kept elsewhere."
+        )
+    await confirm_custody(db, fingerprint, confirmed_by=current_user.email)
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="system.encryption_key_custody_confirmed",
+        entity_type="encryption_key",
+        entity_id=fingerprint,
+    )
+    await db.commit()
+    await sync_custody_alert(db)
+    return await _key_status(db)
 
 
 @router.get("/jwt-signing-key")

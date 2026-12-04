@@ -172,6 +172,20 @@ class Settings(BaseSettings):
     postgres_backup_hour_ist: int = 22
     postgres_backup_minute_ist: int = 45
     postgres_backup_timeout_seconds: float = 1800.0
+    # WAL archiving and base backups (src/data/wal_archive.py). Empty: off (tests, the all-in-one
+    # image); docker-compose.yml sets the archive volume's path. Base backups go in `base/` under
+    # postgres_backup_path. pg_basebackup connects as the postgres superuser over the local socket
+    # (the cluster trusts local connections); bootstrap values, not operator ones.
+    wal_archive_path: str = ""
+    # Off-machine copies (src/data/backup_copy.py): a host folder bind-mounted here by
+    # docker-compose.yml (by default the user's OneDriveTradingOS-backups). Empty: off. Whether to
+    # copy and how many to keep are operating values (Settings > Operating values > Backups).
+    backup_copy_path: str = ""
+    backup_copy_enabled: Literal["on", "off"] = "on"
+    backup_copy_keep_count: int = 7
+    # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
+    qdrant_snapshot_keep_count: int = 7
+    postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"
     # Settings warns when the newest backup of either kind is older than this.
     backup_stale_after_hours: float = 36.0
     # Phase 10 (src/data/nse_calendar.py): movable/lunisolar NSE holiday

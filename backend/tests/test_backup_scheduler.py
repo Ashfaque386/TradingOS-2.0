@@ -269,9 +269,10 @@ async def test_the_job_runs_one_backup_and_lets_a_failure_reach_the_scheduler(
 async def test_the_schedule_is_every_day_at_the_configured_ist_time(db_session_factory, tmp_path):
     scheduler = start_backup_scheduler(db_session_factory, root=tmp_path, database_url="x")
     try:
-        [job] = scheduler.get_jobs()
+        # Beside it run the encryption-key custody check and, where configured, the WAL archive
+        # check and the off-machine copy (each tested on its own).
+        job = scheduler.get_job(POSTGRES_BACKUP_JOB_ID)
         fields = {f.name: str(f) for f in job.trigger.fields}
-        assert job.id == POSTGRES_BACKUP_JOB_ID
         assert (fields["hour"], fields["minute"]) == ("22", "45")
         assert fields["day_of_week"] == "*"  # weekends too: the database changes either way
         assert str(job.trigger.timezone) == "Asia/Kolkata"

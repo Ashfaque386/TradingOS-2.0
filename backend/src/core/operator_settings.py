@@ -256,6 +256,27 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=720.0,
     ),
     OperatingValue(
+        "backup_copy_enabled",
+        "backups",
+        "Copy backups off this machine",
+        "Each verified backup, the WAL archive, the agent-memory snapshots, the audit archive and "
+        "the encrypted credential stores are copied to the folder mounted for it (by default "
+        "the OneDrive folder TradingOS-backups), which syncs them elsewhere.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
+        "backup_copy_keep_count",
+        "backups",
+        "Backups kept in the copy folder",
+        "Database dumps and base backups kept there, newest first. The WAL archive is mirrored as "
+        "it is here.",
+        "integer",
+        unit="backups",
+        minimum=1,
+        maximum=60,
+    ),
+    OperatingValue(
         "engine_alert_confirm_seconds",
         "engine",
         "Announce a warning after it lasts",

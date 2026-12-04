@@ -21,6 +21,7 @@ from src.models.chat_session import ChatSession
 from src.models.corporate_action import CorporateAction
 from src.models.daily_signal import DailySignal
 from src.models.dataset_freshness_record import DatasetFreshnessRecord
+from src.models.encryption_key_custody import EncryptionKeyCustody
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.equity_snapshot import EquitySnapshot
 from src.models.heartbeat_log import HeartbeatLog, HeartbeatStatus
@@ -101,6 +102,7 @@ __all__ = [
     "HeartbeatStatus",
     "Instrument",
     "InstrumentClass",
+    "EncryptionKeyCustody",
     "EngineAlertEvent",
     "EquitySnapshot",
     "KillSwitchState",

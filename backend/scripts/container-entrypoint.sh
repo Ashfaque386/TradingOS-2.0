@@ -76,4 +76,26 @@ else
     echo "[entrypoint] Postgres data directory already initialized, skipping bootstrap."
 fi
 
+# WAL archiving (src/data/wal_archive.py): every finished WAL segment is copied to the archive volume
+# (scripts/archive-wal.sh), at least every five minutes when anything was written, so the database can
+# be restored to any moment between a nightly base backup and now. Written on every start, so an
+# existing cluster gets it too. The archive belongs to postgres, with the API's group so the backend can
+# read, copy and prune it.
+WAL_ARCHIVE_DIR=/app/wal_archive
+mkdir -p "$WAL_ARCHIVE_DIR"
+chown postgres:tradingos "$WAL_ARCHIVE_DIR"
+chmod 2770 "$WAL_ARCHIVE_DIR"
+mkdir -p "$PGDATA/conf.d"
+if ! grep -q "^include_dir = 'conf.d'" "$PGDATA/postgresql.conf"; then
+    echo "include_dir = 'conf.d'" >> "$PGDATA/postgresql.conf"
+fi
+cat > "$PGDATA/conf.d/tradingos-archive.conf" <<CONF
+# Written by container-entrypoint.sh on every start; edits here are overwritten.
+wal_level = replica
+archive_mode = on
+archive_timeout = 300
+archive_command = 'WAL_ARCHIVE_DIR=$WAL_ARCHIVE_DIR /app/scripts/archive-wal.sh %p %f'
+CONF
+chown -R postgres:postgres "$PGDATA/conf.d"
+
 exec supervisord -n -c /etc/supervisor/conf.d/tradingos.conf
