@@ -11,12 +11,15 @@ import time
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from cryptography.fernet import Fernet
 from prometheus_client import REGISTRY
 from sqlalchemy import select
 
 from src.core.config import get_settings
+from src.data.backup_copy import CopyResult
 from src.data.pg_backup import (
     PostgresBackupError,
     PostgresBackupManifest,
@@ -40,6 +43,7 @@ from src.orchestration.backup_scheduler import (
     update_backup_gauges,
 )
 from src.orchestration.engine_alerts import wait_for_announcements
+from src.security.key_custody import CUSTODY_ALERT_PREFIX
 
 
 def _manifest_for(backup_id: str) -> PostgresBackupManifest:
@@ -478,3 +482,166 @@ async def test_a_backup_already_running_is_left_to_finish(
     await by_hand
 
     assert len(calls) == 1
+
+
+# ---- what the nightly run does after the dump, and the jobs beside it ----
+
+
+async def _open_alerts(db_session_factory) -> dict[str, str]:
+    return {e.key: e.severity for e in await _events(db_session_factory) if e.resolved_at is None}
+
+
+async def test_after_the_dump_a_base_backup_is_taken_and_wal_nothing_can_replay_is_dropped(
+    db_session_factory, monkeypatch, tmp_path
+):
+    _make_backups(monkeypatch)
+    wal = tmp_path / "wal"
+    monkeypatch.setattr(get_settings(), "wal_archive_path", str(wal))
+    taken, pruned_base, pruned_wal = [], [], []
+
+    async def fake_base(session_factory, base_root, *, replication_url, timeout_seconds):
+        taken.append((base_root, timeout_seconds))
+
+    def kept(start_wal, status="ok"):
+        return SimpleNamespace(status=status, start_wal=start_wal)
+
+    monkeypatch.setattr(backup_scheduler, "create_base_backup", fake_base)
+    monkeypatch.setattr(
+        backup_scheduler, "prune_base_backups", lambda root, **kw: pruned_base.append(kw)
+    )
+    monkeypatch.setattr(
+        backup_scheduler,
+        "list_base_backups",
+        lambda root: [
+            kept("00000001000000010000000E"),
+            kept("00000001000000010000000A"),
+            kept("000000010000000100000001", status="incomplete"),  # not one to replay onto
+        ],
+    )
+    monkeypatch.setattr(
+        backup_scheduler, "prune_wal", lambda path, oldest: pruned_wal.append((path, oldest)) or []
+    )
+
+    await run_postgres_backup(db_session_factory, tmp_path, database_url="x")
+
+    assert taken == [(tmp_path / backup_scheduler.BASE_BACKUP_DIR, 99.0)]
+    assert pruned_base == [{"keep_count": 2, "retention_days": 3}]
+    # Everything before the oldest base backup that is kept is past replaying onto.
+    assert pruned_wal == [(wal, "00000001000000010000000A")]
+    assert await _open_alerts(db_session_factory) == {}
+
+
+async def test_with_no_good_base_backup_kept_no_wal_is_dropped(
+    db_session_factory, monkeypatch, tmp_path
+):
+    _make_backups(monkeypatch)
+    monkeypatch.setattr(get_settings(), "wal_archive_path", str(tmp_path / "wal"))
+
+    async def fake_base(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(backup_scheduler, "create_base_backup", fake_base)
+    monkeypatch.setattr(backup_scheduler, "list_base_backups", lambda root: [])
+    monkeypatch.setattr(
+        backup_scheduler, "prune_wal", lambda *a: pytest.fail("WAL pruned with nothing to keep")
+    )
+
+    await run_postgres_backup(db_session_factory, tmp_path, database_url="x")
+
+    assert await _open_alerts(db_session_factory) == {}
+
+
+async def test_a_failed_memory_snapshot_is_a_warning_of_its_own_and_clears_the_next_night(
+    db_session_factory, monkeypatch, tmp_path
+):
+    _make_backups(monkeypatch)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "wal_archive_path", "")
+    monkeypatch.setattr(settings, "qdrant_url", "http://qdrant:6333")
+    monkeypatch.setattr(settings, "qdrant_snapshot_keep_count", 4)
+    calls = []
+    failing = [True]
+
+    async def fake_snapshot(url, root, *, keep_count, api_key):
+        calls.append((url, root, keep_count))
+        if failing[0]:
+            raise RuntimeError("qdrant: connection refused")
+
+    monkeypatch.setattr(backup_scheduler, "snapshot_collections", fake_snapshot)
+
+    run = await run_postgres_backup(db_session_factory, tmp_path, database_url="x")
+    assert run.manifest is not None  # the database backup still counts
+    assert await _open_alerts(db_session_factory) == {
+        f"{BACKUP_ALERT_PREFIX}:qdrant_failed": "warning"
+    }
+
+    failing[0] = False
+    await run_postgres_backup(db_session_factory, tmp_path, database_url="x")
+
+    assert calls[0] == ("http://qdrant:6333", tmp_path / backup_scheduler.QDRANT_SNAPSHOT_DIR, 4)
+    assert await _open_alerts(db_session_factory) == {}
+
+
+async def test_a_copy_pass_hands_over_every_source_and_the_keep_count(
+    db_session_factory, monkeypatch, tmp_path
+):
+    settings = get_settings()
+    dest = tmp_path / "onedrive"
+    monkeypatch.setattr(settings, "backup_copy_path", str(dest))
+    monkeypatch.setattr(settings, "backup_copy_enabled", "on")
+    monkeypatch.setattr(settings, "backup_copy_keep_count", 5)
+    monkeypatch.setattr(settings, "wal_archive_path", str(tmp_path / "wal"))
+    monkeypatch.setattr(settings, "audit_archive_path", str(tmp_path / "audit"))
+    monkeypatch.setattr(settings, "secrets_store_path", str(tmp_path / "secrets" / "x.enc"))
+    seen = []
+
+    def fake_copy(target, sources, *, keep_count):
+        seen.append((target, sources, keep_count))
+        return CopyResult(copied=["postgres/a.dump"], removed=["postgres/old.dump"])
+
+    monkeypatch.setattr(backup_scheduler, "copy_off_machine", fake_copy)
+
+    result = await backup_scheduler.run_backup_copy(db_session_factory, tmp_path / "backups")
+
+    assert result == CopyResult(copied=["postgres/a.dump"], removed=["postgres/old.dump"])
+    target, sources, keep_count = seen[0]
+    assert (target, keep_count) == (dest, 5)
+    assert sources.postgres_root == tmp_path / "backups"
+    assert sources.base_root == tmp_path / "backups" / backup_scheduler.BASE_BACKUP_DIR
+    assert sources.qdrant_root == tmp_path / "backups" / backup_scheduler.QDRANT_SNAPSHOT_DIR
+    assert sources.wal_archive == tmp_path / "wal"
+    assert sources.audit_archive == tmp_path / "audit"
+    assert sources.secrets_dir == tmp_path / "secrets"
+    assert await _open_alerts(db_session_factory) == {}
+
+
+async def test_the_custody_job_opens_the_alert_while_a_key_is_unconfirmed(
+    db_session_factory, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "secrets_encryption_key", Fernet.generate_key().decode())
+
+    await backup_scheduler.run_custody_check(db_session_factory)
+
+    opened = await _open_alerts(db_session_factory)
+    assert opened and all(key.startswith(CUSTODY_ALERT_PREFIX) for key in opened)
+
+
+@pytest.mark.parametrize("copy_path", ["", "/copies"])
+async def test_the_copy_job_runs_only_where_a_copy_folder_is_set(
+    db_session_factory, monkeypatch, tmp_path, copy_path
+):
+    monkeypatch.setattr(get_settings(), "backup_copy_path", copy_path)
+    scheduler = start_backup_scheduler(db_session_factory, root=tmp_path, database_url="x")
+    try:
+        copy_job = scheduler.get_job(backup_scheduler.BACKUP_COPY_JOB_ID)
+        custody_job = scheduler.get_job(backup_scheduler.CUSTODY_CHECK_JOB_ID)
+    finally:
+        scheduler.shutdown(wait=False)
+
+    assert custody_job is not None  # the key is checked wherever the app runs
+    assert (copy_job is not None) is bool(copy_path)
+    if copy_job is not None:
+        assert copy_job.trigger.interval.total_seconds() == (
+            backup_scheduler.BACKUP_COPY_INTERVAL_SECONDS
+        )
+        assert copy_job.args == (db_session_factory, tmp_path)
