@@ -14,8 +14,9 @@ Registration is for the very first account only (it becomes the administrator). 
 are made by an administrator (`POST /admin/users`), so the console of a system reachable from a
 network is not an open door to a read-only view of the audit trail.
 
-Wrong passwords are counted against the account (src.core.login_lockout), and against the address
-they came from; an unknown email costs the same time as a known one (src.core.security).
+Wrong passwords are counted against the account (src.core.login_lockout) -- or, from a browser that
+has signed in to it before, against that browser (src.core.trusted_devices) -- and against the
+address they came from; an unknown email costs the same time as a known one (src.core.security).
 """
 
 import uuid
@@ -63,6 +64,14 @@ from src.core.security import (
     decode_token,
     hash_password_async,
     verify_password_async,
+)
+from src.core.trusted_devices import (
+    DEVICE_COOKIE_NAME,
+    device_state,
+    find_device,
+    remember_device,
+    set_device_cookie,
+    store_device_state,
 )
 from src.core.web_session import (
     REFRESH_COOKIE_NAME,
@@ -119,12 +128,13 @@ def _store_state(user: User, state: SignInState) -> None:
     user.locked_until = state.locked_until
 
 
-def _locked_response(seconds: int) -> HTTPException:
+def _locked_response(seconds: int, *, this_browser: bool = False) -> HTTPException:
     minutes = max(1, -(-seconds // 60))
+    what = "Sign-in from this browser is" if this_browser else "This account is"
     return HTTPException(
         status_code=status.HTTP_423_LOCKED,
         detail=(
-            "This account is locked after too many wrong passwords. "
+            f"{what} locked after too many wrong passwords. "
             f"Try again in {minutes} minute{'s' if minutes != 1 else ''}, or ask an administrator "
             "to unlock it."
         ),
@@ -236,42 +246,64 @@ async def login(
         raise _invalid_credentials
 
     now = datetime.now(UTC)
-    state = _state_of(user)
+    # A browser that has signed in to this account before is judged on its own failures; any other
+    # attempt on the account's (src.core.trusted_devices).
+    device = await find_device(db, user.id, request.cookies.get(DEVICE_COOKIE_NAME))
+    state = device_state(device) if device is not None else _state_of(user)
+
+    def store(new: SignInState) -> None:
+        if device is not None:
+            store_device_state(device, new)
+        else:
+            _store_state(user, new)
+
     if is_locked(state, now):
         # Not even checked: a correct password during a lock must not reveal itself.
-        raise _locked_response(seconds_until_unlocked(state, now))
+        raise _locked_response(seconds_until_unlocked(state, now), this_browser=device is not None)
 
     if not await verify_password_async(payload.password, user.hashed_password):
         new_state = after_failure(state, now, _lockout_policy())
-        _store_state(user, new_state)
+        store(new_state)
         just_locked = new_state.locked_until is not None
         if just_locked:
+            details: dict[str, str | None] = {
+                "locked_until": new_state.locked_until.isoformat()
+                if new_state.locked_until
+                else None,
+                "client_ip": scope_client_ip(request.scope),
+            }
+            if device is not None:
+                details["device_id"] = str(device.id)
             await write_audit_entry(
                 db,
                 actor=user.email,
-                action="auth.account_locked",
+                action="auth.device_locked" if device is not None else "auth.account_locked",
                 entity_type="user",
                 entity_id=str(user.id),
-                details={
-                    "locked_until": new_state.locked_until.isoformat()
-                    if new_state.locked_until
-                    else None,
-                    "client_ip": scope_client_ip(request.scope),
-                },
+                details=details,
             )
-            logger.warning("auth.account_locked", user_id=str(user.id))
+            logger.warning(
+                "auth.device_locked" if device is not None else "auth.account_locked",
+                user_id=str(user.id),
+            )
         await db.commit()
         if just_locked:
-            raise _locked_response(seconds_until_unlocked(new_state, now))
+            raise _locked_response(
+                seconds_until_unlocked(new_state, now), this_browser=device is not None
+            )
         raise _invalid_credentials
 
     if not user.is_active:
         raise _invalid_credentials
 
     if state != SignInState():
-        _store_state(user, after_success(state))
+        store(after_success(state))
+    new_device_token = await remember_device(db, user.id, device, now)
     set_audit_actor(request, user.email)  # the trail names who signed in, not "anonymous"
-    return await _start_session(request, response, db, user)
+    session = await _start_session(request, response, db, user)
+    if new_device_token is not None:
+        set_device_cookie(response, request.scope, new_device_token)
+    return session
 
 
 def _refresh_rejected(request: Request) -> JSONResponse:

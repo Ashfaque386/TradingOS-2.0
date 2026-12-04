@@ -35,6 +35,7 @@ from src.core.db import get_db
 from src.core.login_lockout import SignInState, is_locked
 from src.core.rbac import Role, register_policy, require_role
 from src.core.security import hash_password_async
+from src.core.trusted_devices import forget_devices, locked_devices, store_device_state
 from src.models.refresh_token import RefreshToken
 from src.models.user import User
 
@@ -180,13 +181,19 @@ async def unlock_user_endpoint(
     locked out and cannot wait out the rest of it. Refused when the account is not locked: there is
     nothing to undo, and a request that changed nothing leaves no row in the audit trail."""
     user = await _get_user_or_404(db, user_id)
+    now = datetime.now(UTC)
     state = SignInState(user.failed_login_attempts, user.last_failed_login_at, user.locked_until)
-    if not is_locked(state, datetime.now(UTC)):
+    # A browser of theirs locked by their own wrong passwords is unlocked too
+    # (src.core.trusted_devices).
+    devices = await locked_devices(db, user.id, now)
+    if not is_locked(state, now) and not devices:
         raise HTTPException(status.HTTP_409_CONFLICT, "This account is not locked")
 
     user.failed_login_attempts = 0
     user.last_failed_login_at = None
     user.locked_until = None
+    for device in devices:
+        store_device_state(device, SignInState())
     await db.commit()
     await db.refresh(user)
     return UserResponse.model_validate(user)
@@ -212,6 +219,8 @@ async def revoke_user_sessions_endpoint(
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=func.now())
     )
+    # Their browsers stop counting as known ones: the next sign-in from any of them is a new one.
+    await forget_devices(db, user_id)
     await db.commit()
     # An UPDATE statement's execute() always returns a real CursorResult at
     # runtime (.rowcount is populated) -- Result[Any] is only the generic

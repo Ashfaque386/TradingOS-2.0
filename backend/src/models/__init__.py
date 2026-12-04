@@ -72,6 +72,7 @@ from src.models.task import Task, TaskStatus
 from src.models.task_dependency import TaskDependency
 from src.models.trade import Trade
 from src.models.trade_review_finding import TradeReviewFinding
+from src.models.trusted_device import TrustedDevice
 from src.models.user import User
 
 __all__ = [
@@ -151,5 +152,6 @@ __all__ = [
     "TaskStatus",
     "Trade",
     "TradeReviewFinding",
+    "TrustedDevice",
     "User",
 ]

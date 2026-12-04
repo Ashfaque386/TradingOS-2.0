@@ -26,7 +26,7 @@ REFRESH_COOKIE_NAME = "tradingos_refresh"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
 
 
-def _secure(scope: Mapping[str, Any]) -> bool:
+def cookie_is_secure(scope: Mapping[str, Any]) -> bool:
     settings = get_settings()
     # SameSite=None is only accepted by browsers together with Secure, so it forces it.
     if settings.refresh_cookie_samesite == "none" or settings.refresh_cookie_secure == "true":
@@ -44,7 +44,7 @@ def set_refresh_cookie(response: Response, scope: Mapping[str, Any], value: str)
         max_age=settings.refresh_token_expire_days * 24 * 3600,
         path=REFRESH_COOKIE_PATH,
         httponly=True,
-        secure=_secure(scope),
+        secure=cookie_is_secure(scope),
         samesite=settings.refresh_cookie_samesite,
     )
 
@@ -55,7 +55,7 @@ def clear_refresh_cookie(response: Response, scope: Mapping[str, Any]) -> None:
         REFRESH_COOKIE_NAME,
         path=REFRESH_COOKIE_PATH,
         httponly=True,
-        secure=_secure(scope),
+        secure=cookie_is_secure(scope),
         samesite=settings.refresh_cookie_samesite,
     )
 

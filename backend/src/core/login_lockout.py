@@ -6,9 +6,10 @@ here means it can be tested at every boundary (the failure that trips the lock, 
 outside the window, the instant a lock ends) without a request.
 
 The count is per account, not per address: an attacker who spreads guesses over many addresses still
-meets the lock. The cost is that anyone who knows an email address can lock that account for a
-while; that is accepted, and an administrator can unlock it sooner (`POST
-/admin/users/{id}/unlock`).
+meets the lock. So that knowing an email address is not enough to lock its owner out, a browser that
+has signed in to the account before keeps a state of its own and is judged on it instead
+(src.core.trusted_devices); the account's state holds every other attempt. An administrator can
+unlock either sooner (`POST /admin/users/{id}/unlock`).
 """
 
 import math
