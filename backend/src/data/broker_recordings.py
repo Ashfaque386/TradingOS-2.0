@@ -96,7 +96,7 @@ async def record_if_needed(
     session: Session = "open" if is_market_open_ist(moment) else "closed"
     if session not in still_needed(root):
         return None
-    if credentials is None or credentials.token_status != "valid":
+    if credentials is None or credentials.token_status != "valid":  # nosec B105: a status label, not a secret
         logger.info("broker_recordings.upstox_not_connected", session=session)
         return None
     upstox = adapter or UpstoxAdapter(credentials)

@@ -85,7 +85,7 @@ def get_comparison_adapters() -> dict[str, BrokerAdapter]:
     adapters: dict[str, BrokerAdapter] = {}
     for broker in COMPARED_BROKERS:
         credentials = store.get_credentials(broker)
-        if credentials is not None and credentials.token_status == "valid":
+        if credentials is not None and credentials.token_status == "valid":  # nosec B105: a status label, not a secret
             adapters[broker] = build_broker_adapter(broker, credentials)
     return adapters
 
