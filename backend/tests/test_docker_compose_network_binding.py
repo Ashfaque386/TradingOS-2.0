@@ -106,6 +106,8 @@ def test_no_hardcoded_0_0_0_0_in_any_ports_mapping():
 # (seen live: `0.0.0.0:53790->5432`). The checks above missed it: they
 # only looked at entries naming the four known *_HOST_PORT variables.
 POSTGRES_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.postgres-port.yml"
+# Opt-in override: the HTTPS proxy (Caddy) for reaching the stack from another device.
+PROXY_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.proxy.yml"
 
 
 def _ports_entries(text: str) -> list[str]:
@@ -128,7 +130,7 @@ def _ports_entries(text: str) -> list[str]:
 
 
 def test_every_published_port_in_every_compose_file_binds_through_bind_host():
-    for path in (COMPOSE_PATH, POSTGRES_OVERRIDE_PATH):
+    for path in (COMPOSE_PATH, POSTGRES_OVERRIDE_PATH, PROXY_OVERRIDE_PATH):
         assert path.is_file(), f"{path.name} not found at {path}"
         entries = _ports_entries(path.read_text(encoding="utf-8"))
         assert entries, f"no ports: entries parsed from {path.name}"
@@ -148,3 +150,30 @@ def test_base_compose_never_publishes_postgres():
 def test_postgres_override_is_loopback_with_an_overridable_host_port():
     entries = _ports_entries(POSTGRES_OVERRIDE_PATH.read_text(encoding="utf-8"))
     assert entries == ["${BIND_HOST:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"]
+
+
+def test_the_proxy_override_trusts_only_its_own_proxy_and_serves_one_origin():
+    """The backend believes X-Forwarded-For/-Proto from the proxy's fixed address and nothing
+    else, sends HSTS behind it, and the console is built to call the API on its own origin."""
+    import ipaddress
+
+    import yaml
+
+    override = yaml.safe_load(PROXY_OVERRIDE_PATH.read_text(encoding="utf-8"))
+    services = override["services"]
+    proxy_address = services["proxy"]["networks"]["proxy"]["ipv4_address"]
+    subnet = override["networks"]["proxy"]["ipam"]["config"][0]["subnet"]
+
+    assert (
+        services["proxy"]["image"].startswith("caddy:")
+        and "latest" not in services["proxy"]["image"]
+    )
+    assert ipaddress.ip_address(proxy_address) in ipaddress.ip_network(subnet)
+    assert services["backend"]["environment"]["TRUSTED_PROXIES"] == proxy_address
+    assert services["backend"]["environment"]["HSTS_ENABLED"] == "true"
+    assert services["frontend"]["build"]["args"] == {
+        "NEXT_PUBLIC_API_URL": "",
+        "NEXT_PUBLIC_WS_URL": "",
+    }
+    caddyfile = (COMPOSE_PATH.parent / "deploy" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    assert "tls internal" in caddyfile and "reverse_proxy backend:8000" in caddyfile

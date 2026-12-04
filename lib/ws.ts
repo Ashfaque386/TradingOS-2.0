@@ -17,8 +17,9 @@ import { API_BASE_URL, getWsTicket } from './api'
 // bundled nginx reverse proxy, which serves the frontend and backend from
 // one origin), fall back to the page's own origin at connect time instead
 // of a relative string that would throw.
+// `||`, not `??`: an image built for a same-origin proxy passes the build argument as an empty string.
 const WS_BASE_URL =
-  process.env.NEXT_PUBLIC_WS_URL ??
+  process.env.NEXT_PUBLIC_WS_URL ||
   (API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(
     /^http/,
     'ws',

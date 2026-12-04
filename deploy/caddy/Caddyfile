@@ -1,0 +1,25 @@
+# The opt-in TLS proxy (docker-compose.proxy.yml): one HTTPS origin in front of the console and
+# the API, so the stack can be reached from another device without sending passwords and session
+# cookies in the clear. The certificate comes from Caddy's own local authority (`tls internal`): no
+# public domain is needed, and each device that connects trusts Caddy's root once
+# (docs/runbooks/tls-proxy.md says how).
+{
+	# No ACME: there is no public domain to prove.
+	local_certs
+}
+
+{$PROXY_HOSTNAME:localhost} {
+	tls internal
+
+	# The API, its WebSockets and the alert webhook, on the same origin as the console.
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	# Prometheus scrapes /metrics inside the stack; it is not for the outside.
+	handle /metrics {
+		respond 404
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
