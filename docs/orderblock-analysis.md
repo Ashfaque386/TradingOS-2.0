@@ -1,7 +1,8 @@
 # Order-block and liquidity scanner: analysis and gap review (Stage 1)
 
-Date: 2026-12-05. Branch: `feat/orderblock-scanner`. Status: **analysis only, no application code
-changed.** Stage 2 (implementation) waits for the operator's approval.
+Date: 2026-12-05. Branch: `feat/orderblock-scanner`. Status: Stage 1 (this analysis) approved by the
+operator on 2026-12-05; Stage 2 under way, phase by phase (section 6). Decisions taken at approval
+are in section 6.0.
 
 What this document is: a clean-room design for an intraday order-block / liquidity scanner over the
 NSE F&O underlyings, built only from public descriptions, open-source concepts and this
@@ -382,7 +383,7 @@ Effort: S ≤ 1 day, M 2–4 days, L ≥ 1 week. Risk is delivery/correctness ri
 | # | Feature | Current state | Work needed | Effort | Risk | Decision |
 |---|---|---|---|---|---|---|
 | 1 | Bull/bear, demand/supply, liquidity colour tokens | None; hard-coded hex | Semantic tokens in all palettes with WCAG AA checks; refactor nothing else | S | Low | Build now (a) |
-| 2 | Navigation for scanner pages | 13 pages, no scanner | "Scanner" group: Liquidity Board, Order Block Chart, Market Overview; mobile nav | S | Low | Build now (a) |
+| 2 | Navigation for scanner pages | 13 pages, no scanner | One "Screener" nav entry with its own views: Liquidity Board, Order Block Chart, Market Overview, Method; mobile nav | S | Low | Done in (a) |
 | 3 | 2027 holidays | Missing (operator task; alert from 1 Dec) | Enter via Settings when NSE publishes; test that the scanner honours it | S | Med (date not yet verifiable) | Build now (b) |
 | 4 | Special sessions (Muhurat etc.) | No concept | `nse_special_sessions` table + Settings entry + `market_hours` support + tests | M | Med | Build now (b) |
 | 5 | F&O universe | Subscribed symbols only | Universe sync from broker NFO dump, cross-checked with `fo_mktlots.csv`, with provenance and diff alerts | M | Low | Build now (b) |
@@ -415,17 +416,37 @@ in the same phase; ruff, `mypy --strict`, bandit, `tsc`, existing pytest and Pla
 commit; report; wait for go-ahead. Nothing in any phase calls `create_order_intent`, a broker order
 method or a risk-limit mutation, and phase (c) adds an import-closure test proving it.
 
-### Phase (a) — design system and navigation shell
-- **Scope:** tokens `--bull`, `--bear`, `--zone-demand`, `--zone-supply`, `--liquidity`,
-  `--level-support`, `--level-resistance` (+ `-muted`/`-foreground` variants) in every
-  `data-palette`; a "Scanner" nav group with three placeholder pages that already show the honest
-  empty state ("scanner not built yet") and the disclaimer component.
-- **Files:** `app/globals.css`, `lib/search-index.ts`, `components/shell/sidebar.tsx`,
-  `components/shell/mobile-nav.tsx`, new `components/scanner/disclaimer.tsx`, new pages under
-  `app/(console)/scanner/`.
-- **Tests:** a contrast unit test (sRGB relative luminance, ≥ 4.5:1 text, ≥ 3:1 graphics) over the
-  new tokens in every palette; Playwright: nav reachable on desktop and a 390 px viewport, the
-  disclaimer present, keyboard focus order (the suite has no axe dependency).
+### 6.0 Decisions taken at approval (2026-12-05)
+
+- **The existing screener is upgraded in place, not run beside a new system.** The minute scanner
+  designed here becomes the Screener: same name in the console (`/screener`), same scheduler module
+  family in the backend (`backend/src/orchestration/screener.py`, `screener_scheduler.py`). Below,
+  "scanner" in a file or route name from section 5 reads "screener" (for example
+  `backend/src/engine/screener/`, `GET /api/v1/screener/board`, `/ws/screener`).
+- Until phase (c) lands, the daily 07:30 IST job keeps running exactly as before (it is the only part
+  of the screener that exists), and the Screener pages say so.
+- Open for phase (c): whether the daily hand-off of up to three candidates to the strategy agents
+  keeps its current filter (volume and close above the 20-day average, over the instruments already
+  tracked) or takes the previous session's top setups from the upgraded screener (what phase (f)
+  proposed). The operator decides before (c) starts.
+
+### Phase (a) — design system and navigation shell (done)
+- **Built:** tokens `--bull`, `--bear`, `--liquidity`, `--level-support`, `--level-resistance`,
+  `--chop` (text and line colours) and `--zone-demand`, `--zone-supply` (faint fills) in the base
+  palette and redefined in the light palette (the only palette that paints its own background),
+  exposed to Tailwind as `text-bull` and so on; one "Screener" entry in the sidebar, the phone menu
+  and the command palette; four views (Liquidity Board, Order Block Chart, Market Overview, Method)
+  sharing one frame with the not-advice notice; each view shows an honest "not available yet" state
+  and no data. No API call, no schema.
+- **Files:** `app/globals.css`, `lib/contrast.ts`, `lib/screener-view.ts`, `lib/search-index.ts`,
+  `components/shell/sidebar.tsx`, `components/shell/mobile-nav.tsx`,
+  `components/screener/screener-frame.tsx`, `app/(console)/screener/**`.
+- **Tests:** `e2e/screener-logic.spec.ts` (contrast arithmetic checked against a published pair;
+  every token measured in every palette: 4.5:1 as text on the background and on cards, text over a
+  zone fill, a zone's edge against its fill; the views; every role offered the page) and
+  `e2e/screener.spec.ts` (every role reaches it from the sidebar; each view's heading, current-page
+  marker, notice and empty state; on a 390 px phone the menu reaches it, the page does not scroll
+  sideways and the view links are at least 44 px tall).
 - **Acceptance:** contrast test green; no visual change to existing pages.
 - **Rollback:** revert the commit; no data or schema.
 

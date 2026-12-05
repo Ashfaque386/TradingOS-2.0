@@ -26,6 +26,7 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   { label: 'Orders & Trades', href: '/orders', keywords: 'orders trades ledger fills' },
   { label: 'Paper Desk', href: '/paper-trading', keywords: 'paper trading subscriptions futures options legs costs positions' },
   { label: 'Portfolio', href: '/portfolio', keywords: 'allocation recommendations accept reject risk metrics' },
+  { label: 'Screener', href: '/screener', keywords: 'scanner order block liquidity board strength bullish bearish market overview sectors breadth f&o' },
   { label: 'Market Analysis', href: '/analysis', keywords: 'vix sectors option chain indicators holidays calendar trading days data lake providers' },
   { label: 'Investor Reports', href: '/investor-reports', keywords: 'report weekly monthly performance download markdown' },
   { label: 'Audit Log', href: '/audit', keywords: 'audit hash chain integrity', requires: 'GET /api/v1/audit/entries' },
