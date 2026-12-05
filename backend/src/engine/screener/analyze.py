@@ -8,6 +8,7 @@ job, the replay used for validation and the tests all call this one function.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from src.engine.screener.bar_builder import session_minute
 from src.engine.screener.bars import Bar, atr_series, efficiency_ratio, vwap_series
 from src.engine.screener.fvg import find_fvgs
 from src.engine.screener.levels import (
@@ -53,8 +54,11 @@ class SymbolAnalysis:
 
 
 def relative_volume(bars: Sequence[Bar], curve: Sequence[float]) -> float | None:
-    """Session volume to this minute over the 20-session mean to the same minute."""
-    t = len(bars) - 1
+    """Session volume to this minute over the 20-session mean to the same minute of the session
+    (by the clock, so a minute with no bar does not shift the comparison)."""
+    if not bars:
+        return None
+    t = session_minute(bars[-1].ts)
     if t < 0 or t >= len(curve) or curve[t] <= 0:
         return None
     return sum(b.volume for b in bars) / curve[t]

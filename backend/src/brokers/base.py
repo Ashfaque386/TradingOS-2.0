@@ -271,6 +271,10 @@ class BrokerQuote:
     # neither, only when positive and in order; `None` when the broker sent none -- never guessed.
     lower_circuit: float | None = None
     upper_circuit: float | None = None
+    # Shares (or contracts) traded so far today, as both brokers' full quote sends it (`volume`).
+    # The Screener's minute bars take their volume from its change between sweeps. `None` when
+    # the broker sent none (an index has no volume) -- never filled in with 0.
+    day_volume: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,6 +365,7 @@ def quote_from_row(symbol: str, row: dict[str, Any], *, broker: str) -> BrokerQu
     bids = _depth_levels(depth.get("buy"))
     asks = _depth_levels(depth.get("sell"))
     open_interest = row.get("oi")
+    volume = row.get("volume")
     lower_circuit, upper_circuit = _circuit_limits(row)
     return BrokerQuote(
         symbol=symbol,
@@ -371,6 +376,7 @@ def quote_from_row(symbol: str, row: dict[str, Any], *, broker: str) -> BrokerQu
         depth_bids=bids,
         depth_asks=asks,
         open_interest=float(open_interest) if open_interest else None,
+        day_volume=float(volume) if isinstance(volume, int | float) and volume > 0 else None,
         exchange_time=_exchange_time(row, broker),
         lower_circuit=lower_circuit,
         upper_circuit=upper_circuit,
