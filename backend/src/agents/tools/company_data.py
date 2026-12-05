@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,8 +19,10 @@ import src.core.db as db_module
 from src.core.config import get_settings
 from src.data.fundamentals import quarters_for, valuation_for
 from src.data.macro import calendar, indicator_summary
-from src.engine.paper_trading.market_hours import IST
 
+# Defined here, not imported from the engine: the heartbeat loads these skills and must load
+# nothing under src.engine (tests/test_agents_heartbeat.py).
+IST = ZoneInfo("Asia/Kolkata")
 QUARTERS_SHOWN = 8
 CALENDAR_DAYS_AHEAD = 60
 CALENDAR_DAYS_BACK = 45

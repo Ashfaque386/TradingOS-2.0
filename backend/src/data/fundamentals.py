@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 import structlog
@@ -39,12 +40,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.lake import read_daily_bars
-from src.engine.paper_trading.market_hours import IST
 from src.models.company_fundamentals import CompanyFundamentals
 from src.models.market_data_provenance import MarketDataProvenance
 
 logger = structlog.get_logger(__name__)
 
+# Not imported from the engine: the heartbeat reaches this module through the agents' skills and
+# must load nothing under src.engine (tests/test_agents_heartbeat.py).
+IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "nse_integrated_filing"
 NSE_HOME = "https://www.nseindia.com/companies-listing/corporate-integrated-filing"
 NSE_FILINGS_URL = "https://www.nseindia.com/api/integrated-filing-results"
