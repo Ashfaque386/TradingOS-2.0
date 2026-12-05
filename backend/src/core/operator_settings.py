@@ -299,6 +299,15 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=10000.0,
     ),
     OperatingValue(
+        "company_data_fetch",
+        "engine",
+        "Fetch company results and macro data",
+        "Quarterly results from NSE (for subscribed shares, weekly) and CPI, IIP and RBI policy "
+        "decisions from MOSPI and RBI (daily), for the fundamentals, valuation and macro agents.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",

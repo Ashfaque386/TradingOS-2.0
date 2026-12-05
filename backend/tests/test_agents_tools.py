@@ -83,4 +83,7 @@ def test_no_dynamic_skill_loading_mechanism_exists():
         "code-format-lint",
         "sandbox-dry-run",
         "notification-send",
+        "fundamentals-read",
+        "valuation-read",
+        "macro-calendar-read",
     }

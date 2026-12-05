@@ -56,3 +56,6 @@ class TradingOSGraphState(BaseModel):
     # honest common case, in which every prompt is exactly what it was
     # before memory existed.
     memory_context: list[str] = Field(default_factory=list)
+    # The macro calendar and newest released figures (src.agents.tools.company_data.macro_snapshot),
+    # read by the caller: run_pipeline itself stays independent of the database.
+    macro_context: dict[str, Any] | None = None

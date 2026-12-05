@@ -20,6 +20,9 @@
   "DELETE /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/settings/macro-events/{event_id}": [
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/settings/nse-holidays/{day}": [
     "SystemAdministrator"
   ],
@@ -289,6 +292,18 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/market-data/fundamentals": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/market-data/fundamentals/{symbol}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/market-data/holidays": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -302,6 +317,12 @@
     "SystemAdministrator"
   ],
   "GET /api/v1/market-data/instruments": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/market-data/macro": [
     "PortfolioManager",
     "ReadOnlyAuditor",
     "RiskManager",
@@ -877,6 +898,9 @@
     "SystemAdministrator"
   ],
   "POST /api/v1/settings/llm-providers/{provider}/test": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/macro-events": [
     "SystemAdministrator"
   ],
   "POST /api/v1/settings/nse-holidays": [

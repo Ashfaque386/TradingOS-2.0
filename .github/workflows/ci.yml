@@ -455,6 +455,8 @@ jobs:
           # price history, so this test backend opts in to the generated demo data. The
           # product default is off; see PAPER_TRADING_SYNTHETIC in src/core/config.py.
           PAPER_TRADING_SYNTHETIC: "true"
+          # A test backend never calls NSE, MOSPI or RBI for company and macro data (gap G28).
+          COMPANY_DATA_FETCH: "off"
         run: |
           mkdir -p secrets
           nohup .venv/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &

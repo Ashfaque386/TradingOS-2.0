@@ -2668,3 +2668,44 @@ export const compareBrokerCloses = (symbol: string, days = 400) =>
 export type ReadinessCheck = { key: string; label: string; ok: boolean; detail: string; where: string }
 export type FirstSessionReadiness = { ready: boolean; checks: ReadinessCheck[] }
 export const getFirstSessionReadiness = () => apiGet<FirstSessionReadiness>('/api/v1/system/first-session-readiness')
+
+// ---- Gap G28: company results, valuation and the macro calendar ----
+export type FetchStatus = { pipeline: string; status: 'success' | 'partial' | 'failed' | null; completed_at: string | null; failed: string[]; error: string | null }
+export type CompanyQuarter = {
+  period_start: string
+  period_end: string
+  consolidated: boolean
+  /** Rupees, as filed: revenue from operations, or a bank's total income (`revenue_basis`). */
+  revenue: string | null
+  revenue_basis: 'revenue_from_operations' | 'total_income'
+  net_profit: string | null
+  eps_basic: string | null
+  audited: boolean | null
+  filed_at: string | null
+  filing_url: string
+}
+export type CompanyValuation = {
+  close: string | null
+  close_date: string | null
+  trailing_eps: string | null
+  eps_quarters: string[]
+  pe: string | null
+  earnings_yield_pct: string | null
+  /** Why a figure is missing; null when all are there. */
+  gap: string | null
+  /** How the trailing EPS was worked out when not a plain sum: a split or bonus restated. */
+  note: string | null
+}
+export type CompanyFundamentals = { symbol: string; quarters: CompanyQuarter[]; valuation: CompanyValuation }
+export type FundamentalsCoverage = { symbols: { symbol: string; quarters: number; newest_quarter: string | null }[]; fetch: FetchStatus }
+export type MacroEventKind = 'rbi_policy' | 'cpi' | 'iip' | 'gdp' | 'other'
+export type MacroEvent = { id: string; day: string; kind: MacroEventKind; title: string; source: 'rbi' | 'settings'; source_url: string | null; added_by: string | null; upcoming: boolean }
+export type MacroIndicator = { indicator: 'cpi_inflation' | 'iip_growth'; month: string; value_pct: string; base_year: string; stale: boolean }
+export type MacroCalendar = { events: MacroEvent[]; indicators: MacroIndicator[]; fetch: FetchStatus }
+export const getFundamentalsCoverage = () => apiGet<FundamentalsCoverage>('/api/v1/market-data/fundamentals')
+export const getCompanyFundamentals = (symbol: string) =>
+  apiGet<CompanyFundamentals>(`/api/v1/market-data/fundamentals/${encodeURIComponent(symbol)}`)
+export const getMacroCalendar = () => apiGet<MacroCalendar>('/api/v1/market-data/macro')
+export const addMacroEvent = (day: string, kind: MacroEventKind, title: string) =>
+  apiPost<MacroEvent>('/api/v1/settings/macro-events', { day, kind, title })
+export const removeMacroEvent = (id: string) => apiDelete<MacroEvent>(`/api/v1/settings/macro-events/${encodeURIComponent(id)}`)

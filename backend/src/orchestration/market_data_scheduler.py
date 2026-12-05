@@ -43,6 +43,16 @@ from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration import market_data as market_data_orch
+from src.orchestration.fundamentals_jobs import (
+    FUNDAMENTALS_HOUR_IST,
+    FUNDAMENTALS_JOB_ID,
+    FUNDAMENTALS_MINUTE_IST,
+    MACRO_HOUR_IST,
+    MACRO_JOB_ID,
+    MACRO_MINUTE_IST,
+    run_fundamentals_job,
+    run_macro_job,
+)
 from src.orchestration.holiday_reminder import HOLIDAY_REMINDER_JOB_ID, run_holiday_reminder_job
 from src.orchestration.job_schedule import RUN_LATE_IF_MISSED
 from src.security.secrets_store import SecretsStoreError, get_secrets_store
@@ -281,6 +291,27 @@ def start_market_data_scheduler(
         id=HOLIDAY_REMINDER_JOB_ID,
         replace_existing=True,
         next_run_time=datetime.now(UTC),
+        **RUN_LATE_IF_MISSED,
+    )
+
+    # Data for the fundamentals, valuation and macro agents (src/orchestration/fundamentals_jobs):
+    # looked at daily and at startup, fetched only when due, so a missed day is made up.
+    scheduler.add_job(
+        with_job_correlation_id(FUNDAMENTALS_JOB_ID, run_fundamentals_job),
+        CronTrigger(hour=FUNDAMENTALS_HOUR_IST, minute=FUNDAMENTALS_MINUTE_IST, timezone=IST),
+        args=[session_factory, _active_symbols],
+        id=FUNDAMENTALS_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=3),
+        **RUN_LATE_IF_MISSED,
+    )
+    scheduler.add_job(
+        with_job_correlation_id(MACRO_JOB_ID, run_macro_job),
+        CronTrigger(hour=MACRO_HOUR_IST, minute=MACRO_MINUTE_IST, timezone=IST),
+        args=[session_factory],
+        id=MACRO_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=4),
         **RUN_LATE_IF_MISSED,
     )
 

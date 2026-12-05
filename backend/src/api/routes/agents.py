@@ -19,7 +19,7 @@ mutation path.
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -27,10 +27,12 @@ from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.agents.data_sources import agents_without_data
 from src.agents.graph import PipelineCancelledError, run_pipeline
 from src.agents.narration import HeartbeatFact, NarrationFacts, TaskFact, narrate
-from src.agents.roster import NO_DATA_SOURCE_AGENTS, capabilities_for
+from src.agents.roster import capabilities_for
 from src.agents.skill_catalog import build_catalog
+from src.agents.tools.company_data import macro_snapshot
 from src.agents.tools.registry import SKILLS
 from src.api.gateway_http import api_source, config_version_from_if_match, gateway_edit_error
 from src.api.routes.gateway import ApplyResultResponse
@@ -148,8 +150,10 @@ def _prompt_version_response(row: PromptVersion) -> PromptVersionResponse:
 
 @router.get("")
 async def list_agents_endpoint(
+    db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> list[AgentSummaryResponse]:
+    without_data = await agents_without_data(db)
     effective_by_id = get_state().get_all_effective_agents()
     version_id = get_state().get_version_id()
     result = []
@@ -170,7 +174,7 @@ async def list_agents_endpoint(
                 avatar=effective.avatar if effective else None,
                 theme=effective.theme if effective else None,
                 voice=effective.voice if effective else None,
-                has_data_source=agent.agent_id not in NO_DATA_SOURCE_AGENTS,
+                has_data_source=agent.agent_id not in without_data,
                 config_version_id=version_id,
             )
         )
@@ -328,7 +332,7 @@ async def agent_narration_endpoint(
             can_disable=roster_agent.can_disable,
             heartbeat_enabled=effective.heartbeat_enabled if effective else False,
             skills=tuple(sorted(effective.skills)) if effective else (),
-            has_data_source=agent_id not in NO_DATA_SOURCE_AGENTS,
+            has_data_source=agent_id not in await agents_without_data(db),
             capabilities=tuple(sorted(capabilities_for(agent_id))),
             heartbeats=[HeartbeatFact(row.status.value, row.checked_at) for row in heartbeat_rows],
             tasks=[
@@ -594,6 +598,13 @@ async def run_pipeline_endpoint(
     active_prompts = await get_active_prompts(
         db, ["ceo-agent", "strategy-generator", "python-code-generator"]
     )
+    # The macro calendar and released figures (gap G28) for the market-analysis step; a run is
+    # never held up by them.
+    try:
+        macro_context: dict[str, Any] | None = await macro_snapshot(db)
+    except Exception:  # noqa: BLE001 - the step then simply has no macro context
+        logger.exception("agents.macro_context_unavailable")
+        macro_context = None
     # Phase 19 Finding #1: every step of this run is recorded and published
     # live under this id (see src.orchestration.pipeline_events).
     run_id = uuid.uuid4()
@@ -611,6 +622,7 @@ async def run_pipeline_endpoint(
                 event_sink=recorder,
                 memory=get_pipeline_memory(memory_service),
                 cancel_signal=recorder,
+                macro_context=macro_context,
             )
     except PipelineCancelledError as exc:
         # Not an error: the operator asked for this. Report what finished

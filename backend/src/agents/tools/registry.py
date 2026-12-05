@@ -22,6 +22,11 @@ from typing import Any
 
 from src.agents.tools.base import SkillFn, SkillNotFoundError, SkillNotGrantedError
 from src.agents.tools.code_lint import code_format_lint
+from src.agents.tools.company_data import (
+    fundamentals_read,
+    macro_calendar_read,
+    valuation_read,
+)
 from src.agents.tools.market_data import market_data_read
 from src.agents.tools.notification import notification_send
 from src.agents.tools.option_chain import option_chain_read
@@ -36,6 +41,10 @@ SKILLS: dict[str, SkillFn] = {
     "code-format-lint": code_format_lint,
     "sandbox-dry-run": sandbox_dry_run,
     "notification-send": notification_send,
+    # Gap G28: read what src/data/fundamentals.py and src/data/macro.py stored.
+    "fundamentals-read": fundamentals_read,
+    "valuation-read": valuation_read,
+    "macro-calendar-read": macro_calendar_read,
 }
 
 __all__ = [

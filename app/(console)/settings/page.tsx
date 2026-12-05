@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Bell,
   CalendarDays,
+  Landmark,
   Braces,
   Check,
   CheckCircle2,
@@ -43,6 +44,7 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import { TabList } from '@/components/ui/tab-list'
 import { AlertmanagerStatus } from '@/components/settings/alertmanager-status'
 import { BackupsSection } from '@/components/settings/backups-section'
+import { MacroCalendarSection } from '@/components/settings/macro-calendar-section'
 import { NseHolidaysSection } from '@/components/settings/nse-holidays-section'
 import { OperatingValuesSection } from '@/components/settings/operating-values-section'
 import { SignInPolicyCard } from '@/components/settings/sign-in-policy'
@@ -114,6 +116,7 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Braces; desc: strin
   { id: 'security', label: 'Security', icon: Lock, desc: 'Sign-in rules, signing key' },
   { id: 'operating', label: 'Operating values', icon: Gauge, desc: 'Live capital, paper limits, lockout' },
   { id: 'holidays', label: 'NSE holidays', icon: CalendarDays, desc: 'Trading holidays by year' },
+  { id: 'macro', label: 'Macro calendar', icon: Landmark, desc: 'RBI, CPI, IIP and GDP dates' },
   { id: 'backups', label: 'System and backups', icon: DatabaseBackup, desc: 'Database and data lake backups' },
 ]
 
@@ -1297,6 +1300,7 @@ export default function SettingsPage() {
             )}
             {section === 'operating' && <OperatingValuesSection />}
             {section === 'holidays' && <NseHolidaysSection />}
+            {section === 'macro' && <MacroCalendarSection />}
             {section === 'backups' && (
               <>
                 <ReadinessCard />

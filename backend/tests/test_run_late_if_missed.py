@@ -26,6 +26,9 @@ HOUSEKEEPING = {
     market_data_module.CATALOG_REFRESH_JOB_ID,
     market_data_module.BACKUP_JOB_ID,
     market_data_module.HOLIDAY_REMINDER_JOB_ID,
+    # Fetched only when due (src/orchestration/fundamentals_jobs.py), so a late look is harmless.
+    market_data_module.FUNDAMENTALS_JOB_ID,
+    market_data_module.MACRO_JOB_ID,
 }
 
 

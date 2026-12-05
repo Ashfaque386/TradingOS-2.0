@@ -273,6 +273,10 @@ async def _node_market_analysis(state: TradingOSGraphState, router: LlmRouter) -
         "confidence": 0.5,
         "objective": state.objective,
     }
+    if state.macro_context is not None:
+        # Real, dated context (gap G28): the macro calendar and released figures, each with its
+        # source, beside the stand-in reading above.
+        analysis["macro"] = state.macro_context
     return {"market_analysis": analysis, "node_log": [*state.node_log, "market_analysis"]}
 
 
@@ -595,6 +599,7 @@ async def run_pipeline(
     event_sink: PipelineEventSink | None = None,
     memory: AgentMemory | None = None,
     cancel_signal: CancelSignal | None = None,
+    macro_context: dict[str, Any] | None = None,
 ) -> TradingOSGraphState:
     """Runs the pipeline to completion. Raises `PipelineCancelledError`
     (carrying the state as of the last completed step) if `cancel_signal`
@@ -612,6 +617,7 @@ async def run_pipeline(
         run_id=run_id,
         active_prompts=active_prompts or {},
         memory_context=lessons,
+        macro_context=macro_context,
     )
     await _safe_emit(event_sink, "pipeline.started", payload={"objective": _preview(objective)})
     if memory is not None:

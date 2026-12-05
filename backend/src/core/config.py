@@ -183,6 +183,10 @@ class Settings(BaseSettings):
     backup_copy_path: str = ""
     backup_copy_enabled: Literal["on", "off"] = "on"
     backup_copy_keep_count: int = 7
+    # Whether the app fetches company results from NSE and macro figures from MOSPI and RBI
+    # (gap G28, src/orchestration/fundamentals_jobs.py). An operating value; the test backends
+    # (CI's browser suite) set it off, so they never call those sites.
+    company_data_fetch: Literal["on", "off"] = "on"
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"

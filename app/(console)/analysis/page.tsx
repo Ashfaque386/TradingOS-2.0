@@ -4,9 +4,11 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePolling } from '@/lib/use-polling'
 import { Bar, CartesianGrid, ComposedChart, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
-import { Activity, AlertTriangle, Cable, CalendarDays, CheckCircle2, Clock3, Database, Globe2, LineChart as LineChartIcon, ListTree, Scale, Search, Sparkles, XCircle } from 'lucide-react'
+import { Activity, AlertTriangle, Cable, CalendarDays, CheckCircle2, Clock3, Database, Globe2, Landmark, LineChart as LineChartIcon, ListTree, Scale, Search, Sparkles, XCircle } from 'lucide-react'
 import { IndicatorForm } from '@/components/analysis/indicator-form'
 import { BrokerCheckTab } from '@/components/analysis/broker-check-tab'
+import { FundamentalsTab } from '@/components/analysis/fundamentals-tab'
+import { MacroTab } from '@/components/analysis/macro-tab'
 import { HolidaysTab } from '@/components/analysis/holidays-tab'
 import { ChartContainer } from '@/components/ui/chart'
 import { ErrorNotice } from '@/components/ui/error-notice'
@@ -52,6 +54,8 @@ const TABS: { id: AnalysisTab; label: string; icon: typeof Activity }[] = [
   { id: 'holidays', label: 'Holiday Calendar', icon: CalendarDays },
   { id: 'providers', label: 'Provider Status', icon: Cable },
   { id: 'chain', label: 'Live Option Chain', icon: ListTree },
+  { id: 'fundamentals', label: 'Fundamentals', icon: Landmark },
+  { id: 'macro', label: 'Macro', icon: Globe2 },
   { id: 'brokers', label: 'Broker Check', icon: Scale },
 ]
 
@@ -627,6 +631,8 @@ function MarketAnalysis() {
         {view.tab === 'holidays' && <HolidaysTab year={view.year} onYear={(year) => setView((v) => ({ ...v, year }))} />}
         {view.tab === 'providers' && <ProvidersTab />}
         {view.tab === 'chain' && <OptionChainTab />}
+        {view.tab === 'fundamentals' && <FundamentalsTab />}
+        {view.tab === 'macro' && <MacroTab />}
         {view.tab === 'brokers' && <BrokerCheckTab />}
       </main>
     </>

@@ -13,6 +13,7 @@ from src.api.routes import (
     broker_oauth,
     canvas,
     chat,
+    company_data,
     engine_alerts,
     equity,
     gateway,
@@ -73,4 +74,5 @@ api_router.include_router(investor_reports.router)
 api_router.include_router(operator_guidance.router)
 api_router.include_router(operator_settings.router)
 api_router.include_router(broker_checks.router)
+api_router.include_router(company_data.router)
 api_router.include_router(websockets.router)

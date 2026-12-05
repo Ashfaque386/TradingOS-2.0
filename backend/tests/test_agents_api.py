@@ -71,8 +71,8 @@ async def test_list_agents_returns_all_30_with_capabilities(client, make_user):
     assert len(body) == 30
     by_id = {a["agent_id"]: a for a in body}
     assert by_id["audit-agent"]["can_disable"] is False
-    # Phase 19 (docs/phase19-audit.md §3.2): honest data-source gap flag --
-    # False only for the 3 agents with no real backing data anywhere.
+    # The agents that read fetched data (gap G28) have none in a fresh database, and say so;
+    # tests/test_fundamentals.py shows the flag turn once data is stored.
     assert by_id["fundamentals-agent"]["has_data_source"] is False
     assert by_id["valuation-agent"]["has_data_source"] is False
     assert by_id["macro-agent"]["has_data_source"] is False

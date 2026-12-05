@@ -260,14 +260,10 @@ class AgentSummaryResponse(BaseModel):
     avatar: str | None
     theme: str | None
     voice: str | None
-    # Phase 19 (docs/phase19-audit.md §3.2): False only for the 3 agents
-    # whose read capability names a real thing (fundamentals, valuation,
-    # macro/economic calendar) no data source in this codebase provides --
-    # see src.agents.roster.NO_DATA_SOURCE_AGENTS. Every other agent is
-    # True, including ones with no pipeline node at all (data-ingestion,
-    # notification, etc.), since "no data source" here specifically means
-    # "this agent's own subject matter has no backing data anywhere," not
-    # "this agent isn't wired to the LangGraph pipeline."
+    # False only for an agent that reads fetched data (src.agents.roster.DATA_FED_AGENTS: the
+    # fundamentals, valuation and macro agents) while none of that data is stored yet -- see
+    # src.agents.data_sources. Every other agent is True, including ones with no pipeline node
+    # at all, since this is about the agent's own subject having data, not about the pipeline.
     has_data_source: bool
     # The config version these settings are from: a console edit sends it back in If-Match,
     # and is refused if the config has moved on since.
@@ -2236,3 +2232,91 @@ class FirstSessionReadinessResponse(BaseModel):
 
     ready: bool
     checks: list[ReadinessCheckResponse]
+
+
+# ---- company results, valuation and the macro calendar (gap G28) ----
+
+
+class FetchStatusResponse(BaseModel):
+    """The newest run of one fetch (market_data_provenance)."""
+
+    pipeline: str
+    status: str | None
+    completed_at: str | None
+    failed: list[str]
+    error: str | None
+
+
+class QuarterResponse(BaseModel):
+    period_start: str
+    period_end: str
+    consolidated: bool
+    revenue: str | None
+    revenue_basis: str
+    net_profit: str | None
+    eps_basic: str | None
+    audited: bool | None
+    filed_at: str | None
+    filing_url: str
+
+
+class ValuationResponse(BaseModel):
+    close: str | None
+    close_date: str | None
+    trailing_eps: str | None
+    eps_quarters: list[str]
+    pe: str | None
+    earnings_yield_pct: str | None
+    gap: str | None
+    # How the trailing EPS was worked out when not a plain sum (a split or bonus restated).
+    note: str | None = None
+
+
+class CompanyFundamentalsResponse(BaseModel):
+    symbol: str
+    quarters: list[QuarterResponse]
+    valuation: ValuationResponse
+
+
+class FundamentalsCoverageEntry(BaseModel):
+    symbol: str
+    quarters: int
+    newest_quarter: str | None
+
+
+class FundamentalsCoverageResponse(BaseModel):
+    """Which subscribed shares have results held, and how the last fetch went."""
+
+    symbols: list[FundamentalsCoverageEntry]
+    fetch: FetchStatusResponse
+
+
+class MacroEventResponse(BaseModel):
+    id: uuid.UUID
+    day: str
+    kind: str
+    title: str
+    source: str
+    source_url: str | None
+    added_by: str | None
+    upcoming: bool
+
+
+class MacroIndicatorResponse(BaseModel):
+    indicator: str
+    month: str
+    value_pct: str
+    base_year: str
+    stale: bool
+
+
+class MacroCalendarResponse(BaseModel):
+    events: list[MacroEventResponse]
+    indicators: list[MacroIndicatorResponse]
+    fetch: FetchStatusResponse
+
+
+class AddMacroEventRequest(BaseModel):
+    day: date_type
+    kind: Literal["rbi_policy", "cpi", "iip", "gdp", "other"]
+    title: str = Field(min_length=3, max_length=160)

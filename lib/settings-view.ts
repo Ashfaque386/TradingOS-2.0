@@ -1,7 +1,7 @@
 // Which Settings section is open, kept in the address (`/settings?section=llm`) so a reload, a bookmark
 // or a link lands on the same one. Anything in the address that is not a section is ignored.
 
-export const SECTION_IDS = ['gateway', 'llm', 'broker', 'notifications', 'skills', 'risk', 'users', 'security', 'operating', 'holidays', 'backups'] as const
+export const SECTION_IDS = ['gateway', 'llm', 'broker', 'notifications', 'skills', 'risk', 'users', 'security', 'operating', 'holidays', 'macro', 'backups'] as const
 export type SectionId = (typeof SECTION_IDS)[number]
 
 /** The section named in `?section=`, or null when it names none the page has. */

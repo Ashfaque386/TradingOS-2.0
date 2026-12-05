@@ -194,6 +194,12 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "test_restoring_a_value_that_was_never_changed_is_a_409_and_not_audited",
     ),
     ("POST", "/settings/nse-holidays"): (N, "adds a holiday (the same date again is a 409)"),
+    ("POST", "/settings/macro-events"): (N, "adds a macro date (the same entry again is a 409)"),
+    ("DELETE", "/settings/macro-events/{event_id}"): (
+        X,
+        "tests/test_macro_data.py::"
+        "test_an_administrator_adds_and_removes_an_upcoming_date_and_each_is_audited",
+    ),
     ("DELETE", "/settings/nse-holidays/{day}"): (
         X,
         "tests/test_nse_holiday_settings.py::"

@@ -103,8 +103,9 @@ def narrate(facts: NarrationFacts) -> list[NarrationLine]:
         lines.append(
             NarrationLine(
                 "gap",
-                "Its subject matter has no real data source in this system yet, so it reports "
-                "nothing rather than a made-up figure.",
+                "No data for its subject has been fetched yet (company results come from NSE, "
+                "macro figures from MOSPI and RBI), so it reports nothing rather than a made-up "
+                "figure.",
             )
         )
 

@@ -70,6 +70,27 @@ SKILL_INFO: dict[str, SkillInfo] = {
             "action",
             True,
         ),
+        SkillInfo(
+            "fundamentals-read",
+            "Reads a company's reported quarterly results (revenue, net profit, basic EPS) as "
+            "filed with NSE, with a link to each filing.",
+            "read",
+            True,
+        ),
+        SkillInfo(
+            "valuation-read",
+            "Works out a share's trailing EPS, P/E and earnings yield from its last four reported "
+            "quarters and the data lake's close, and says why when one cannot be worked out.",
+            "read",
+            True,
+        ),
+        SkillInfo(
+            "macro-calendar-read",
+            "Reads past RBI policy decisions, upcoming macro dates entered in Settings, and the "
+            "newest CPI inflation and IIP growth MOSPI has published, marked when old.",
+            "read",
+            True,
+        ),
     )
 }
 

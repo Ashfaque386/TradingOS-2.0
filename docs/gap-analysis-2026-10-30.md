@@ -34,8 +34,15 @@ The open table below (2026-11-11) was worked through item by item. What changed,
   timestamp field waits for those recordings.
 - **G10**: Settings > System and backups checks what it can before the first session (`d6b6c8e`). The session is
   still the operator's.
-- **G28**: not done. Its sources (NSE's and BSE's results, RBI's and MOSPI's calendars) could not be probed from this
-  session, and a parser written for an answer nobody has seen would be a guess.
+- **G28**: done on 2026-12-05, after a probe of the sources from the backend container. Quarterly results (revenue,
+  net profit, basic EPS, share count) come from the XBRL of each subscribed company's integrated filing on NSE,
+  weekly; valuation (trailing EPS, P/E, earnings yield) is worked out from them and the lake's close, restating EPS
+  across a split or bonus; CPI inflation and IIP growth come from MOSPI's API and past MPC decisions from RBI's site,
+  daily; upcoming macro dates are entered in Settings > Macro calendar. Skills `fundamentals-read`,
+  `valuation-read`, `macro-calendar-read`; Market Analysis > Fundamentals and Macro. **Still missing, and said so in
+  the app:** BSE refuses the app (403 everywhere), so there is no fallback for a company NSE will not serve; MOSPI's
+  API has CPI only on the 2012 base, which ends at December 2025 (shown dated and marked old); neither RBI nor MOSPI
+  publishes upcoming dates in a readable form.
 
 ## Status on 2026-11-21 (commit `e3d869d`, live stack rebuilt on it)
 
@@ -105,7 +112,7 @@ changed; closed gaps in section 2 are struck through and name the phase that clo
 | ~~Backups (phase 7)~~ | *Closed in code 2026-12-04 (`9b72282`): WAL archiving and base backups (restore to a moment, `docs/runbooks/pitr-restore.md`), copies off the machine to OneDrive, Qdrant snapshots, Redis and monitoring closed with reasons, key custody asked for in Settings > Security. The operator's part: confirm the key is stored elsewhere.* No WAL archiving, so up to a day of changes can be lost; the dumps sit on the same machine (copy the newest off it); Qdrant, Redis and the monitoring volumes have no backup; custody of `SECRETS_ENCRYPTION_KEY`. (Closed on 2026-11-11: the first restore drill on the live data, 3.4 s, every check passing; and a night the machine was off is now made up once the app starts, instead of waiting for the next 22:45. Closed on 2026-11-18: a night the machine slept through is made when it wakes.) | operator |
 | Exposure (phase 8) | *2026-12-04: an opt-in HTTPS proxy (`docker-compose.proxy.yml`, `docs/runbooks/tls-proxy.md`, `0ab4d2e`); style elements need the nonce in production (`afa88e3`); a known email no longer locks its owner out (`97d806f`).* Still true: an XSS that runs can use the session while its page is open. No TLS or HSTS: put a proxy in front before the stack is reachable from anywhere but this machine, then set `TRUSTED_PROXIES` and `HSTS_ENABLED`. | before exposing it |
 | ~~Alerts (phase 5)~~ | *Closed 2026-12-04 (`c518191`): Alertmanager sends the backend-down alerts to the engine-alert channels itself.* An alert about the backend being down cannot be delivered by the backend; Prometheus and Grafana show it. | code |
-| G28 | The fundamentals, valuation and macro agents have no data source. *2026-12-04: free public sources were chosen (NSE/BSE results, RBI/MOSPI calendars); the probe of those sources could not be run from the session, so nothing was built against them yet.* | code, waiting on a probe |
+| ~~G28~~ | ~~The fundamentals, valuation and macro agents have no data source.~~ *Closed 2026-12-05: NSE's integrated filings, MOSPI's API, RBI's policy page, and Settings > Macro calendar for upcoming dates. BSE refuses the app, and MOSPI's CPI stops at December 2025; both are said in the app.* | done |
 | Unproven version | *(2026-11-21: v0.34.2 carried real alerts end to end between 11 and 20 November; v0.35.0, live since 2026-11-21, has not carried one yet.)* Alertmanager v0.34.2 has loaded the config and Prometheus reaches it, but no real alert has gone through it yet. *2026-12-04: Settings > Notification channels > Send a test alert makes that round trip on request (`c518191`).* (sentence-transformers 6 was checked on 2026-11-11: 6.2.0 installs with the backend's pinned packages, numpy 1.26 included, and has the two calls the provider makes; a model was not downloaded.) | watch |
 | Telegram | A live send failed once with no reason in the log; the rebuilt stack logs the reason, and "Send test message" in Settings shows it. | watch |
 | P3 | The known limits at the end of section 2 are unchanged. | accepted |
@@ -233,13 +240,13 @@ this is where it stands.
 - `reconcile_pending_trades` exists (every 15 s), so "live trades never reach `filled`" is out of date; what is still missing is that it never corrects the position of a rejected or cancelled order.
 - The heartbeat stubs existed so the isolation proof had something to refer to; the proof is now stronger without them.
 
-**Found on 2026-10-31 (new gaps then; all but G28 since closed):**
+**Found on 2026-10-31 (new gaps then; all since closed):**
 - ~~**G20** the rate limiter trusts a client-supplied `X-Forwarded-For`; an unknown e-mail returns faster than a wrong password; argon2 hashing blocks the event loop.~~ Closed in phase 8.
 - ~~**G21** `/docs`, `/redoc` and `/openapi.json` are unauthenticated.~~ Closed in phase 8.
 - ~~**G22** live path: `LivePosition` keeps the phantom quantity of rejected/cancelled orders; the live adapter is chosen once at boot; live intents have no staleness guard; the live circuit-band check compares a price with itself; one position row per strategy, not per symbol.~~ Closed in phases 3 and 6.
 - ~~**G23** the kill-switch threshold ignores the dual-control limit (`get_effective_risk_limit` has no caller), `POST /check` can overwrite it, and an automatic trip would write no audit row.~~ Closed in phase 3.
 - ~~**G24** the "clean shadow-mode streak" the Go-Live gate asks for is undefined and cannot be derived (`shadow_mode_runs` has no strategy or outcome).~~ Closed in phase 4.
-- **G28** fundamentals, valuation and macro agents have no data source. (Per-agent narration and the `"cli"` audit actor were closed in phase 9, slice 7a.) **Still open.**
+- ~~**G28** fundamentals, valuation and macro agents have no data source.~~ Closed on 2026-12-05 (see the status of 2026-12-04, above). (Per-agent narration and the `"cli"` audit actor were closed in phase 9, slice 7a.)
 - ~~**G29** `/admin/users*` has no UI.~~ Closed in phase 8.
 
 **Backend/frontend wiring audit (2026-10-30, static read of 182 endpoints and 153 client exports).** All of the defects below were closed in phases 2 and 9 (the tables above), and the sidebar's items became links on 2026-11-11 (the last of W21); the 20 capabilities without a screen all have one, and `tests/test_frontend_wiring.py` keeps the two sides matched in CI. As found then: No frontend call lacks a backend

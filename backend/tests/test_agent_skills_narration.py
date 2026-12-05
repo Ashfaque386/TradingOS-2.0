@@ -55,7 +55,13 @@ def test_the_catalog_describes_exactly_the_skills_the_registry_ships():
 
 def test_the_placeholders_say_they_are_placeholders_and_the_real_ones_say_what_they_do():
     working = {i.skill_id for i in SKILL_INFO.values() if i.working}
-    assert working == {"code-format-lint", "notification-send"}
+    assert working == {
+        "code-format-lint",
+        "notification-send",
+        "fundamentals-read",
+        "valuation-read",
+        "macro-calendar-read",
+    }
     for skill_id in set(SKILL_INFO) - working:
         assert "placeholder" in SKILL_INFO[skill_id].summary
     assert {i.skill_id for i in SKILL_INFO.values() if i.effect == "action"} == {
@@ -136,8 +142,8 @@ def test_skills_are_counted_listed_in_order_and_an_empty_grant_is_said():
 def test_an_agent_with_no_data_source_says_it_reports_nothing_rather_than_inventing():
     gap = _texts(_facts(has_data_source=False), "gap")
     assert gap == [
-        "Its subject matter has no real data source in this system yet, so it reports nothing "
-        "rather than a made-up figure."
+        "No data for its subject has been fetched yet (company results come from NSE, macro "
+        "figures from MOSPI and RBI), so it reports nothing rather than a made-up figure."
     ]
     assert _texts(_facts(), "gap") == []
 
