@@ -99,3 +99,19 @@ test('a holiday added in Settings closes the exchange that day, and can be remov
   await expect(section.getByRole('status')).toContainText(`${HOLIDAY} is a trading day again.`)
   await expect(section.getByRole('row', { name: new RegExp(HOLIDAY) })).toHaveCount(0)
 })
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the holidays page does not scroll sideways; its tables scroll inside themselves', async ({ page }) => {
+    await login(page, E2E_USERS.admin)
+    await page.goto('/settings?section=holidays')
+    const section = page.getByTestId('nse-holidays-section')
+    await expect(section.getByRole('table', { name: /^Trading holidays in / })).toBeVisible()
+
+    // A header's screen-reader-only "Actions" label is positioned absolutely; it used to be laid out
+    // against the page and push it 67 px wider than the phone.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+})

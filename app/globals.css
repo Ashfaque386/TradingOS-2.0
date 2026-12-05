@@ -767,7 +767,11 @@
 
   /* Tables never force the page to scroll horizontally — they scroll within their own container. */
   .orders-table, .analysis-table, .audit-table, .option-chain-table, .backtest-table { min-width: max-content; }
-  .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* `position: relative` makes the container the containing block of anything absolutely positioned
+     inside it (a header's `.sr-only` "Actions" label): without it that label is laid out against the
+     page, escapes every `overflow` above it, and made Settings > NSE holidays scroll sideways on a
+     phone. */
+  .table-scroll { position: relative; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
   /* ── Command palette (⌘K) ─────────────────────────────────────── */
   .cmdk-overlay { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 1rem 1rem; background: rgba(2,6,15,.62); backdrop-filter: blur(6px); }
