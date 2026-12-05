@@ -1,0 +1,519 @@
+# Order-block and liquidity scanner: analysis and gap review (Stage 1)
+
+Date: 2026-12-05. Branch: `feat/orderblock-scanner`. Status: **analysis only, no application code
+changed.** Stage 2 (implementation) waits for the operator's approval.
+
+What this document is: a clean-room design for an intraday order-block / liquidity scanner over the
+NSE F&O underlyings, built only from public descriptions, open-source concepts and this
+installation's own broker data; a map of what the app already has; the gaps; and a phased plan.
+
+Every claim about this repository names a file and line (as of commit `27a1552`). Every outside
+claim names a URL and the date it was read. Anything that could not be checked is marked
+**unverified**.
+
+---
+
+## 0. Method and clean-room log
+
+**Reference product.** order-block.com ("OrderBlock", operated by Options Oracle, Gujarat, India,
+per its footer) is a commercial product. Its Terms forbid scraping or recording its rankings and
+scores, automated access, reverse engineering, and building a competing product
+(<https://order-block.com/terms>, section "What you must not do", read 2026-12-05). So:
+
+- Only these public pages were read, each with one ordinary HTTP GET of its HTML, on 2026-12-05:
+  `/` (home), `/updates`, `/about`, `/terms`, `/disclaimer`, `/disclosures`. Script, style, SVG and
+  video content was discarded by the text extractor **unread**. No login, no network/API
+  inspection, no video, image, JS or CSS analysis, nothing under `/login` or `/checkout`, no
+  screenshots or recordings of the app.
+- `docs/reference/orderblock/` was not opened (it does not exist in this checkout either, which
+  was checked with `ls docs` only).
+- No text, logo, imagery, layout or visual design is copied here. Features are described in our own
+  words.
+- **Their scoring.** The public `/disclosures` page describes how their ranking is computed. We
+  note only that it exists. Our score (section 2.7) was designed separately from general market
+  concepts, uses different inputs, a different reference price and a different chop rule, and is
+  **not** an attempt to reproduce or approximate theirs. Stage 2 must not "tune towards" their
+  board: we never see their rankings, and the validation plan (section 2.12) uses only our own
+  data and forward returns.
+
+**Network.** The session's default network blocked every host needed. A personal cloud
+environment "TradingOS-2.0" was created (with your approval prompt) that adds read access to:
+order-block.com, kite.trade, upstox.com, nseindia.com archives, niftyindices.com, github.com and
+tradingview.com. `www.nseindia.com` itself still answers 403 to non-browser clients, and a call to
+NSE's JSON holiday API was refused by the session's own safety policy (bot-protected API); NSE
+data below therefore comes from the `nsearchives.nseindia.com` and `niftyindices.com` CSV files
+only.
+
+**Open-source code** was evaluated by reading PyPI metadata and the published wheels (downloaded
+with `--no-deps --only-binary`, so no package code was run), and by running ruff, mypy `--strict`
+and bandit over them in a scratch directory. Nothing was copied into this repository.
+
+---
+
+## 1. Public feature list of the reference product
+
+Source: the six public pages listed above, read 2026-12-05. "Not known" means the public pages do
+not say; nothing was inferred about internals.
+
+| # | Category | What the public pages state (paraphrased) | URL |
+|---|---|---|---|
+| F1 | Order-block charts | Per-stock chart with marked order-block zones and liquidity levels; labels such as resistance, order block (a price range), support, liquidity on a sample card. Later: every zone of the day drawn where it formed, only the current setup labelled; popup charts with up to three further levels. | `/`, `/updates` (v2.8, v2.9) |
+| F2 | Ranked boards | A Bullish board and a Bearish board ranking F&O stocks by one-directional intraday strength, strongest first; top 20 shown; choppy stocks are excluded (score zero). | `/`, `/about`, `/updates` (v1.0, v2.6) |
+| F3 | Strength score | A per-stock strength score; the about page says it is normalised by the stock's normal daily move; the FAQ lists OI, momentum and strength as things it tracks. Formula published on `/disclosures` (deliberately not restated here, see section 0). | `/`, `/about`, `/disclosures` |
+| F4 | Market overview | Every F&O stock as a dot at its move for the day, bullish above a line and bearish below, with counts; leading and lagging sectors named with their move. | `/updates` (v2.7) |
+| F5 | Breadth bar | Count of F&O stocks up versus down, refreshed with the rankings. | `/updates` (v2.4) |
+| F6 | Sector flow | Sectors ranked by the average strength of their F&O stocks, beside the boards. | `/updates` (v1.2) |
+| F7 | Rank-change markers | Places moved since the previous minute; a highlight on entering the top ten. | `/updates` (v2.1) |
+| F8 | Trading journal | Manual trade log (symbol, side, qty, entry, exit, note, from/to dates, setup tags), P&L calendar heatmap. | `/updates` (v1.4, v2.6), `/about` |
+| F9 | Learning content | Short lessons (strength, order blocks, sizing, trade management), blog. | `/`, `/updates` (v2.2), `/about` |
+| F10 | Community | Moderated members' forum. | `/updates` (v2.2) |
+| F11 | Mobile and themes | Browser app on phone and desktop; light/dark themes. | `/`, `/updates` (v2.0, v2.5) |
+| F12 | Holiday handling | Follows the trading calendar; on holidays shows the last session's closing board labelled as a holiday; special sessions such as Muhurat recognised. | `/updates` (v2.3) |
+| F13 | Corporate actions | Prices adjusted for splits/bonuses before the daily-range normaliser. | `/updates` (v1.3) |
+| F14 | Accounts and billing | Google sign-in, WhatsApp guest login, yearly plan, checkout, testimonials. | `/`, `/updates` (v2.5), `/terms` |
+| F15 | Disclaimers | Analytics only, not investment advice; not SEBI-registered (IA/RA); derivatives risk statement citing SEBI studies. | `/disclaimer`, `/disclosures`, `/about` |
+
+**Usage pattern (public).** Universe: "every F&O stock", "200+" (home page). Live on trading days
+09:15–15:30 IST; rankings settle after the first few minutes; outside hours and on holidays the
+last session's closing board is shown (home-page FAQ, `/updates` v2.3). Refresh: every minute;
+"recalculated within seconds of each minute's close"; session backfilled when opened late
+(`/updates` v1.1, v2.0, v2.5). Timeframe: 1-minute prices (`/disclosures`).
+
+**Not known** (not stated publicly): how zones, order blocks, support/resistance or liquidity
+levels are detected; any parameters; how OI and volume enter (if at all) beyond the FAQ wording;
+sector taxonomy and source; data vendor; latency; how the chart is drawn; whether index
+derivatives are included; history retention.
+
+---
+
+## 2. Clean-room specifications (our own definitions)
+
+Design principles, taken from this codebase's rules: never fabricate data; a value that cannot be
+computed is `null` with a reason, never `0`; no look-ahead (every derived event carries the bar at
+which it became knowable); deterministic and fully unit-testable from offline fixtures; all
+thresholds are named constants documented in `docs/scanner-method.md` (Stage 2) and shown in the
+app.
+
+**Notation.** One-minute bars `b_t = (O, H, L, C, V, OI)` for the session, `t = 0` at 09:15.
+`C_prev` = previous session's close. `ATR_d` = Wilder's ATR(14) over the last 14 *completed*,
+corporate-action-adjusted daily bars (Wilder, *New Concepts in Technical Trading Systems*, 1978;
+the backtest engine already computes it: `backend/src/engine/backtest/engine.py:60`). `ATR_1m` =
+Wilder's ATR(14) over the session's 1-minute bars (undefined for the first 14 bars).
+`VWAP_t = Σ(typical price × V) / ΣV` from 09:15, typical price `(H+L+C)/3`.
+
+### 2.1 Swing points (pivots)
+
+- Bar `i` is a **swing high** when `H_i > max(H_{i-k} … H_{i-1})` and `H_i ≥ max(H_{i+1} … H_{i+k})`;
+  swing low mirrored with `L` and `min`. Strict on the left, non-strict on the right: one point per
+  flat top (the first bar of the plateau). Default `k = 3` on 1-minute bars.
+- **Confirmation:** a swing at `i` becomes known at bar `i + k` and is emitted with
+  `confirmed_at = i + k`. Consumers at time `t` see only swings with `confirmed_at ≤ t`.
+- *Basis:* the fractal/pivot definition of Bill Williams (*Trading Chaos*, 1995) generalised to
+  `k` bars, the same idea as `swing_highs_lows` in smartmoneyconcepts and `detect_swings` in pyvsmc
+  (section 3). *Why `k = 3`:* a 3-minute confirmation delay is acceptable for a 1-minute board;
+  `k = 5` is the documented alternative if the boards are too noisy. *Alternatives:* ATR-threshold
+  ZigZag (no fixed delay but repaints its last leg; rejected for a live board).
+- *Validation:* property tests on fixtures; the **no-look-ahead test** (run the detector on the
+  series truncated at every `t`; its output must equal the full-series output filtered by
+  `confirmed_at ≤ t`).
+
+### 2.2 Market structure, BOS and CHoCH
+
+- **Trend state** from the last two confirmed swing highs and lows: higher high and higher low →
+  up; lower high and lower low → down; otherwise range (Dow-theory definition).
+- **Break of structure (BOS):** a bar *closes* beyond the most recent confirmed swing high (bullish)
+  or low (bearish) by at least `ε = 0.05 × ATR_1m`, in the direction of the trend state.
+- **Change of character (CHoCH):** the first such close-based break against the prevailing trend.
+- Each swing level can be broken once. Close-based (not wick-based) to avoid single-tick spikes;
+  `close_break=True` is also the smartmoneyconcepts default.
+- *Validation:* fixtures with hand-labelled breaks; no-look-ahead test as in 2.1.
+
+### 2.3 Order block (OB)
+
+- **Trigger:** a bullish BOS or CHoCH at bar `j` breaking the swing high at bar `s`.
+- **Origin:** bar `m` = the bar with the lowest low in `(s, j]` (the start of the impulse that broke
+  the level).
+- **OB candle:** the last bearish candle (`C < O`) at or before `m` within 10 bars; if none, bar `m`
+  itself. Bearish OB mirrored (last bullish candle before the impulse that broke a swing low).
+- **Displacement requirement:** `C_j − L_m ≥ 1.0 × ATR_1m` (bullish); otherwise no OB is created.
+  This keeps only blocks behind a real impulse.
+- **Zone:** `[L_ob, H_ob]` of the OB candle (full range). `zone_mode = "body"` (open–close) is the
+  documented alternative.
+- **Lifecycle:** `fresh` → `tested` (first bar trading into the zone after `j`) → `mitigated`
+  (a close beyond the far edge: below `L_ob` for bullish) or `expired` (session end). Unmitigated
+  OBs of the previous session are carried as `prior_session` zones, flagged as such.
+- *Basis:* the general "last opposing candle before an impulsive move that breaks structure"
+  description used in public smart-money-concepts literature and in the pyvsmc docstring
+  (`pyvsmc/order_blocks.py`, MIT). The origin/lookback/displacement rules are ours.
+- *Validation (event study on our lake data):* for every OB's first test, does price move
+  `0.5 × ATR_1m` in the OB direction before moving `0.5 × ATR_1m` beyond the far edge? Compare the
+  hit rate with random zones of the same width placed at the same times (baseline). If OBs do no
+  better than the baseline on 60 sessions, say so in the app and keep them as descriptive levels
+  only.
+
+### 2.4 Fair value gap (FVG) — supporting signal only
+
+Bullish FVG at bar `i` when `L_{i+1} > H_{i-1}`, zone `[H_{i-1}, L_{i+1}]`, known at `i + 1`;
+bearish mirrored. Used as a quality flag on an OB (impulse contains an FVG), not shown as its own
+board. Same definition as smartmoneyconcepts `fvg()`.
+
+### 2.5 Liquidity zones
+
+- **Equal highs/lows:** two or more confirmed swing highs (buy-side liquidity) or swing lows
+  (sell-side) within tolerance `τ = 0.10 × ATR_1m` of each other. Level = their mean; zone
+  `[min − τ/2, max + τ/2]`.
+- **Fixed references:** previous session high/low, today's opening range (09:15–09:29) high/low.
+- **Swept:** price trades beyond the level by more than `τ/2` and closes back inside within 3 bars.
+  **Broken:** closes beyond and stays beyond for 3 bars.
+- *Why ATR-scaled tolerance:* smartmoneyconcepts' `liquidity()` uses a fixed `range_percent`
+  (1% by default), which means very different things on a ₹100 and a ₹10,000 stock; ATR scaling
+  treats them alike. *Validation:* sweep vs break frequencies; reversal rate after a sweep versus
+  the baseline in 2.3.
+
+### 2.6 Support and resistance
+
+Candidate levels: unmitigated OB edges, liquidity levels (2.5), session swing highs/lows,
+previous session high/low/close, previous week high/low, session VWAP. Levels within `τ` merge
+(mean). **Support** = the two nearest levels below the last price; **resistance** = the two
+nearest above. Each level carries its type(s), so the chart can say why it is there.
+*Validation:* touch-and-hold statistics per level type on lake data.
+
+### 2.7 Strength score (0–100)
+
+The score answers one question: *how strong, clean and confirmed is this stock's intraday move in
+one direction, right now?* It is analytics, not a forecast.
+
+**Step 1 — direction `d`.** `d = +1` when the latest structure event (2.2) is bullish and
+`C_t > VWAP_t`; `d = −1` when it is bearish and `C_t < VWAP_t`; otherwise `d = 0` and the score is
+0 ("no clear direction").
+
+**Step 2 — chop gate.** Kaufman's Efficiency Ratio over the session
+`ER_t = |C_t − O_0| / Σ_{i=1..t} |C_i − C_{i−1}|` (Kaufman, *Smarter Trading*, 1995). If
+`ER_t < 0.30` the stock is **choppy and scores 0**. *Alternative documented:* Choppiness Index
+(E. W. Dreiss) over 14 bars ≥ 61.8. ER is chosen because it is bounded in [0, 1], needs no window
+choice inside a session and is trivial to test. The 0.30 threshold is a starting prior to be
+calibrated (2.12).
+
+**Step 3 — five components, each mapped to [0, 1]** (`clip(x, 0, 1)`):
+
+| Component | Raw measure | Map to [0, 1] | Weight |
+|---|---|---|---|
+| **OI** `s_O` | Futures OI change since the previous close, near + next month combined (so the monthly roll does not read as unwinding): `ΔOI% = (OI_t − OI_prev)/OI_prev`. | Rising OI with price in direction `d` (long or short build-up): `clip(ΔOI% / (2 × med20), 0, 1)` where `med20` = median of the stock's absolute daily `ΔOI%` over 20 sessions. Falling OI (short covering / long unwinding): `0.4 × clip(−ΔOI% / (2 × med20), 0, 1)`. | 0.25 |
+| **Momentum** `s_M` | `d × (C_t − VWAP_t) / ATR_d` | `clip(raw / 0.5, 0, 1)` (half a daily ATR beyond VWAP = full) | 0.25 |
+| **Price action** `s_P` | Structure + location | `0.5 × [last BOS/CHoCH in direction d]` + `0.5 × range position` where range position = `(C − L_day)/(H_day − L_day)` for `d = +1`, `(H_day − C)/(H_day − L_day)` for `d = −1` | 0.20 |
+| **Volume** `s_V` | Time-of-day relative volume: session volume to minute `t` ÷ mean session volume to minute `t` over the last 20 sessions | `clip((RVOL − 1) / 1.0, 0, 1)` (2× normal = full) | 0.15 |
+| **Volatility regime** `s_X` | Range expansion `R = (H_day − L_day) / ATR_d` | Trapezoid: 0 at `R ≤ 0.5`, rising to 1 at `R = 1.0`, 1 up to `R = 2.0`, falling to 0 at `R ≥ 3.0` (not yet moving vs. stretched) | 0.15 |
+
+**Step 4 — combine.** `score = round(100 × Σ w·s / Σ w)` over the components that could be
+computed. A component that cannot be computed (no futures OI, fewer than 20 sessions of minute
+history, no ATR) is left out **and named** in the row ("partial: no OI"). With fewer than 3 of 5
+components the score is `null` ("insufficient data"), not 0.
+
+**Warm-up.** Before 09:30 (15 bars) every score is `null` ("warming up").
+
+*Basis for each input:* OI/price build-up classification is standard public F&O teaching (e.g.
+Zerodha Varsity, "Open Interest", linked from <https://kite.trade/docs/connect/v3/market-quotes/>);
+VWAP as the intraday institutional reference and time-of-day relative volume are long-standing
+public practice; ATR normalisation makes stocks of different volatility comparable; the
+trapezoid penalises both inactivity and over-extension. *Assumptions:* weights are priors, not
+fitted; the OI input uses futures only (option-chain OI is out of scope for v1).
+*Alternatives:* percentile ranks of each raw measure across the universe each minute (always
+spreads scores 0–100 even on a dead day — rejected, because a quiet market should show low
+scores); a fitted logistic model (later, once 2.12 has data).
+
+### 2.8 Ranking and tie-breaks
+
+Bullish board: `d = +1`, score > 0, sorted by score descending; bearish board mirrored. Top 20
+each. Ties broken by: (1) higher `s_O`, (2) higher RVOL, (3) higher ER, (4) symbol ascending — so
+the order is fully deterministic. Each row also shows the rank one minute earlier (rank change)
+and the reasons a stock is *off* the board when searched (choppy, no direction, warming up,
+insufficient data, stale quote).
+
+### 2.9 Market overview coordinates
+
+One point per F&O stock: **x** = day move in ATR units `(C_t − C_prev)/ATR_d` (signed);
+**y** = signed strength `d × score` (−100…100). Colour by sector, size by RVOL. Quadrants read
+directly: strong up and confirmed (top right), up-but-unconfirmed (bottom right) and so on.
+Breadth: count of `C_t > C_prev` vs `C_t < C_prev` (unchanged counted separately).
+*Why not plain % change on the x-axis:* a 2% move means different things on different stocks;
+ATR units make the cloud comparable.
+
+### 2.10 Sector lead/lag
+
+Per sector: median of `(C_t − C_prev)/ATR_d` over its F&O stocks, plus the share of advancers and
+the mean signed strength. Needs ≥ 3 constituents with data, else "n/a". Leading = top 2 by median,
+lagging = bottom 2. Median, not mean, so one outlier cannot carry a sector. Sector taxonomy: see
+section 4.3.
+
+### 2.11 Refresh cadence and session behaviour
+
+- Compute once per minute, at minute close + 5 s (grace for late ticks), 09:16 to 15:30 IST.
+- Market closed, weekend or holiday (per `nse_calendar`, section 4.2): serve the last session's
+  final snapshot labelled "Market closed — last session <date>"; never a stale snapshot presented
+  as live.
+- No broker connected or token expired (~06:00 IST, `docs/CLAUDE.md` broker reminder entry): the
+  board says so and shows nothing computed today.
+- Stale data: a symbol whose newest bar is > 2 minutes old is excluded and counted; if > 20% of
+  the universe is stale, the whole board is flagged "partial data".
+- Snapshots persisted per minute (Parquet in the data lake, `scanner_snapshots/YYYY/MM/DD`),
+  latest in Redis, so the closed-market board, the journal and validation can read them.
+
+### 2.12 Validation plan (own data only)
+
+1. Gather 60 sessions of 1-minute candles for the universe (Zerodha: 55-day spans per call,
+   `backend/src/brokers/zerodha.py:137`, 3 req/s ⇒ ~2–3 minutes for 218 symbols) and current
+   futures with `oi=1`.
+2. Replay the scanner minute by minute (same code path as live, clock injected).
+3. Per component and for the total score: rank information coefficient against forward 15- and
+   30-minute ATR-normalised returns (signed by `d`), by month, out of sample.
+4. Chop gate: compare forward-return dispersion of gated-out vs kept stocks; tune 0.30 on the
+   first 40 sessions, test on the last 20.
+5. Detectors: the event studies in 2.3 and 2.5 vs baselines.
+6. Publish the results in `docs/scanner-validation.md`, including negative results.
+*Limit:* Kite's historical API gives minute OI only for live contracts; expired futures have only
+day candles via `continuous=1` (<https://kite.trade/docs/connect/v3/historical/>), so the OI
+component can be validated only over the windows of currently listed contracts (**unverified**
+whether Upstox's expired-instruments API, a paid "Upstox Plus" feature per its rate-limit page,
+fills this).
+
+---
+
+## 3. Open-source evaluation
+
+Checked 2026-12-05. Lint fit measured against this repo's config (`backend/pyproject.toml:396-402`:
+ruff `E,F,I,UP,B`, line length 100) with ruff `E,F,W,B,UP,S`, `mypy --strict`, bandit.
+
+| Project | Licence (from the licence file) | Activity / maturity | Quality and fit | Decision |
+|---|---|---|---|---|
+| **smartmoneyconcepts** (`joshyattridge/smart-money-concepts`, PyPI) | MIT, "Copyright (c) 2020 NeuralNine" (wheel `licenses/LICENSE`; note the holder is not the PyPI author) | 0.0.27, 2026-04-03; 27 releases; PyPI status "1 - Planning"; no `python_requires`; ~2.3k stars (GitHub page via fetch agent, **unverified** by me) | One 987-line untyped module; `mypy --strict`: 20 errors incl. a real `datetime <= str` comparison (`smc.py:885`); ruff: 28 findings; bandit: none. Depends on **numba** (heavy LLVM wheel). Per-bar Python loops for OB/BOS. **Look-ahead:** `swing_highs_lows` uses a centred window (`shift(-(swing_length // 2))`, `smc.py:150-160`, after `swing_length *= 2`), so a swing appears at its pivot bar although it is only knowable `swing_length` bars later — a backtest leak if used naively. | **Re-implement our own.** Use as a concept reference (function list, `close_break`, `close_mitigation` ideas). No code copied. |
+| **pyvsmc** (`Khaymat/pyvsmc`, PyPI) | MIT, "Copyright (c) 2026 vector_smc contributors" | 0.3.7, 2026-08-24; 10 releases, all in Aug 2026; status "4 - Beta"; Python ≥ 3.10 | Typed (`py.typed`), vectorised NumPy; `mypy --strict`: 23 errors in 7 files; ruff: 68 (mostly E501); bandit: 1 low (try/except/pass). Depends on numpy + **polars** (not numba, as the brief assumed). Docstring says the default tie rule changes in 0.4.0 (`swings.py:63-75`): API not stable. | **Re-implement our own.** Its documented plateau/tie semantics informed 2.1 (concept only). |
+| **PKScreener** (`pkjmesra/PKScreener`) | MIT, "Copyright (c) 2023 pkjmesra (PKScreener)" (raw LICENSE, read by fetch agent) | Active: last commit 2026-08-16, ~12k commits, ~419 stars (fetch agent, **unverified** by me) | Large application, not a library; deps include `pyppeteer`, `bs4`, `requests_cache`, its own `PKNSETools`/`PKBrokers`; data acquisition method **unverified**. | **Skip** as code. Ideas only: F&O-only universe filter, "N-minute price and volume breakout" style scans. |
+| **TradingView scripts** (MarketMaulers Order Blocks, NSE F&O Option Scanner, GISM Screener) | **Unverified**: tradingview.com script search and pages render with JavaScript; no licence header was readable without it. TradingView's House Rules say not to copy or use others' content without permission and credit (<https://www.tradingview.com/support/solutions/43000591638/>). | — | Pine Script; not portable. | **Skip.** Concept reference only, if at all; no code. |
+
+Consequence: Stage 2 adds **no** third-party detector dependency. A `THIRD_PARTY_NOTICES` file is
+still added (it records "none used" and the evaluation above) so that any later reuse has a home.
+
+---
+
+## 4. Current-state map
+
+### 4.1 Frontend
+
+| Area | Today | Evidence |
+|---|---|---|
+| Stack | Next 16.4.6, React 19.3, Tailwind 4, **recharts 3** only; no candlestick or financial-chart library | `package.json:16-31` |
+| Tokens | Dark default palette with semantic tokens (`--primary`, `--destructive`, `--accent-nominal/caution/risk/neutral`) and five `data-palette` variants (nominal, caution, risk, neutral, light, contrast). **No bull/bear, demand/supply or liquidity tokens**; gains/losses are hard-coded hex in component classes (`.positive,.gain{#34d399}`, `.negative,.loss{#fb7185}`) | `app/globals.css:31-69`, `:340-372`, `:475` |
+| Navigation | One list of nav targets per role (`navFor`); 13 pages; no scanner page | `lib/search-index.ts:20-36`, `components/shell/sidebar.tsx:51` |
+| API client | All backend calls go through `lib/api.ts`; CI checks both ways (every client call has a route, every route is called or has a written reason) | `lib/api.ts`, `backend/tests/test_frontend_wiring.py:187-206` |
+| WebSocket | `useWebSocketChannel(path, params, onMessage)` with one-time tickets and backoff | `lib/ws.ts:36-40` |
+| Market Analysis | Ten tabs (Pulse, Technical Indicators, Freshness, Datalake, Holidays, Providers, Option Chain, Fundamentals, Macro, Broker Check); line charts via recharts | `app/(console)/analysis/page.tsx:49-59`, `:246-277` |
+| E2E | ~60 Playwright specs, logic specs plus page specs against a real backend | `e2e/`, `e2e/README.md` |
+
+### 4.2 Backend
+
+| Area | Today | Evidence |
+|---|---|---|
+| Broker interface | `get_quotes` (batch), `get_historical_candles(symbol, "day"|"minute", start, end)`, option/futures contracts; `BrokerQuote` and `Candle` carry `open_interest` when the broker sends it | `backend/src/brokers/base.py:244-264`, `:370-385`, `:530-548` |
+| Quote batching | `QUOTE_BATCH_SIZE = 100` (Kite allows 500 per `/quote`) | `base.py:232`, `zerodha.py:337-345` |
+| Minute history | Zerodha: 55-day spans per call, `oi=1` requested; Upstox: one day per call, today from the intraday endpoint | `zerodha.py:137`, `:461-487`; `upstox.py:314-358` |
+| Rate limiting toward brokers | **None found**: no shared limiter or token bucket in `src/brokers/` (searched for rate/throttle/sleep/Semaphore). Circuit breaker only. | `backend/src/brokers/resilient.py` |
+| Live prices | Polled quotes for subscribed symbols (~3 s), no broker WebSocket client | `backend/src/brokers/tick_source.py:83` |
+| Intraday bars | Market-hours job every **300 s**, only for symbols with an active paper/live subscription | `backend/src/orchestration/market_data_scheduler.py:72`, `:88-101`, `:174-189` |
+| Instrument master | Equities and indices **for subscribed symbols only**, `lot_size=1`; no F&O universe | `backend/src/data/broker_provider.py:234-253` |
+| Sector mapping | **None.** `Instrument` has no sector column; the screener says so; market pulse sector indices come only from the synthetic provider; the broker provider raises "no real source" | `backend/src/models/instrument.py:18-45`, `backend/src/orchestration/screener.py:7-16`, `backend/src/data/providers.py:156`, `broker_provider.py:258-259` |
+| Indicators | SMA, EMA, RSI, MACD, Bollinger; ATR only inside the backtest engine; **no VWAP** | `backend/src/engine/indicators.py:23-59`, `backend/src/engine/backtest/engine.py:60` |
+| Existing screener | Daily 07:30 IST, equities, volume + close-above-SMA filter, feeds passing names into the LLM strategy pipeline | `screener.py:61-176`, `screener_scheduler.py:22-23` |
+| Market hours | Weekday + calendar + 09:15–15:30; **no special sessions** (Muhurat, Sunday budget session) | `backend/src/engine/paper_trading/market_hours.py:24-41` |
+| Holiday calendar (G3) | Fixed-date holidays generated to 2040; movable dates from `config/nse_holidays.json` plus Settings > NSE holidays; `calendar_file_covers_year` drives an engine alert from 1 December | `backend/src/data/nse_calendar.py:44-56`, `:139-163`; `backend/src/data/nse_holiday_store.py`; `docs/gap-analysis-2026-10-30.md` "Status on 2026-12-04" |
+| WebSockets | Channels incl. `/ticks` (Redis stream) | `backend/src/api/routes/websockets.py:122-291` |
+| RBAC / audit | `register_policy` per route; CI sweeps every mutating route and every role; audit middleware on every 2xx mutation | `backend/src/api/routes/market_data.py:97-114`, `backend/tests/test_rbac.py:151`, `:185` |
+| Notifications | Closed `AlertLevel` set mirrored in the frontend | `backend/src/notifications/types.py:16-31` |
+| Safety layer | Single order choke point `create_order_intent` (kill switch → compliance → naked options → correlation); heartbeat isolation proven by an import-closure test in a fresh interpreter | `backend/src/orchestration/risk_gate.py:72`, `backend/tests/test_agents_heartbeat.py:8` |
+
+**G3 status, checked against the brief.** The brief says the 2026 list is out of date. The repo
+says otherwise: the eleven 2026 movable dates were checked against NSE's own holiday master on
+2026-11-11 and match (`config/nse_holidays.json:2`, `docs/CLAUDE.md` 2026-11-11 entry). I could not
+re-check NSE today (its site refuses this client). What *is* missing: (1) **2027** movable
+holidays (NSE usually publishes in December; **unverified** whether out yet); (2) **special
+sessions**: the calendar has no notion of a trading session on a weekend or holiday or with
+non-standard hours (Muhurat trading on Diwali; reportedly a Sunday 1 Feb 2026 budget session —
+**unverified**). See question 1.
+
+### 4.3 Data we can get for the F&O universe
+
+| Need | Source | Status |
+|---|---|---|
+| F&O underlyings | Primary: the connected broker's NFO instrument dump (Kite `GET /instruments/NFO`, already downloaded for option chains, `zerodha.py:377`); cross-check and citation: NSE `fo_mktlots.csv` (<https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv>) | Fetched 2026-12-05: **218 stocks + 6 index underlyings** (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, NIFTYFPI), lot sizes per expiry month |
+| Sector | NSE Indices' "Nifty Total Market" constituents CSV, column `Industry` (<https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv>; columns `Company Name, Industry, Symbol, Series, ISIN Code`) | Covers **all 218** F&O stocks (Nifty 500 list covers 217; UJJIVANSFB is the exception). 18 industry groups, e.g. Financial Services 55, Capital Goods 27, Healthcare 17. Kite's instrument CSV has **no sector field** (<https://kite.trade/docs/connect/v3/market-quotes/>). Weekly refresh with provenance; operator CSV upload as fallback. |
+| 1-minute candles | Broker historical/intraday APIs (above) | Available; volume per bar; OI on futures |
+| OI change | Futures quotes (`oi` in Kite `/quote`; Upstox full quote) and daily futures candles with OI for the previous close | Available for live contracts |
+| Bulk quotes | Kite `/quote` 500 instruments, `/quote/ohlc` and `/quote/ltp` 1000; Upstox 500 keys per quote call | See 4.4 |
+
+### 4.4 Broker rate limits and the scan budget
+
+Sources, read 2026-12-05: Kite <https://kite.trade/docs/connect/v3/exceptions/> (quote 1 req/s,
+historical 3 req/s, others 10 req/s), <https://kite.trade/docs/connect/v3/market-quotes/> (500 /
+1000 / 1000 instruments per `/quote`, `/quote/ohlc`, `/quote/ltp`),
+<https://kite.trade/docs/connect/v3/websocket/> (3,000 instruments per connection, 3 connections);
+Upstox <https://upstox.com/developer/api-documentation/rate-limiting/> (standard APIs incl.
+historical: 50/s, 500/min, 2,000/30 min; 500 keys per quote call; live feed 2 connections, 5,000
+LTPC / 2,000 full keys).
+
+Universe to watch: 218 stock spots + 6 indices + near- and next-month futures for OI (~448) ≈
+**670 instruments**.
+
+| Approach | Zerodha | Upstox | Verdict |
+|---|---|---|---|
+| Poll 1-minute candles per symbol each minute | 218 calls at 3 req/s = 73 s > 60 s | 218/min fits 500/min but 6,540 per 30 min ≫ 2,000 | **Infeasible** |
+| Poll batch quotes every 5 s, build 1-minute bars locally | 2 calls/sweep (500 per call) = 0.4 req/s of the 1 req/s quote budget, shared with paper trading's polling | 2 calls/sweep = 720 per 30 min < 2,000 | **Feasible now** (bars are *sampled*: highs/lows from 12 samples a minute; volume from cumulative-volume deltas is exact; reconciled with official candles after the close) |
+| Broker WebSocket, aggregate ticks to bars | 670 ≪ 3,000 per connection | 670 < 2,000 full keys | **Best**; needs a new streaming client (none exists) |
+| Session backfill when opened late / after restart | 436 minute-candle calls ≈ 2.5 min at 3 req/s | 436 calls; uses ~22% of the 30-min budget | Feasible, once per start |
+| Daily ATR/RVOL baselines | From the lake; top-up 218 day-candle calls once a day | same | Feasible pre-open |
+
+Requirement that follows: a **per-broker async token-bucket limiter** shared by every caller
+(paper trading, scanner, option chains), with the documented limits as configuration.
+
+---
+
+## 5. Gap table
+
+Effort: S ≤ 1 day, M 2–4 days, L ≥ 1 week. Risk is delivery/correctness risk.
+
+| # | Feature | Current state | Work needed | Effort | Risk | Decision |
+|---|---|---|---|---|---|---|
+| 1 | Bull/bear, demand/supply, liquidity colour tokens | None; hard-coded hex | Semantic tokens in all palettes with WCAG AA checks; refactor nothing else | S | Low | Build now (a) |
+| 2 | Navigation for scanner pages | 13 pages, no scanner | "Scanner" group: Liquidity Board, Order Block Chart, Market Overview; mobile nav | S | Low | Build now (a) |
+| 3 | 2027 holidays | Missing (operator task; alert from 1 Dec) | Enter via Settings when NSE publishes; test that the scanner honours it | S | Med (date not yet verifiable) | Build now (b) |
+| 4 | Special sessions (Muhurat etc.) | No concept | `nse_special_sessions` table + Settings entry + `market_hours` support + tests | M | Med | Build now (b) |
+| 5 | F&O universe | Subscribed symbols only | Universe sync from broker NFO dump, cross-checked with `fo_mktlots.csv`, with provenance and diff alerts | M | Low | Build now (b) |
+| 6 | Sector mapping | None | `sector` per underlying from NSE Indices Total Market CSV, weekly, provenance, manual upload fallback | S–M | Low (source format may change) | Build now (b) |
+| 7 | Shared broker rate limiter | None | Token bucket per broker/endpoint class, used by all callers | M | Med (touches paper-trading path; read-only calls) | Build now (c) |
+| 8 | 1-minute bars for the universe | 300-s ingestion, subscribed only | Quote-sampling bar builder (5 s), session backfill, post-close reconcile | M–L | Med | Build now (c) |
+| 9 | Broker WebSocket streaming | None | Kite/Upstox streaming clients → same bar builder | L | High | Later |
+| 10 | Detectors (2.1–2.6) | None | Pure functions + no-look-ahead tests | M | Low | Build now (c) |
+| 11 | Strength score, ranking (2.7–2.8) | None | Pure functions + fixtures + docs | M | Med (calibration) | Build now (c) |
+| 12 | Snapshots, API, WS channel | None | Lake snapshots, Redis latest, `GET /scanner/*` read-only routes with RBAC policies, `/ws/scanner` | M | Low | Build now (c) |
+| 13 | Liquidity Board page | None | Two ranked tables, rank change, reasons, honest empty states, disclaimer | M | Low | Build now (d) |
+| 14 | Order Block chart | No candlestick chart | In-house SVG candlestick (or recharts custom shape) with zone/level overlays; no new dependency | M–L | Med | Build now (d) |
+| 15 | Market Overview | None | Scatter (2.9), breadth bar, sector lead/lag (2.10) | M | Low | Build now (d) |
+| 16 | Method page | None | In-app page explaining every formula, limit and data source | S | Low | Build now (d) |
+| 17 | Validation harness (2.12) | None | Replay + IC + event studies, report doc | M | Med (results may be negative) | Build with (c), report after (d) |
+| 18 | Trading journal | Orders/fills ledgers exist; no manual journal | Journal entries with tags, link to the board snapshot at entry, P&L calendar | M | Low | Later (e) |
+| 19 | Scanner alerts | Notification fan-out exists | New `scanner` alert level (backend + Settings), dedupe and hourly cap | S–M | Low | Later (e) |
+| 20 | Hand-off to strategy agents | Daily screener → LLM pipeline | Optional: top setups as objectives to the existing pipeline, paper only, import-closure test | M | Med | Optional (f) |
+| 21 | Learning videos, blog | — | Out of scope; the Method page and docs cover the need | — | — | Skip |
+| 22 | Community, testimonials, pricing, checkout, Google/WhatsApp login, device limits | — | Not meaningful for a self-hosted single-operator system | — | — | Skip |
+| 23 | Light/dark switch | Palettes exist | New tokens defined for every palette; a switch is separate work | S | Low | Later |
+
+---
+
+## 6. Phased roadmap
+
+Every phase: re-read the code it touches; minimal diffs in existing patterns; RBAC policy on every
+new route (read routes for all roles, mutations for operators) and audit on every mutation; tests
+in the same phase; ruff, `mypy --strict`, bandit, `tsc`, existing pytest and Playwright green;
+commit; report; wait for go-ahead. Nothing in any phase calls `create_order_intent`, a broker order
+method or a risk-limit mutation, and phase (c) adds an import-closure test proving it.
+
+### Phase (a) — design system and navigation shell
+- **Scope:** tokens `--bull`, `--bear`, `--zone-demand`, `--zone-supply`, `--liquidity`,
+  `--level-support`, `--level-resistance` (+ `-muted`/`-foreground` variants) in every
+  `data-palette`; a "Scanner" nav group with three placeholder pages that already show the honest
+  empty state ("scanner not built yet") and the disclaimer component.
+- **Files:** `app/globals.css`, `lib/search-index.ts`, `components/shell/sidebar.tsx`,
+  `components/shell/mobile-nav.tsx`, new `components/scanner/disclaimer.tsx`, new pages under
+  `app/(console)/scanner/`.
+- **Tests:** a contrast unit test (sRGB relative luminance, ≥ 4.5:1 text, ≥ 3:1 graphics) over the
+  new tokens in every palette; Playwright: nav reachable on desktop and a 390 px viewport, the
+  disclaimer present, keyboard focus order (the suite has no axe dependency).
+- **Acceptance:** contrast test green; no visual change to existing pages.
+- **Rollback:** revert the commit; no data or schema.
+
+### Phase (b) — calendar, F&O universe, sectors
+- **Scope:** (1) special sessions: additive migration `nse_special_sessions(day, open, close, name,
+  source, added_by)`, Settings entry (SystemAdministrator, audited), `market_hours` and the calendar
+  honour it; 2027 holidays entered by the operator when NSE publishes (code adds a test that a 2027
+  date entered in Settings closes the market). (2) Universe: additive `fo_underlyings(symbol, kind,
+  lot_size, first_seen, last_seen, source)` synced daily pre-open from the broker NFO dump, cross-
+  checked against `fo_mktlots.csv`; a disagreement is an engine alert, not a silent pick.
+  (3) Sector: `sector` + `sector_source` + `sector_as_of` on `fo_underlyings`, weekly from the NSE
+  Indices CSV; a symbol missing from it is "unclassified", never guessed; operator CSV upload.
+- **Files:** `backend/src/data/nse_calendar.py`, `nse_holiday_store.py`,
+  `backend/src/engine/paper_trading/market_hours.py`, new `backend/src/data/fo_universe.py`, new
+  model + Alembic migration, `market_data_scheduler.py`, `api/routes/market_data.py` (read routes
+  `GET /market-data/fo-universe`, Settings mutation routes), `lib/api.ts`, Settings and Holidays UI.
+- **Tests:** offline fixtures of a trimmed Kite NFO CSV, `fo_mktlots.csv` and the Total Market CSV;
+  parser tests (header drift fails loudly); diff/alert tests; migration parity test
+  (`test_migration_schema_parity.py`) passes; RBAC sweep passes; Playwright: Settings special
+  session add/remove, holiday tab shows it.
+- **Acceptance:** universe of 218+6 from fixtures; every stock has a sector or is explicitly
+  unclassified; a special session makes `is_market_open_ist` true at its hours only.
+- **Rollback:** additive migration, `downgrade()` drops the new tables; feature reads nothing
+  else.
+
+### Phase (c) — scanner backend: limiter, bars, detectors, score
+- **Scope:** per-broker token bucket (`backend/src/brokers/rate_limit.py`) wired into the
+  adapters' read calls; quote-sampling bar builder (5 s sweep, raise Kite batch to the documented
+  500 for this caller); session backfill; daily ATR/RVOL/OI baselines; pure detector package
+  `backend/src/engine/scanner/` (`swings.py`, `structure.py`, `order_blocks.py`, `fvg.py`,
+  `liquidity.py`, `levels.py`, `score.py`, `ranking.py`); scheduler `scanner_scheduler.py`
+  (minute + 5 s, market-hours and calendar gated); snapshots to the lake and Redis; read-only
+  routes `GET /api/v1/scanner/board`, `/scanner/symbol/{symbol}` (bars, zones, levels, score
+  breakdown), `/scanner/overview`, `/scanner/status`; WS channel `/ws/scanner`.
+- **Tests (offline only):** fixture minute sessions (trend up, trend down, chop, gap, halted/stale
+  symbol, holiday, partial OI); each detector's hand-labelled cases; **no-look-ahead** test for
+  every detector; score bounds, monotonicity in each component, chop gate → 0, missing component
+  named, `<3` components → null; ranking determinism and tie-breaks; limiter never exceeds its
+  rate under concurrent callers (fake clock); bar builder with sampled quotes and cumulative
+  volume; **import-closure test** that `src.engine.scanner` and `scanner_scheduler` load no
+  order-placement or risk-mutation module; RBAC and frontend-wiring tests updated.
+- **Acceptance:** replay of a fixture session produces the expected boards at chosen minutes; with
+  no broker the status route says "no broker connected" and nothing is computed.
+- **Rollback:** scheduler behind `SCANNER_ENABLED` (default off until the operator turns it on in
+  Settings > Operating values); removing it leaves the rest untouched.
+
+### Phase (d) — Liquidity Board, Order Block chart, Market Overview
+- **Scope:** three pages using `lib/api.ts` + `useWebSocketChannel`: the two boards (rank, change,
+  score with component bars, reasons, last-updated time); the chart page (candlesticks, OB boxes
+  drawn from their formation time, liquidity lines, support/resistance with reasons, symbol search,
+  next/previous stock); the overview (scatter, breadth, sector lead/lag); a Method page; empty
+  states for no broker, market closed, holiday, warming up, stale and partial data.
+- **Tests:** logic specs for pure view helpers (as `e2e/*-logic.spec.ts` do); page specs against
+  the backend with a seeded fixture snapshot; 390 px viewport specs; contrast test reused.
+- **Acceptance:** each page usable on a phone; every number traceable to the API; disclaimer on
+  every page.
+- **Rollback:** pages are additive; remove the nav entries.
+
+### Phase (e) — journal and alerts
+- **Scope:** `journal_entries` (operator-entered, audited) linked to the scanner snapshot of entry
+  time; P&L calendar; `AlertLevel.SCANNER` (backend enum + Settings levels) for "entered top N",
+  "price reached a watched OB", with per-symbol dedupe and an hourly cap; always worded as
+  analytics.
+- **Tests:** CRUD + RBAC + audit rows; alert dedupe/cap with a fake clock; notification wiring test
+  updated; Playwright journal add/edit/delete.
+- **Rollback:** additive migration; disable the level.
+
+### Phase (f) — optional hand-off to strategy agents
+- **Scope:** an operator-enabled job that turns the top setups into objectives for the existing
+  `run_strategy_pipeline` (the same path the daily screener uses, `screener.py:125-176`), paper
+  only. Everything after that is gated exactly as today (approvals, go-live gate, master switch,
+  safety layer).
+- **Tests:** dedupe per symbol/day; import-closure test still green; no live path reachable.
+- **Rollback:** switch off.
+
+---
+
+## 7. Unverified items and known limits
+
+- 2027 NSE holidays and 2026 special sessions (section 4.2).
+- PKScreener and smartmoneyconcepts GitHub activity figures (fetched by a sub-agent from GitHub
+  pages; not re-read by me).
+- TradingView script licences (pages need JavaScript).
+- Whether Kite's WebSocket full-mode packet includes OI for futures (the docs page was read but the
+  field table was not checked line by line) and whether Upstox's expired-instrument data is
+  available on the operator's plan.
+- Quote-sampled bars understate true minute highs/lows; detectors are tuned on official candles
+  and checked on sampled bars in validation.
+- niftyindices.com and nsearchives.nseindia.com terms for scheduled downloads were not reviewed;
+  the app already downloads from NSE archives (bhavcopy, filings, `docs/CLAUDE.md`), but see
+  question 3.
