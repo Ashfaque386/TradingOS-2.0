@@ -286,6 +286,17 @@ present. Record the size, how long it took, and the output's last lines in the d
 `docs/runbooks/postgres-restore.md` (its "Not yet done" line names this step). Copy the newest dump off the machine
 as that runbook says.
 
+The restore to a moment (WAL archive) has its own drill, which reads the live database and writes only a scratch
+directory (`docs/runbooks/pitr-restore.md`, where its record is):
+
+```bash
+docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr list
+docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "<a moment in the span list printed>" --into /tmp/pitr-drill
+docker exec TradingOS-2.0-Backend rm -rf /tmp/pitr-drill
+```
+
+It was run on the live data on 2026-12-05 (to 15:50 IST, 20 s, every check passing).
+
 ## Part 9: afterwards
 
 1. **Stop anything you started for the test** that you do not want to keep trading: switch off the test

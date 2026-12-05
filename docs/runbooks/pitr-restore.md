@@ -73,9 +73,18 @@ that outlives the container, then swap it in with the backend stopped:
 6. A restore starts a new timeline: take a backup at once (Back up now) so the next restore has a base backup on it.
    Remove `pgdata-before` from the backups volume once the restored database has been checked.
 
-(The drill on 2026-12-04, in a throwaway container built from the backend image: a fresh cluster archived with these
-settings, a base backup, a write A, the moment, a write B, a restore to the moment. The restored database held A and
-not B, and every check passed.)
+## Drill record
+
+| Date | Where | What was restored | Result |
+|---|---|---|---|
+| 2026-12-04 | a throwaway container built from the backend image | a fresh cluster archived with these settings, a base backup, a write A, the moment, a write B, a restore to the moment | the restored database held A and not B; every check passed |
+| 2026-12-05 | the live stack (`f822c14`), into `/tmp/pitr-drill` in the backend container | the live data to 15:50 IST: base backup `20261204T171500Z` (22:45 IST the night before, 12.8 MB) and the archive (210 segments, 3.5 GB) | 20 s, every check passed: schema `d8b4f2a6c9e1`; 918 audit entries verify; the newest, #918 (Zerodha connected, 10:24 IST), is the live database's #918. The restored cluster was 299 MB; the second Postgres stopped by itself and the directory was removed. The live database was only read |
+
+The command for the second:
+
+```bash
+docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "2026-12-05 15:50" --into /tmp/pitr-drill
+```
 
 ## What is not covered
 
