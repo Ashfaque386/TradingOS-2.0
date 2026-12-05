@@ -2,7 +2,10 @@ import logging
 
 import structlog
 
-from src.observability.log_redaction import install_uvicorn_log_redaction
+from src.observability.log_redaction import (
+    install_uvicorn_log_redaction,
+    quiet_http_client_request_log,
+)
 from src.observability.log_throttle import install_scheduler_log_throttle
 
 
@@ -10,6 +13,7 @@ def configure_logging(level: int = logging.INFO) -> None:
     logging.basicConfig(format="%(message)s", level=level)
     install_scheduler_log_throttle()
     install_uvicorn_log_redaction()
+    quiet_http_client_request_log()
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

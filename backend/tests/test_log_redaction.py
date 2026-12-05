@@ -168,3 +168,90 @@ def test_importing_the_app_installs_it_so_a_real_uvicorn_line_is_protected():
 
     assert JWT not in stream.getvalue()
     assert f"/ws/ticks?token={REDACTED}" in stream.getvalue()
+
+
+# -- The HTTP client's request log (quiet_http_client_request_log) ---------------------------------
+# httpx logs "HTTP Request: POST <full URL>" at INFO, and a Telegram bot token, a Discord or Slack
+# webhook URL and a Gemini `?key=` are all *in* the URL. The values below are made up.
+
+SECRET_URLS = (
+    "https://api.telegram.org/bot123456789:FAKEtokenFAKEtokenFAKEtoken/sendMessage",
+    "https://discord.com/api/webhooks/111222333/FAKEwebhookSECRET",
+    "https://hooks.slack.com/services/T000/B000/FAKEslackSECRET",
+    "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=FAKEgeminiKEY",
+)
+
+
+def _http_client_log_while_calling(url: str, *, root_level: int = logging.INFO) -> str:
+    """Make a real httpx call (answered by a mock transport) with a handler on both client loggers
+    and the root at `root_level`, the app's own level, and return whatever was logged."""
+    import httpx
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setLevel(logging.DEBUG)
+    loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    root = logging.getLogger()
+    previous_root = root.level
+    root.setLevel(root_level)
+    for logger in loggers:
+        logger.addHandler(handler)
+    try:
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"ok": True}))
+        with httpx.Client(transport=transport) as client:
+            assert client.post(url, json={"text": "hello"}).status_code == 200
+    finally:
+        for logger in loggers:
+            logger.removeHandler(handler)
+        root.setLevel(previous_root)
+    return stream.getvalue()
+
+
+def test_httpx_does_log_the_full_url_when_left_alone():
+    """The reason for the fix: without it, the secret is in the log line."""
+    import httpx  # noqa: F401  (make sure the logger exists before its level is reset)
+
+    logger = logging.getLogger("httpx")
+    previous = logger.level
+    logger.setLevel(logging.NOTSET)
+    try:
+        logged = _http_client_log_while_calling(SECRET_URLS[0])
+    finally:
+        logger.setLevel(previous)
+
+    assert "FAKEtokenFAKEtokenFAKEtoken" in logged
+
+
+@pytest.mark.parametrize("url", SECRET_URLS)
+def test_after_configure_logging_no_request_url_reaches_the_log(url):
+    from src.observability.logging import configure_logging
+
+    configure_logging()
+
+    assert _http_client_log_while_calling(url) == ""
+
+
+def test_the_client_loggers_stay_quiet_even_when_the_app_logs_at_debug():
+    from src.observability.logging import configure_logging
+
+    configure_logging(logging.DEBUG)
+
+    assert _http_client_log_while_calling(SECRET_URLS[1], root_level=logging.DEBUG) == ""
+    for name in ("httpx", "httpcore"):
+        assert logging.getLogger(name).level == logging.WARNING
+
+
+def test_a_warning_from_the_client_still_gets_through():
+    from src.observability.log_redaction import quiet_http_client_request_log
+
+    quiet_http_client_request_log()
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    logger = logging.getLogger("httpx")
+    logger.addHandler(handler)
+    try:
+        logger.warning("connection pool is full")
+    finally:
+        logger.removeHandler(handler)
+
+    assert "connection pool is full" in stream.getvalue()

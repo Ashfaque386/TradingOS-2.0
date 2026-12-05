@@ -68,6 +68,20 @@ def _clean(value: Any) -> Any:
     return redact(value) if isinstance(value, str) else value
 
 
+# The HTTP client's loggers. httpx writes "HTTP Request: POST <full URL>" at INFO for every call the
+# backend makes, and for several services the URL *is* the credential: a Telegram bot token sits in
+# the path (`/bot<token>/sendMessage`), a Discord or Slack webhook URL is its own secret, and Gemini
+# takes its API key as `?key=`. Seen in `docker logs` on 2026-12-05, after a test alert. No
+# pattern could know every service's URL shape, so these loggers keep only warnings and errors.
+HTTP_CLIENT_LOGGER_NAMES = ("httpx", "httpcore")
+
+
+def quiet_http_client_request_log() -> None:
+    """Raise the HTTP client's loggers to WARNING (idempotent), whatever the app's own level is."""
+    for name in HTTP_CLIENT_LOGGER_NAMES:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def install_uvicorn_log_redaction() -> list[QueryCredentialRedactionFilter]:
     """Attach the filter to uvicorn's request loggers (idempotent). Called from `configure_logging`,
     which runs when the app is imported -- after uvicorn has set up its own loggers, so the filter
