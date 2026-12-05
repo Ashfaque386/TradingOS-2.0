@@ -11,10 +11,20 @@ import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy import select
 
+from src.audit import archive
 from src.audit.archive import run_archival_sweep
 from src.audit.service import write_audit_entry
 from src.models.audit_log import AuditLog
 from src.orchestration.audit_scheduler import run_archival_sweep_job, run_divergence_check_job
+
+
+@pytest.fixture(autouse=True)
+def _archive_without_the_append_only_attribute(monkeypatch):
+    """These tests tamper with the archive file to make a job fail or repair it. Where `chattr +a`
+    works (as root with CAP_LINUX_IMMUTABLE) the kernel would refuse the tampering itself, so the
+    file is created as on a host without the attribute -- the documented common case
+    (src/audit/archive.py). The attribute's own behaviour is tested in test_audit_archive.py."""
+    monkeypatch.setattr(archive, "_try_make_append_only", lambda _path: False)
 
 
 def _failing(job: str) -> float | None:
