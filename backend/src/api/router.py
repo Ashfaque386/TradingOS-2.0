@@ -16,6 +16,7 @@ from src.api.routes import (
     company_data,
     engine_alerts,
     equity,
+    fo_universe,
     gateway,
     investor_reports,
     kill_switch,
@@ -75,4 +76,5 @@ api_router.include_router(operator_guidance.router)
 api_router.include_router(operator_settings.router)
 api_router.include_router(broker_checks.router)
 api_router.include_router(company_data.router)
+api_router.include_router(fo_universe.router)
 api_router.include_router(websockets.router)

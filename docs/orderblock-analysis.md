@@ -344,7 +344,7 @@ non-standard hours (Muhurat trading on Diwali; reportedly a Sunday 1 Feb 2026 bu
 
 | Need | Source | Status |
 |---|---|---|
-| F&O underlyings | Primary: the connected broker's NFO instrument dump (Kite `GET /instruments/NFO`, already downloaded for option chains, `zerodha.py:377`); cross-check and citation: NSE `fo_mktlots.csv` (<https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv>) | Fetched 2026-12-05: **218 stocks + 6 index underlyings** (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, NIFTYFPI), lot sizes per expiry month |
+| F&O underlyings | Source: NSE `fo_mktlots.csv` (<https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv>), the exchange's own list. Cross-check: the futures in Upstox's public instrument master (decided in phase (b); Kite's NFO dump, `zerodha.py:377`, needs a session token) | Fetched 2026-12-05: **218 stocks + 6 index underlyings** (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, NIFTYFPI), lot sizes per expiry month |
 | Sector | NSE Indices' "Nifty Total Market" constituents CSV, column `Industry` (<https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv>; columns `Company Name, Industry, Symbol, Series, ISIN Code`) | Covers **all 218** F&O stocks (Nifty 500 list covers 217; UJJIVANSFB is the exception). 18 industry groups, e.g. Financial Services 55, Capital Goods 27, Healthcare 17. Kite's instrument CSV has **no sector field** (<https://kite.trade/docs/connect/v3/market-quotes/>). Weekly refresh with provenance; operator CSV upload as fallback. |
 | 1-minute candles | Broker historical/intraday APIs (above) | Available; volume per bar; OI on futures |
 | OI change | Futures quotes (`oi` in Kite `/quote`; Upstox full quote) and daily futures candles with OI for the previous close | Available for live contracts |
@@ -450,27 +450,64 @@ method or a risk-limit mutation, and phase (c) adds an import-closure test provi
 - **Acceptance:** contrast test green; no visual change to existing pages.
 - **Rollback:** revert the commit; no data or schema.
 
-### Phase (b) — calendar, F&O universe, sectors
-- **Scope:** (1) special sessions: additive migration `nse_special_sessions(day, open, close, name,
-  source, added_by)`, Settings entry (SystemAdministrator, audited), `market_hours` and the calendar
-  honour it; 2027 holidays entered by the operator when NSE publishes (code adds a test that a 2027
-  date entered in Settings closes the market). (2) Universe: additive `fo_underlyings(symbol, kind,
-  lot_size, first_seen, last_seen, source)` synced daily pre-open from the broker NFO dump, cross-
-  checked against `fo_mktlots.csv`; a disagreement is an engine alert, not a silent pick.
-  (3) Sector: `sector` + `sector_source` + `sector_as_of` on `fo_underlyings`, weekly from the NSE
-  Indices CSV; a symbol missing from it is "unclassified", never guessed; operator CSV upload.
-- **Files:** `backend/src/data/nse_calendar.py`, `nse_holiday_store.py`,
-  `backend/src/engine/paper_trading/market_hours.py`, new `backend/src/data/fo_universe.py`, new
-  model + Alembic migration, `market_data_scheduler.py`, `api/routes/market_data.py` (read routes
-  `GET /market-data/fo-universe`, Settings mutation routes), `lib/api.ts`, Settings and Holidays UI.
-- **Tests:** offline fixtures of a trimmed Kite NFO CSV, `fo_mktlots.csv` and the Total Market CSV;
-  parser tests (header drift fails loudly); diff/alert tests; migration parity test
-  (`test_migration_schema_parity.py`) passes; RBAC sweep passes; Playwright: Settings special
-  session add/remove, holiday tab shows it.
-- **Acceptance:** universe of 218+6 from fixtures; every stock has a sector or is explicitly
-  unclassified; a special session makes `is_market_open_ist` true at its hours only.
-- **Rollback:** additive migration, `downgrade()` drops the new tables; feature reads nothing
-  else.
+### Phase (b) — calendar, F&O universe, sectors (done)
+- **Built:**
+  - *Holiday file found from anywhere.* `config/nse_holidays.json` was read relative to the
+    working directory only, so a process started elsewhere (the e2e seed scripts run from
+    `backend/`) found no file and treated every movable holiday as a trading day. In a local stack
+    on 5 December 2026 that made the backend and the go-live seed script disagree about 24 November
+    (Guru Nanak Jayanti), and two go-live specs failed. CI was not affected: it copies `config/`
+    into `backend/config` first. A relative path is now also tried from `backend/` and the
+    repository root (`nse_calendar.resolve_calendar_file`), so a local stack needs no such copy.
+  - *Special sessions.* Table `nse_special_sessions(day, opens, closes, name, added_by)`; entered in
+    Settings > NSE holidays by a SystemAdministrator (audited); refused in words when it has no
+    name, ends before it starts, overlaps 09:15–15:30 on a trading day or another special session.
+    Read by a new clock for the Screener, `backend/src/data/session_clock.py`.
+  - *F&O universe and sectors.* Table `fo_underlyings` (symbol, kind, NSE's name, nearest lot size
+    and its month, sector with its source and date, listed flag, first and last seen). Daily at
+    08:20 IST and after startup (`fo_universe_fetch`, an operating value) it downloads NSE's
+    `fo_mktlots.csv`; the sector file weekly, or sooner while a listed stock has none. A stock the
+    sector file does not list is unclassified, never guessed; an underlying NSE stops listing is
+    kept, marked unlisted. A file laid out differently is refused with the reason. Each run is a
+    `market_data_provenance` row (pipelines `fo_universe`, `fo_sectors`). Settings > F&O universe
+    shows the list, where each fact came from and when, and lets an administrator upload either
+    file or refresh now (audited).
+- **Departures from the plan, and why:**
+  - *Special sessions do not open `is_market_open_ist`.* The live-order path, the paper desk and the
+    schedulers read that clock; an entry in Settings must not open a window for orders (this work
+    adds analytics only). The Screener reads `session_clock` instead, and
+    `test_a_special_session_never_opens_the_trading_layer_clock` pins that the trading clock is
+    unchanged. Whether the trading layer should ever honour special sessions is a separate decision.
+  - *NSE's file is the source; a broker's list is the cross-check.* `fo_mktlots.csv` is the
+    exchange's own publication and needs no broker login. The cross-check reads the futures in
+    Upstox's public instrument master (no login, already downloaded by the Upstox adapter) when
+    Upstox is connected; Kite's NFO dump needs a session token and is not used. A disagreement is
+    an engine alert (`universe:fo:cross_check`); a failed download another (`universe:fo:fetch`).
+  - *Trimmed fixtures.* The tests use trimmed copies of both files in their original layout
+    (`backend/tests/fixtures/fo_universe/`), not the whole files. The parsers were run once on the
+    whole files downloaded on 2026-12-05: 6 indices and 218 stocks, every stock with a lot size
+    and a sector.
+  - *2027 holidays.* Nothing to build: `test_an_added_holiday_closes_the_market_that_day_at_once_and_is_listed`
+    already shows that a 2027 date entered in Settings closes the market. NSE had not published the
+    2027 circular when this was written; the dates are the operator's to enter from it.
+- **Files:** `backend/src/data/nse_calendar.py`, `session_clock.py`, `nse_special_session_store.py`,
+  `fo_universe.py`, `backend/src/models/nse_special_session.py`, `fo_underlying.py`,
+  `market_data_provenance.py`, migrations `b4e9c2d7a1f3`, `c7a3f1e8b2d5`,
+  `backend/src/api/routes/operator_settings.py`, `market_data.py`, `fo_universe.py`,
+  `backend/src/orchestration/fo_universe_job.py`, `market_data_scheduler.py`,
+  `backend/src/brokers/upstox_instruments.py` (a read-only `futures_underlyings()`),
+  `lib/api.ts`, `lib/fo-universe.ts`, `lib/holiday-settings.ts`, `components/settings/*`.
+- **Tests:** `tests/test_nse_calendar.py` (the path, from both directories),
+  `tests/test_nse_special_sessions.py` (the clock, the trading clock left alone, the routes, RBAC,
+  audit, a restart), `tests/test_fo_universe.py` (both parsers on the real layout and on drifted
+  ones, sectors or unclassified, unlisting, the refresh with its alerts and weekly sectors, the
+  job's switch, the routes, RBAC, audit); migration parity, RBAC sweep and frontend wiring pass.
+  Playwright: `e2e/operating-values.spec.ts` (special sessions added, refused on a trading day,
+  removed; read-only for another role), `e2e/fo-universe.spec.ts` (both files uploaded through the
+  page, the unclassified stock shown as such, a malformed file refused, read-only for another
+  role), and logic specs for the form checks and the section's words.
+- **Rollback:** both migrations are additive; `downgrade()` drops the tables and removes the two
+  pipeline names (and their rows) from the provenance check. Nothing else reads the new tables yet.
 
 ### Phase (c) — scanner backend: limiter, bars, detectors, score
 - **Scope:** per-broker token bucket (`backend/src/brokers/rate_limit.py`) wired into the

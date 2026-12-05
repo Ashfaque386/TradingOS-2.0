@@ -21,6 +21,7 @@ from src.core.security import warn_if_signing_key_weak
 from src.core.signing_key_rotation import rotate_if_signing_key_weak
 from src.data.market_data_factory import get_market_data_provider
 from src.data.nse_holiday_store import load_at_startup as load_settings_holidays
+from src.data.nse_special_session_store import load_at_startup as load_special_sessions
 from src.data.price_provider import build_signal_price_provider
 from src.engine.paper_trading.depth import build_order_book_provider
 from src.engine.risk.compliance import ReferenceTableRegulatoryDataProvider
@@ -108,6 +109,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await load_settings_holidays(AsyncSessionLocal)
     except Exception:  # noqa: BLE001 - the calendar keeps its fixed and file holidays
         logger.exception("nse_holidays.not_loaded")
+    try:
+        await load_special_sessions(AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 - the Screener then knows the regular session only
+        logger.exception("nse_special_sessions.not_loaded")
 
     # A stored signing key anyone could know (the public placeholder) is replaced here, before the
     # first request: every session ends once, and the audit log and the log say so. If that fails,

@@ -204,17 +204,19 @@ def _restore_operator_settings():
     a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after
     each test so neither leaks into the next."""
     from src.core.operator_settings import OPERATING_VALUES, forget_defaults
-    from src.data.nse_calendar import set_settings_holidays
+    from src.data.nse_calendar import set_settings_holidays, set_special_sessions
 
     settings = get_settings()
     saved = {entry.key: getattr(settings, entry.key) for entry in OPERATING_VALUES}
     forget_defaults()
     set_settings_holidays({})
+    set_special_sessions([])
     yield
     for key, value in saved.items():
         setattr(settings, key, value)
     forget_defaults()
     set_settings_holidays({})
+    set_special_sessions([])
 
 
 @pytest_asyncio.fixture

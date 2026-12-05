@@ -34,8 +34,9 @@ at startup and after every change, that every reader below sees together with th
 """
 
 import json
+import os
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -55,6 +56,10 @@ _FIXED_HOLIDAYS: tuple[tuple[int, int, str], ...] = (
 # part that needs a yearly update, and `calendar_file_covers_year` shows when that is overdue).
 _FIXED_HOLIDAY_YEARS = range(2020, 2041)
 
+# backend/src/data/nse_calendar.py -> backend/ and the repository root above it.
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_REPO_ROOT = _BACKEND_DIR.parent
+
 SOURCE_FIXED = "built in (fixed date)"
 SOURCE_CALENDAR_FILE = "calendar file"
 SOURCE_SETTINGS = "added in Settings"
@@ -62,6 +67,23 @@ SOURCE_SETTINGS = "added in Settings"
 # The holidays entered in Settings > NSE holidays, {date: name}. Replaced whole by
 # `set_settings_holidays` (src.data.nse_holiday_store loads it from the database).
 _settings_holidays: dict[date, str] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class SpecialSession:
+    """A session outside the regular hours, from an NSE circular (Muhurat trading ...), in IST."""
+
+    day: date
+    opens: time
+    closes: time
+    name: str
+
+
+# The special sessions entered in Settings > NSE holidays. Replaced whole by
+# `set_special_sessions` (src.data.nse_special_session_store loads it from the database). Only the
+# Screener's session clock (src.data.session_clock) reads them: `is_nse_trading_day` and the
+# trading layer's market hours do not.
+_special_sessions: tuple[SpecialSession, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +122,21 @@ def settings_holidays() -> dict[date, str]:
     return dict(_settings_holidays)
 
 
+def set_special_sessions(sessions: list[SpecialSession]) -> None:
+    """Replaces the overlay of special sessions entered in Settings."""
+    global _special_sessions
+    _special_sessions = tuple(sorted(sessions, key=lambda s: (s.day, s.opens)))
+
+
+def special_sessions(*, year: int | None = None, day: date | None = None) -> list[SpecialSession]:
+    """The special sessions entered in Settings, by date and opening time; of one year or day."""
+    return [
+        session
+        for session in _special_sessions
+        if (year is None or session.day.year == year) and (day is None or session.day == day)
+    ]
+
+
 def fixed_holiday_name(day: date) -> str | None:
     """The name of the fixed-date holiday on `day` (Republic Day ...), or None."""
     return _fixed_holiday_names().get(day)
@@ -113,13 +150,31 @@ def load_extra_holiday_entries(path: str | Path | None = None) -> dict[date, str
     return entries
 
 
+def resolve_calendar_file(path: str | Path) -> Path | None:
+    """Where the movable-holiday file is, or None if it is nowhere.
+
+    A relative path is tried from the working directory first (the documented convention), then
+    from backend/ and from the repository root. Without that, a process started somewhere else (a
+    seed script run from backend/ with the default `config/nse_holidays.json`, the backend run from
+    the repository root with `../config/...`) found no file, quietly treated every movable holiday
+    as a trading day, and disagreed with the backend about which days the market was open.
+    """
+    target = Path(path)
+    if target.is_absolute():
+        return target if target.exists() else None
+    for base in (Path(os.getcwd()), _BACKEND_DIR, _REPO_ROOT):
+        candidate = base / target
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def load_file_holiday_entries(path: str | Path | None = None) -> dict[date, str | None]:
     """Reads the movable-holiday JSON reference file as {date: name or None}. Returns an empty
     mapping (not an error) if the file is absent -- same "protocol swap, missing is fine" posture
     as every other optional data source in this codebase."""
-    settings = get_settings()
-    target = Path(path) if path is not None else Path(settings.nse_holidays_path)
-    if not target.exists():
+    target = resolve_calendar_file(path if path is not None else get_settings().nse_holidays_path)
+    if target is None:
         return {}
     payload = json.loads(target.read_text(encoding="utf-8"))
     entries: dict[date, str | None] = {}

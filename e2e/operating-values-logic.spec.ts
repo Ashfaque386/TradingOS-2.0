@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { OperatingValue } from '../lib/api'
-import { holidayDraftProblem } from '../lib/holiday-settings'
+import { holidayDraftProblem, sessionDraftProblem } from '../lib/holiday-settings'
 import { formatValue, groupValues, inputText, limitsText, parseInput, staleAfterSeconds } from '../lib/operating-values'
 import { STALE_PRICE_SECONDS, attentionItems } from '../lib/paper-trading'
 
@@ -120,5 +120,18 @@ test.describe('a holiday typed into Settings', () => {
     expect(holidayDraftProblem('2027-03-22', '   ')).toBe('Give the holiday its name, as NSE’s circular has it.')
     expect(holidayDraftProblem('2027-03-22', 'x'.repeat(81))).toBe('At most 80 characters.')
     expect(holidayDraftProblem('2027-03-22', ' Holi ')).toBeNull()
+  })
+
+  test('a special session needs a date in range, both times, an end after its start, and a name', () => {
+    expect(sessionDraftProblem('', '18:15', '19:15', 'Muhurat trading')).toBe('Pick the date.')
+    expect(sessionDraftProblem('2041-11-01', '18:15', '19:15', 'Muhurat trading')).toBe('The calendar covers 2020 to 2040.')
+    expect(sessionDraftProblem('2027-06-19', '', '19:15', 'Muhurat trading')).toBe('Give the times it opens and closes.')
+    expect(sessionDraftProblem('2027-06-19', '18:15', '24:00', 'Muhurat trading')).toBe('Give the times it opens and closes.')
+    expect(sessionDraftProblem('2027-06-19', '19:15', '19:15', 'Muhurat trading')).toBe('A session must end after it starts.')
+    expect(sessionDraftProblem('2027-06-19', '19:15', '18:15', 'Muhurat trading')).toBe('A session must end after it starts.')
+    expect(sessionDraftProblem('2027-06-19', '18:15', '19:15', '  ')).toBe('Give the session its name, as NSE’s circular has it.')
+    expect(sessionDraftProblem('2027-06-19', '18:15', '19:15', 'x'.repeat(81))).toBe('At most 80 characters.')
+    // Whether the day is a trading day, and overlaps with other sessions, are the server's to say.
+    expect(sessionDraftProblem('2027-06-15', '09:30', '10:00', 'DR session')).toBeNull()
   })
 })

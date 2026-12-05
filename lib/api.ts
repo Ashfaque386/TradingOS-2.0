@@ -2325,9 +2325,22 @@ export type HolidayEntry = {
   // A holiday that falls on a Saturday or Sunday changes nothing: the exchange is shut anyway
   on_weekend: boolean
 }
+// A session NSE announces outside 09:15-15:30 (Muhurat trading, a Saturday DR session), entered in
+// Settings from its circular. Only the Screener's session clock honours it: the trading layer's
+// market hours, which the order path reads, do not change.
+export type SpecialSessionEntry = {
+  date: string
+  weekday: string
+  opens: string // HH:MM, IST
+  closes: string // HH:MM, IST
+  name: string
+  // The day is otherwise a holiday or a weekend
+  on_closed_day: boolean
+}
 export type Holidays = {
   year: number
   holidays: HolidayEntry[]
+  special_sessions: SpecialSessionEntry[]
   // False: neither the calendar file nor Settings lists anything for this year, so its movable holidays are being treated as trading days
   calendar_file_covers_year: boolean
   warning: string | null
@@ -2341,6 +2354,60 @@ export const addNseHoliday = (date: string, name: string) =>
   apiPost<NseHolidayChange>('/api/v1/settings/nse-holidays', { date, name })
 export const removeNseHoliday = (date: string) =>
   apiDelete<NseHolidayChange>(`/api/v1/settings/nse-holidays/${encodeURIComponent(date)}`)
+export type NseSpecialSessionChange = { date: string; opens: string; closes: string; name: string }
+export const addNseSpecialSession = (date: string, opens: string, closes: string, name: string) =>
+  apiPost<NseSpecialSessionChange>('/api/v1/settings/nse-special-sessions', { date, opens, closes, name })
+export const removeNseSpecialSession = (date: string, opens: string) =>
+  apiDelete<NseSpecialSessionChange>(
+    `/api/v1/settings/nse-special-sessions/${encodeURIComponent(date)}/${encodeURIComponent(opens)}`,
+  )
+
+// ---- The F&O universe: NSE's list of F&O underlyings, their lot sizes and sectors ----
+export type FoUnderlying = {
+  symbol: string
+  kind: 'index' | 'stock'
+  name: string
+  lot_size: number | null
+  // The contract month the lot size is for, e.g. "DEC-26"
+  lot_month: string | null
+  // null: an index, or a stock the sector file does not list (unclassified, never guessed)
+  sector: string | null
+  sector_source: string | null
+  sector_as_of: string | null
+  first_seen: string
+  last_seen: string
+}
+export type FoCrossCheck = { source: string; agrees: boolean; missing_there: string[]; only_there: string[] }
+export type FoUniverse = {
+  loaded: boolean
+  // Said when nothing is loaded, or the last refresh failed: never a guess
+  notice: string | null
+  fetch: 'on' | 'off'
+  list_source: string | null
+  list_as_of: string | null
+  list_error: string | null
+  sectors_source: string | null
+  sectors_as_of: string | null
+  sectors_error: string | null
+  indices: number
+  stocks: number
+  unclassified: string[]
+  cross_check: FoCrossCheck | null
+  underlyings: FoUnderlying[]
+}
+export type FoUniverseChange = {
+  indices: number
+  stocks: number
+  added: string[]
+  dropped: string[]
+  unclassified: string[]
+  problems: string[]
+}
+export type FoUniverseFileKind = 'lots' | 'sectors'
+export const getFoUniverse = () => apiGet<FoUniverse>('/api/v1/market-data/fo-universe')
+export const uploadFoUniverseFile = (kind: FoUniverseFileKind, content: string) =>
+  apiPost<FoUniverseChange>(`/api/v1/settings/fo-universe/files/${encodeURIComponent(kind)}`, { content })
+export const refreshFoUniverse = () => apiPost<FoUniverseChange>('/api/v1/settings/fo-universe/refresh', {})
 
 // ---- Settings > Operating values: what used to be environment variables ----
 export type OperatingValueKind = 'number' | 'integer' | 'choice'

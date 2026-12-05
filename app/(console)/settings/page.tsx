@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Gauge,
+  Layers,
   Sparkles,
   Timer,
   Wand2,
@@ -46,6 +47,7 @@ import { AlertmanagerStatus } from '@/components/settings/alertmanager-status'
 import { BackupsSection } from '@/components/settings/backups-section'
 import { MacroCalendarSection } from '@/components/settings/macro-calendar-section'
 import { NseHolidaysSection } from '@/components/settings/nse-holidays-section'
+import { FoUniverseSection } from '@/components/settings/fo-universe-section'
 import { OperatingValuesSection } from '@/components/settings/operating-values-section'
 import { SignInPolicyCard } from '@/components/settings/sign-in-policy'
 import { UsersSection } from '@/components/settings/users-section'
@@ -116,6 +118,7 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Braces; desc: strin
   { id: 'security', label: 'Security', icon: Lock, desc: 'Sign-in rules, signing key' },
   { id: 'operating', label: 'Operating values', icon: Gauge, desc: 'Live capital, paper limits, lockout' },
   { id: 'holidays', label: 'NSE holidays', icon: CalendarDays, desc: 'Trading holidays by year' },
+  { id: 'universe', label: 'F&O universe', icon: Layers, desc: 'Underlyings, lot sizes, sectors' },
   { id: 'macro', label: 'Macro calendar', icon: Landmark, desc: 'RBI, CPI, IIP and GDP dates' },
   { id: 'backups', label: 'System and backups', icon: DatabaseBackup, desc: 'Database and data lake backups' },
 ]
@@ -1263,7 +1266,7 @@ export default function SettingsPage() {
         <header className="set-header">
           <p className="eyebrow">TRADINGOS // CONTROL PLANE</p>
           <h1>Settings</h1>
-          <p>Gateway configuration, LLM routing, broker connections, notifications, skill grants, dual-controlled risk limits, operating values and trading holidays.</p>
+          <p>Gateway configuration, LLM routing, broker connections, notifications, skill grants, dual-controlled risk limits, operating values, trading holidays and the F&amp;O universe.</p>
         </header>
 
         <StatusStrip onNavigate={setSection} refreshKey={statusRefreshKey} />
@@ -1300,6 +1303,7 @@ export default function SettingsPage() {
             )}
             {section === 'operating' && <OperatingValuesSection />}
             {section === 'holidays' && <NseHolidaysSection />}
+            {section === 'universe' && <FoUniverseSection />}
             {section === 'macro' && <MacroCalendarSection />}
             {section === 'backups' && (
               <>

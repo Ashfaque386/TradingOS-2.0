@@ -43,6 +43,12 @@ from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration import market_data as market_data_orch
+from src.orchestration.fo_universe_job import (
+    FO_UNIVERSE_HOUR_IST,
+    FO_UNIVERSE_JOB_ID,
+    FO_UNIVERSE_MINUTE_IST,
+    run_fo_universe_job,
+)
 from src.orchestration.fundamentals_jobs import (
     FUNDAMENTALS_HOUR_IST,
     FUNDAMENTALS_JOB_ID,
@@ -312,6 +318,18 @@ def start_market_data_scheduler(
         id=MACRO_JOB_ID,
         replace_existing=True,
         next_run_time=datetime.now(UTC) + timedelta(minutes=4),
+        **RUN_LATE_IF_MISSED,
+    )
+
+    # The Screener's F&O universe and sectors (src/orchestration/fo_universe_job.py): daily before
+    # the open, and once shortly after startup so a new stack has its list the same day.
+    scheduler.add_job(
+        with_job_correlation_id(FO_UNIVERSE_JOB_ID, run_fo_universe_job),
+        CronTrigger(hour=FO_UNIVERSE_HOUR_IST, minute=FO_UNIVERSE_MINUTE_IST, timezone=IST),
+        args=[session_factory],
+        id=FO_UNIVERSE_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=5),
         **RUN_LATE_IF_MISSED,
     )
 

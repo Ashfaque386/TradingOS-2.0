@@ -26,6 +26,9 @@
   "DELETE /api/v1/settings/nse-holidays/{day}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/settings/nse-special-sessions/{day}/{opens}": [
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/settings/operating-values/{key}": [
     "SystemAdministrator"
   ],
@@ -281,6 +284,12 @@
     "SystemAdministrator"
   ],
   "GET /api/v1/market-data/datalake/status": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/market-data/fo-universe": [
     "PortfolioManager",
     "ReadOnlyAuditor",
     "RiskManager",
@@ -894,6 +903,12 @@
     "PortfolioManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/settings/fo-universe/files/{kind}": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/fo-universe/refresh": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
@@ -904,6 +919,9 @@
     "SystemAdministrator"
   ],
   "POST /api/v1/settings/nse-holidays": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/nse-special-sessions": [
     "SystemAdministrator"
   ],
   "POST /api/v1/shadow-mode/check": [

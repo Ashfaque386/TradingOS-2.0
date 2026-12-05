@@ -5,6 +5,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useAuth } from '@/components/auth/auth-provider'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorNotice } from '@/components/ui/error-notice'
+import { NseSpecialSessions } from '@/components/settings/nse-special-sessions'
 import { type HolidayEntry, ApiError, addNseHoliday, getHolidays, removeNseHoliday } from '@/lib/api'
 import { todayInIndia } from '@/lib/dates'
 import { holidayCounts, yearChoices } from '@/lib/holidays'
@@ -146,6 +147,18 @@ export function NseHolidaysSection() {
       )}
       {outcome && (
         <p className={outcome.ok ? 'opv-hint mt-2' : 'opv-hint opv-hint-bad mt-2'} role="status">{outcome.text}</p>
+      )}
+
+      {data && (
+        <NseSpecialSessions
+          year={year}
+          sessions={data.special_sessions}
+          canEdit={canEdit}
+          onChanged={async (changedYear) => {
+            if (changedYear !== year) setYear(changedYear)
+            else await calendar.refresh()
+          }}
+        />
       )}
 
       {removing && (

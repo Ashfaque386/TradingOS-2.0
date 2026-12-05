@@ -25,6 +25,7 @@ from src.models.dataset_freshness_record import DatasetFreshnessRecord
 from src.models.encryption_key_custody import EncryptionKeyCustody
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.equity_snapshot import EquitySnapshot
+from src.models.fo_underlying import FoUnderlying
 from src.models.heartbeat_log import HeartbeatLog, HeartbeatStatus
 from src.models.instrument import Instrument
 from src.models.investor_report import InvestorReport
@@ -38,6 +39,7 @@ from src.models.macro import MacroEvent, MacroIndicator
 from src.models.market_data_provenance import MarketDataProvenance
 from src.models.memory_settings import MemorySettings
 from src.models.nse_holiday import NseHoliday
+from src.models.nse_special_session import NseSpecialSession
 from src.models.operator_guidance import OperatorGuidance
 from src.models.operator_setting import OperatorSetting
 from src.models.optimization_run import OptimizationRun
@@ -108,6 +110,7 @@ __all__ = [
     "EncryptionKeyCustody",
     "EngineAlertEvent",
     "EquitySnapshot",
+    "FoUnderlying",
     "KillSwitchState",
     "LiveBatchAuthorization",
     "LiveOrderIntent",
@@ -120,6 +123,7 @@ __all__ = [
     "MacroEvent",
     "MacroIndicator",
     "NseHoliday",
+    "NseSpecialSession",
     "OperatorGuidance",
     "OperatorSetting",
     "OptimizationRun",

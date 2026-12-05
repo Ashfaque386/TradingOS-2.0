@@ -241,6 +241,12 @@ class UpstoxInstruments:
         wanted = underlying.strip().upper()
         return [e.contract for (name, _x, _s, _k), e in index.options.items() if name == wanted]
 
+    async def futures_underlyings(self) -> set[str]:
+        """Every underlying the file lists a monthly future for (read by the F&O universe's
+        cross-check, src.data.fo_universe)."""
+        index = await self._current_index()
+        return {name for (name, _y, _m) in index.futures}
+
     async def futures_for(self, underlying: str) -> list[FuturesContract]:
         """The underlying's listed monthly futures, soonest expiry first."""
         index = await self._current_index()

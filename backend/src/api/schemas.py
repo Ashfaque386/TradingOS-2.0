@@ -1,6 +1,7 @@
 import uuid
 from datetime import date as date_type
 from datetime import datetime as datetime_type
+from datetime import time as time_type
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -1597,9 +1598,22 @@ class HolidayEntryResponse(BaseModel):
     on_weekend: bool
 
 
+class SpecialSessionEntryResponse(BaseModel):
+    date: str
+    weekday: str
+    opens: str  # HH:MM, IST
+    closes: str  # HH:MM, IST
+    name: str
+    # The day is otherwise a holiday or a weekend (Muhurat trading on Diwali ...).
+    on_closed_day: bool
+
+
 class HolidaysResponse(BaseModel):
     year: int
     holidays: list[HolidayEntryResponse]
+    # Sessions outside the regular hours, entered in Settings from NSE's circulars. Only the
+    # Screener's session clock honours them; the trading layer's market hours do not.
+    special_sessions: list[SpecialSessionEntryResponse] = []
     # False: the calendar file lists nothing for this year, so its movable holidays (Holi, Eid,
     # Diwali ...) are being treated as trading days. `warning` says so in words.
     calendar_file_covers_year: bool
@@ -2172,6 +2186,72 @@ class AddNseHolidayRequest(BaseModel):
 
 class NseHolidayChangeResponse(BaseModel):
     date: str
+    name: str
+
+
+class FoUnderlyingResponse(BaseModel):
+    symbol: str
+    kind: str  # index | stock
+    name: str
+    lot_size: int | None
+    lot_month: str | None  # the contract month the lot size is for, e.g. "DEC-26"
+    sector: str | None  # None: unclassified (the sector file does not list it), or an index
+    sector_source: str | None
+    sector_as_of: str | None
+    first_seen: str
+    last_seen: str
+
+
+class FoCrossCheckResponse(BaseModel):
+    source: str
+    agrees: bool
+    missing_there: list[str]
+    only_there: list[str]
+
+
+class FoUniverseResponse(BaseModel):
+    loaded: bool
+    # Said when nothing is loaded, or what is loaded is not current: in words, never a guess.
+    notice: str | None
+    fetch: str  # on | off: whether the app downloads the files itself
+    list_source: str | None
+    list_as_of: str | None
+    list_error: str | None  # the newest run failed after the last good one: why
+    sectors_source: str | None
+    sectors_as_of: str | None
+    sectors_error: str | None
+    indices: int
+    stocks: int
+    unclassified: list[str]
+    cross_check: FoCrossCheckResponse | None
+    underlyings: list[FoUnderlyingResponse]
+
+
+class FoUniverseFileRequest(BaseModel):
+    # The file's text: NSE's fo_mktlots.csv, or NSE Indices' constituents CSV.
+    content: str = Field(max_length=2 * 1024 * 1024)
+
+
+class FoUniverseChangeResponse(BaseModel):
+    indices: int
+    stocks: int
+    added: list[str]
+    dropped: list[str]
+    unclassified: list[str]
+    problems: list[str]
+
+
+class AddNseSpecialSessionRequest(BaseModel):
+    date: date_type
+    opens: time_type
+    closes: time_type
+    name: str = Field(max_length=200)
+
+
+class NseSpecialSessionChangeResponse(BaseModel):
+    date: str
+    opens: str
+    closes: str
     name: str
 
 

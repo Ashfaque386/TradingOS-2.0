@@ -205,6 +205,17 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "tests/test_nse_holiday_settings.py::"
         "test_removing_a_holiday_makes_the_day_a_trading_day_again_and_a_repeat_is_a_404",
     ),
+    ("POST", "/settings/nse-special-sessions"): (
+        N,
+        "adds a special session (an overlapping one is a 409)",
+    ),
+    ("DELETE", "/settings/nse-special-sessions/{day}/{opens}"): (
+        X,
+        "tests/test_nse_special_sessions.py::"
+        "test_removing_a_session_takes_it_off_the_clock_and_a_repeat_is_a_404",
+    ),
+    ("POST", "/settings/fo-universe/files/{kind}"): (N, "loads an uploaded file"),
+    ("POST", "/settings/fo-universe/refresh"): (N, "triggers a download"),
     ("POST", "/market-data/ingest/daily"): (N, "triggers a job"),
     ("POST", "/market-data/ingest/intraday"): (N, "triggers a job"),
     ("POST", "/market-data/ingest/corporate-actions"): (N, "triggers a job"),

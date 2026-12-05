@@ -308,6 +308,15 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         choices=("on", "off"),
     ),
     OperatingValue(
+        "fo_universe_fetch",
+        "engine",
+        "Download the F&O universe",
+        "NSE's list of F&O underlyings and lot sizes (daily) and each stock's sector from NSE "
+        "Indices (weekly), for the Screener. Off: upload both files in Settings > F&O universe.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",

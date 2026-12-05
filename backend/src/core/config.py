@@ -187,15 +187,19 @@ class Settings(BaseSettings):
     # (gap G28, src/orchestration/fundamentals_jobs.py). An operating value; the test backends
     # (CI's browser suite) set it off, so they never call those sites.
     company_data_fetch: Literal["on", "off"] = "on"
+    # Whether the app downloads the F&O universe from NSE (fo_mktlots.csv) and stock sectors from
+    # NSE Indices (src/data/fo_universe.py), daily. Off: an administrator uploads both files in
+    # Settings > F&O universe. An operating value; CI's browser suite sets it off.
+    fo_universe_fetch: Literal["on", "off"] = "on"
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"
     # Settings warns when the newest backup of either kind is older than this.
     backup_stale_after_hours: float = 36.0
     # Phase 10 (src/data/nse_calendar.py): movable/lunisolar NSE holiday
-    # reference file. Relative to CWD, same convention as
-    # agent_gateway_config_path -- local `uvicorn` dev from backend/ needs
-    # this overridden to "../config/nse_holidays.json" same as that setting.
+    # reference file. A relative path is tried from CWD, then from backend/ and
+    # the repository root (nse_calendar.resolve_calendar_file), so every process
+    # finds the same file wherever it was started.
     nse_holidays_path: str = "config/nse_holidays.json"
     sandbox_warm_pool_size: int = 2
     sandbox_default_timeout_seconds: int = 30
