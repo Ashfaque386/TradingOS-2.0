@@ -199,6 +199,17 @@ def _forget_cached_channel_store():
 
 
 @pytest.fixture(autouse=True)
+def _no_broker_rate_limiting():
+    """Mocked brokers answer at once, so the shared limiter (src/brokers/rate_limit.py) would only
+    make the suite wait; its own tests turn it on with a fake clock."""
+    from src.brokers.rate_limit import set_rate_limiting
+
+    set_rate_limiting(False)
+    yield
+    set_rate_limiting(False)
+
+
+@pytest.fixture(autouse=True)
 def _restore_operator_settings():
     """A value saved in Settings > Operating values is set on the one shared settings instance, and
     a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after

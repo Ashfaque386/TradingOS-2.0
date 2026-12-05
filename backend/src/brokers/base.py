@@ -230,6 +230,16 @@ class BrokerPosition:
 
 # Symbols per quote request: well under both brokers' documented caps (500), so URLs stay short.
 QUOTE_BATCH_SIZE = 100
+# The documented cap of both brokers (Kite `/quote` 500 instruments, Upstox 500 keys). Only the
+# Screener's sweep asks for it: ~670 instruments in 2 calls instead of 7 keeps a 5-second sweep
+# inside Kite's 1 quote request per second (docs/orderblock-analysis.md, section 4.4).
+MAX_QUOTE_BATCH_SIZE = 500
+
+
+def quote_batch_size(requested: int) -> int:
+    if not 1 <= requested <= MAX_QUOTE_BATCH_SIZE:
+        raise ValueError(f"a quote batch is 1 to {MAX_QUOTE_BATCH_SIZE} symbols, not {requested}")
+    return requested
 
 
 @dataclass(frozen=True, slots=True)
@@ -527,9 +537,12 @@ class BrokerAdapter(Protocol):
     async def get_margin(self) -> MarginInfo: ...
     async def get_positions(self) -> list[BrokerPosition]: ...
     async def get_quote(self, symbol: str) -> BrokerQuote: ...
-    async def get_quotes(self, symbols: Sequence[str]) -> dict[str, BrokerQuote]:
-        """Quotes for many symbols in as few calls as the broker allows. A symbol the broker has
-        no usable price for is left out of the result (not an error, not a zero quote)."""
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
+    ) -> dict[str, BrokerQuote]:
+        """Quotes for many symbols, `batch_size` per call (at most MAX_QUOTE_BATCH_SIZE). A symbol
+        the broker has no usable price for is left out of the result (not an error, not a zero
+        quote)."""
         ...
 
     async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]: ...

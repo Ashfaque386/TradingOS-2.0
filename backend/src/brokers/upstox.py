@@ -57,9 +57,11 @@ from src.brokers.base import (
     broker_request_error,
     broker_unreachable,
     parse_candle,
+    quote_batch_size,
     quote_from_row,
     rank_symbol_hits,
 )
+from src.brokers.rate_limit import wait_for_budget
 from src.brokers.upstox_instruments import (
     InstrumentResolver,
     UpstoxInstrumentNotFoundError,
@@ -107,6 +109,7 @@ class UpstoxAdapter:
         }
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        await wait_for_budget("upstox", method, path)
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url, transport=self._transport, timeout=self._timeout
@@ -243,7 +246,9 @@ class UpstoxAdapter:
             "GET", "/market-quote/quotes", params={"instrument_key": key}
         )
 
-    async def get_quotes(self, symbols: Sequence[str]) -> dict[str, BrokerQuote]:
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
+    ) -> dict[str, BrokerQuote]:
         """Many quotes per `/market-quote/quotes` call. A symbol Upstox does not list, or has no
         price for, is absent from the result. Rows are matched on the `instrument_token` they
         carry, as in `get_quote`."""
@@ -255,8 +260,9 @@ class UpstoxAdapter:
                 continue
         quotes: dict[str, BrokerQuote] = {}
         items = list(keys.items())
-        for start in range(0, len(items), QUOTE_BATCH_SIZE):
-            chunk = items[start : start + QUOTE_BATCH_SIZE]
+        size = quote_batch_size(batch_size)
+        for start in range(0, len(items), size):
+            chunk = items[start : start + size]
             data = await self._request(
                 "GET",
                 "/market-quote/quotes",

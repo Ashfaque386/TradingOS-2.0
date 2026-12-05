@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any
 
 from src.brokers.base import (
+    QUOTE_BATCH_SIZE,
     BrokerAdapter,
     BrokerOrder,
     BrokerOrderResult,
@@ -98,8 +99,12 @@ class ResilientBrokerAdapter:
     async def get_quote(self, symbol: str) -> BrokerQuote:
         return await self._breaker.call(lambda: self._adapter.get_quote(symbol))
 
-    async def get_quotes(self, symbols: Sequence[str]) -> dict[str, BrokerQuote]:
-        return await self._breaker.call(lambda: self._adapter.get_quotes(symbols))
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
+    ) -> dict[str, BrokerQuote]:
+        return await self._breaker.call(
+            lambda: self._adapter.get_quotes(symbols, batch_size=batch_size)
+        )
 
     async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]:
         return await self._breaker.call(lambda: self._adapter.get_option_chain(underlying, expiry))
