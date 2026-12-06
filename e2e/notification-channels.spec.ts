@@ -94,7 +94,7 @@ test('an alert-level change that fails to save is shown as not saved', async ({ 
   }
 })
 
-test('engine alerts can be turned on for a channel, next to the other four levels', async ({ page }) => {
+test('engine alerts can be turned on for a channel, next to the other levels', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
@@ -108,6 +108,7 @@ test('engine alerts can be turned on for a channel, next to the other four level
       'Go-live gate passes',
       'Daily summary',
       'Engine alerts',
+      'Screener alerts (analytics)',
     ])
 
     await slackCard(page).getByRole('button', { name: 'Enable Engine alerts on slack' }).click()

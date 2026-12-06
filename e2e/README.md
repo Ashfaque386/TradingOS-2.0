@@ -172,6 +172,7 @@ You need, running locally (not via Docker):
    SECRETS_ENCRYPTION_KEY=<output of: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"> \
    SECRETS_STORE_PATH=secrets/e2e_broker_credentials.enc \
    API_RATE_LIMIT_PER_MINUTE=100000 \
+   LOGIN_RATE_LIMIT_PER_MINUTE=100000 \
    PAPER_TRADING_SYNTHETIC=true \
      .venv/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
    ```

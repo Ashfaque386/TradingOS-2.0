@@ -5,6 +5,8 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
   module at all.
 - The service, its scheduler and its routes load none of the order, risk-gate, kill-switch or
   risk-limit modules, directly or through a dependency.
+- The journal and the scanner alerts (phase (e)) are held to the same: they load none of those
+  modules and never name an order method.
 - The service's own source never names an order method, and the reader it holds has none.
 """
 
@@ -17,7 +19,12 @@ from pathlib import Path
 
 import pytest
 
-from src.orchestration import screener_minute, screener_minute_scheduler
+from src.orchestration import (
+    screener_alerts,
+    screener_journal,
+    screener_minute,
+    screener_minute_scheduler,
+)
 from src.orchestration.screener_minute import QuoteReader
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -87,7 +94,10 @@ def test_the_pure_screener_engine_loads_no_broker_and_no_orchestration():
     [
         "src.orchestration.screener_minute",
         "src.orchestration.screener_minute_scheduler",
+        "src.orchestration.screener_alerts",
+        "src.orchestration.screener_journal",
         "src.api.routes.screener",
+        "src.api.routes.screener_journal",
     ],
 )
 def test_the_minute_screener_loads_no_order_or_safety_module(module):
@@ -97,7 +107,9 @@ def test_the_minute_screener_loads_no_order_or_safety_module(module):
     assert risk <= ALLOWED_UNDER_SAFETY_PREFIXES
 
 
-@pytest.mark.parametrize("module", [screener_minute, screener_minute_scheduler])
+@pytest.mark.parametrize(
+    "module", [screener_minute, screener_minute_scheduler, screener_alerts, screener_journal]
+)
 def test_the_service_never_names_an_order_method(module):
     tree = ast.parse(inspect.getsource(module))
     names = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}

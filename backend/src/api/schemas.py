@@ -4,7 +4,15 @@ from datetime import datetime as datetime_type
 from datetime import time as time_type
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from src.core.roles import Role
 from src.engine.backtest.signals import BuiltinStrategy as EngineBuiltinStrategy
@@ -2559,3 +2567,76 @@ class ScreenerSymbolResponse(BaseModel):
     support: list[ScreenerPriceLevelResponse]
     resistance: list[ScreenerPriceLevelResponse]
     disclaimer: str
+
+
+class JournalEntryRequest(BaseModel):
+    """A trade written down in Screener > Journal. Times carry their offset (an IST time is
+    sent as +05:30); an exit is both its time and its price, or neither while the trade is open.
+    Used to add an entry and to replace one."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    side: Literal["long", "short"]
+    quantity: int = Field(gt=0, le=10_000_000)
+    entered_at: AwareDatetime
+    entry_price: float = Field(gt=0, le=10_000_000)
+    exited_at: AwareDatetime | None = None
+    exit_price: float | None = Field(default=None, gt=0, le=10_000_000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default="", max_length=4000)
+
+    @field_validator("symbol")
+    @classmethod
+    def _upper_symbol(cls, symbol: str) -> str:
+        return symbol.strip().upper()
+
+
+class JournalBoardContextResponse(BaseModel):
+    """Where the stock stood on the Screener's board at the entry time: a copy, kept with the
+    entry. `where` is bullish, bearish, off (on neither board, `reason` says why) or absent (not
+    screened on that board)."""
+
+    as_of: str | None
+    day: str | None
+    final: bool
+    where: Literal["bullish", "bearish", "off", "absent"]
+    rank: int | None
+    score: float | None
+    reason: str | None
+
+
+class JournalEntryResponse(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    side: str
+    quantity: int
+    entered_at: datetime_type
+    entry_price: float
+    exited_at: datetime_type | None
+    exit_price: float | None
+    # (exit - entry) x quantity, signed for the side; gross of charges. None while open.
+    gross_pnl: float | None
+    tags: list[str]
+    notes: str
+    screener_context: JournalBoardContextResponse | None
+    screener_context_note: str | None
+    created_by: str
+    updated_by: str
+    created_at: datetime_type
+    updated_at: datetime_type
+
+
+class ScreenerWatchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    added_by: str
+    added_at: datetime_type
+
+
+class AddScreenerWatchRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+
+    @field_validator("symbol")
+    @classmethod
+    def _upper_symbol(cls, symbol: str) -> str:
+        return symbol.strip().upper()

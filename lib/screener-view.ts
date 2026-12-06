@@ -1,7 +1,7 @@
 // The Screener's views (docs/orderblock-analysis.md). One list, read by the section's own
 // navigation and by its tests, so a view cannot be linked from one place and missing from another.
 
-export type ScreenerViewId = 'board' | 'chart' | 'overview' | 'method'
+export type ScreenerViewId = 'board' | 'chart' | 'overview' | 'journal' | 'method'
 
 export type ScreenerView = {
   id: ScreenerViewId
@@ -29,6 +29,12 @@ export const SCREENER_VIEWS: readonly ScreenerView[] = [
     label: 'Market Overview',
     href: '/screener/overview',
     summary: 'Every F&O stock at once: its move, its strength, breadth, and the sectors leading and lagging.',
+  },
+  {
+    id: 'journal',
+    label: 'Journal',
+    href: '/screener/journal',
+    summary: 'Trades you write down, each with where the stock stood on the board when you entered, and a P&L calendar.',
   },
   {
     id: 'method',

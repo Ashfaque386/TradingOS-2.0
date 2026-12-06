@@ -22,6 +22,10 @@ class AlertLevel(StrEnum):
     price feed that has stopped, a stop-loss that fired, a futures roll or an expiry square-off
     that could not be done, a broker that refused the stored credentials, and the infrastructure
     alerts Prometheus raises through Alertmanager (src.orchestration.engine_alerts).
+
+    `SCANNER` is the Screener's analytics (src.orchestration.screener_alerts): a stock entering a
+    board's top N, or a watched stock's price reaching one of its order blocks. Never a trade, and
+    never subscribed to unless the operator ticks it.
     """
 
     KILL_SWITCH = "kill-switch"
@@ -29,3 +33,4 @@ class AlertLevel(StrEnum):
     GO_LIVE = "go-live"
     DAILY = "daily"
     ENGINE = "engine"
+    SCANNER = "scanner"

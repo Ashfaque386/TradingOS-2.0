@@ -327,6 +327,28 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         choices=("on", "off"),
     ),
     OperatingValue(
+        "screener_alert_top_n",
+        "engine",
+        "Screener alert: top N",
+        "A `scanner` alert when a stock enters the top this many of the bullish or bearish board "
+        "(once a day per stock and board). Analytics, not advice.",
+        "integer",
+        unit="stocks",
+        minimum=1,
+        maximum=20,
+    ),
+    OperatingValue(
+        "screener_alert_hourly_cap",
+        "engine",
+        "Screener alerts per hour, at most",
+        "Screener alerts beyond this many in any 60 minutes are not sent (the boards still show "
+        "them); the alert that reaches the cap says so.",
+        "integer",
+        unit="alerts",
+        minimum=1,
+        maximum=120,
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",

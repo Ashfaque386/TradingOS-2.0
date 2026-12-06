@@ -65,6 +65,7 @@ NOT_CALLED_BY_THE_CONSOLE: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/chat/sessions/{}"): "the list and the messages endpoint cover it",
     ("GET", "/api/v1/orchestration/runs/{}"): "the runs list carries the same row",
     ("GET", "/api/v1/backtests/{}"): "the backtests list carries the same row",
+    ("GET", "/api/v1/screener/journal/{}"): "the journal list carries the same entry",
     (
         "GET",
         "/api/v1/portfolio/recommendations/{}",

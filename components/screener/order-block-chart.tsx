@@ -3,12 +3,22 @@
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Bell, BellOff, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useAuth } from '@/components/auth/auth-provider'
 import { ComponentBars, ScreenerNotices, ScreenerStatusLine } from '@/components/screener/screener-parts'
 import { useScreenerFeed } from '@/components/screener/use-screener-feed'
 import { useQuery } from '@/lib/use-query'
 import { ErrorNotice } from '@/components/ui/error-notice'
-import { type ScreenerSymbol, getScreenerBoard, getScreenerSymbol } from '@/lib/api'
+import {
+  ApiError,
+  type ScreenerSymbol,
+  getScreenerBoard,
+  getScreenerSymbol,
+  getScreenerWatchlist,
+  unwatchScreenerSymbol,
+  watchScreenerSymbol,
+} from '@/lib/api'
+import { can } from '@/lib/permissions'
 import {
   boardNotices,
   boardOrder,
@@ -186,6 +196,57 @@ function useWidth<T extends HTMLElement>(fallback: number) {
 
 const DIRECTION_WORD: Record<number, string> = { 1: 'Bullish', [-1]: 'Bearish', 0: 'No clear direction' }
 
+/**
+ * Watching a stock sends a `scanner` alert (to the channels subscribed to Screener alerts in Settings)
+ * when its price reaches one of its order blocks. A reader sees whether it is watched.
+ */
+function WatchToggle({ symbol }: { symbol: string }) {
+  const { user } = useAuth()
+  const canWrite = can(user?.role, 'POST /api/v1/screener/watchlist')
+  const watchlist = useQuery('screener:watchlist', getScreenerWatchlist)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  if (!watchlist.data) return watchlist.error ? <p className="screener-muted text-xs">The watchlist could not be loaded.</p> : null
+  const watched = watchlist.data.some((w) => w.symbol === symbol)
+
+  async function toggle() {
+    setBusy(true)
+    setFailure(null)
+    try {
+      if (watched) await unwatchScreenerSymbol(symbol)
+      else await watchScreenerSymbol(symbol)
+      await watchlist.refresh()
+    } catch (err) {
+      setFailure(err instanceof ApiError ? err.message : 'The watchlist could not be changed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="screener-watch">
+      {canWrite ? (
+        <button type="button" className="screener-button" aria-pressed={watched} onClick={() => void toggle()} disabled={busy}>
+          {watched ? <BellOff className="size-4" aria-hidden="true" /> : <Bell className="size-4" aria-hidden="true" />}
+          {watched ? `Stop watching ${symbol}` : `Watch ${symbol}`}
+        </button>
+      ) : (
+        watched && <span className="screener-muted text-xs">Watched</span>
+      )}
+      <span className="screener-muted text-xs">
+        {watched
+          ? 'Watched: a Screener alert when the price reaches one of its order blocks (Settings > Notification channels, “Screener alerts”).'
+          : 'Not watched.'}
+      </span>
+      {failure && (
+        <span role="alert" className="journal-error text-xs">
+          {failure}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function SymbolDetail({ data }: { data: ScreenerSymbol }) {
   const headingId = useId()
   const [boxRef, width] = useWidth<HTMLDivElement>(900)
@@ -202,6 +263,7 @@ function SymbolDetail({ data }: { data: ScreenerSymbol }) {
           {live ? `Live session, as of ${formatIstTime(data.as_of)}` : `Session of ${formatDay(data.source)}, not live`}
         </span>
       </h2>
+      <WatchToggle symbol={data.symbol} />
 
       <dl className="screener-facts">
         <div><dt>Last price</dt><dd>{formatPrice(data.last_price)}</dd></div>

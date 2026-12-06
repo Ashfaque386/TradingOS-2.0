@@ -196,6 +196,10 @@ class Settings(BaseSettings):
     # turns it on in Settings > Operating values (docs/orderblock-analysis.md, phase (c) rollback).
     # Analytics only: it never places an order.
     screener_minute: Literal["on", "off"] = "off"
+    # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
+    # entering a board's top N, and at most this many alerts in any hour. Operating values.
+    screener_alert_top_n: int = 5
+    screener_alert_hourly_cap: int = 12
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"

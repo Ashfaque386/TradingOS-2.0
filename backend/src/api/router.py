@@ -34,6 +34,7 @@ from src.api.routes import (
     risk,
     risk_limits,
     screener,
+    screener_journal,
     shadow_mode,
     strategies,
     system,
@@ -79,4 +80,5 @@ api_router.include_router(broker_checks.router)
 api_router.include_router(company_data.router)
 api_router.include_router(fo_universe.router)
 api_router.include_router(screener.router)
+api_router.include_router(screener_journal.router)
 api_router.include_router(websockets.router)

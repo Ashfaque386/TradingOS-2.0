@@ -17,6 +17,16 @@
   "DELETE /api/v1/notification-channels/{channel}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "DELETE /api/v1/screener/watchlist/{symbol}": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
@@ -535,6 +545,18 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/screener/journal": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/screener/overview": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -548,6 +570,12 @@
     "SystemAdministrator"
   ],
   "GET /api/v1/screener/symbol/{symbol}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/watchlist": [
     "PortfolioManager",
     "ReadOnlyAuditor",
     "RiskManager",
@@ -927,6 +955,16 @@
     "PortfolioManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/screener/journal": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/screener/watchlist": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "POST /api/v1/settings/fo-universe/files/{kind}": [
     "SystemAdministrator"
   ],
@@ -1014,6 +1052,11 @@
     "SystemAdministrator"
   ],
   "PUT /api/v1/memory/settings": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "RiskManager",
     "SystemAdministrator"
   ],
   "PUT /api/v1/settings/llm-providers/{provider}/default-model": [

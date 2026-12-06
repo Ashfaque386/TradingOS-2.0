@@ -214,6 +214,23 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "tests/test_nse_special_sessions.py::"
         "test_removing_a_session_takes_it_off_the_clock_and_a_repeat_is_a_404",
     ),
+    ("POST", "/screener/journal"): (N, "writes down a trade"),
+    ("PUT", "/screener/journal/{entry_id}"): (S, "replaces a journal entry's fields"),
+    ("DELETE", "/screener/journal/{entry_id}"): (
+        X,
+        "tests/test_screener_journal_api.py::"
+        "test_a_writer_removes_an_entry_and_a_repeat_is_a_404",
+    ),
+    ("POST", "/screener/watchlist"): (
+        X,
+        "tests/test_screener_journal_api.py::"
+        "test_watching_a_stock_twice_is_a_409_and_unwatching_twice_a_404",
+    ),
+    ("DELETE", "/screener/watchlist/{symbol}"): (
+        X,
+        "tests/test_screener_journal_api.py::"
+        "test_watching_a_stock_twice_is_a_409_and_unwatching_twice_a_404",
+    ),
     ("POST", "/settings/fo-universe/files/{kind}"): (N, "loads an uploaded file"),
     ("POST", "/settings/fo-universe/refresh"): (N, "triggers a download"),
     ("POST", "/market-data/ingest/daily"): (N, "triggers a job"),

@@ -407,8 +407,8 @@ Effort: S ≤ 1 day, M 2–4 days, L ≥ 1 week. Risk is delivery/correctness ri
 | 15 | Market Overview | None | Scatter (2.9), breadth bar, sector lead/lag (2.10) | M | Low | Build now (d) |
 | 16 | Method page | None | In-app page explaining every formula, limit and data source | S | Low | Build now (d) |
 | 17 | Validation harness (2.12) | None | Replay + IC + event studies, report doc | M | Med (results may be negative) | Build with (c), report after (d) |
-| 18 | Trading journal | Orders/fills ledgers exist; no manual journal | Journal entries with tags, link to the board snapshot at entry, P&L calendar | M | Low | Later (e) |
-| 19 | Scanner alerts | Notification fan-out exists | New `scanner` alert level (backend + Settings), dedupe and hourly cap | S–M | Low | Later (e) |
+| 18 | Trading journal | Orders/fills ledgers exist; no manual journal | Journal entries with tags, link to the board snapshot at entry, P&L calendar | M | Low | Done (e) |
+| 19 | Scanner alerts | Notification fan-out exists | New `scanner` alert level (backend + Settings), dedupe and hourly cap | S–M | Low | Done (e) |
 | 20 | Hand-off to strategy agents | Daily screener → LLM pipeline | Optional: top setups as objectives to the existing pipeline, paper only, import-closure test | M | Med | Optional (f) |
 | 21 | Learning videos, blog | — | Out of scope; the Method page and docs cover the need | — | — | Skip |
 | 22 | Community, testimonials, pricing, checkout, Google/WhatsApp login, device limits | — | Not meaningful for a self-hosted single-operator system | — | — | Skip |
@@ -633,14 +633,57 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
   deletes only files holding nothing but fixture stocks, `backend/tests/test_seed_e2e_screener.py`).
   The phone spec checks no view scrolls sideways at 390 px.
 
-### Phase (e) — journal and alerts
+### Phase (e) — journal and alerts (done)
 - **Scope:** `journal_entries` (operator-entered, audited) linked to the scanner snapshot of entry
   time; P&L calendar; `AlertLevel.SCANNER` (backend enum + Settings levels) for "entered top N",
   "price reached a watched OB", with per-symbol dedupe and an hourly cap; always worded as
   analytics.
-- **Tests:** CRUD + RBAC + audit rows; alert dedupe/cap with a fake clock; notification wiring test
-  updated; Playwright journal add/edit/delete.
-- **Rollback:** additive migration; disable the level.
+- **Built:**
+  - *Journal* (`backend/src/models/screener_journal.py`, `src/orchestration/screener_journal.py`,
+    `src/api/routes/screener_journal.py`, migration `d2e6a9c4f1b8`, two new tables, nothing else
+    changed). `GET/POST /api/v1/screener/journal`, `GET/PUT/DELETE /api/v1/screener/journal/{id}`:
+    every role reads; System Administrator, Portfolio Manager and Risk Manager write; each change
+    writes an audit row with what it was before. An entry is a stock in the F&O universe, long or
+    short, quantity, entry time and price (times carry their offset; the page sends IST), an
+    optional exit (time and price together, not before the entry, not in the future), up to ten
+    tags and notes. The board link is a **copy** of where the stock stood on the newest snapshot of
+    the entry's IST day at or before the entry time (`ScreenerStore.snapshot_at`): side, rank and
+    score, or the reason it was on neither board, and whether that was the final board. With no
+    such snapshot the link is empty and a note says why. It is worked out again only when the
+    symbol or the entry time changes. P&L is `(exit - entry) x quantity` (signed for a short),
+    **gross of charges**, which the journal does not ask for; an open trade has none.
+  - *Page* `/screener/journal` (a fifth Screener view): the form (each problem named on its field),
+    the month's P&L calendar by the IST day of the exit (a day with nothing closed is blank, a
+    month with nothing closed has no total, never 0), and the entries with their board link, Edit
+    and Remove (with a confirmation). Pure helpers: `lib/screener-journal.ts`.
+  - *Watchlist* (`screener_watchlist`; `GET/POST /api/v1/screener/watchlist`,
+    `DELETE /api/v1/screener/watchlist/{symbol}`, same roles, audited): a "Watch" toggle on the
+    Order Block Chart.
+  - *Scanner alerts* (`src/orchestration/screener_alerts.py`), after each minute's board in the
+    minute job: a stock entering the bullish or bearish top N (`screener_alert_top_n`, default 5),
+    and a watched stock's block going from fresh to tested or mitigated. The day's first board,
+    and a stock's blocks the first time they are seen, only prime the memory; dedupe is per stock
+    (once a day per board, once per block); an hourly cap in any 60 minutes
+    (`screener_alert_hourly_cap`, default 12), watched stocks' blocks first, and the alert that
+    reaches the cap says so; a board from partial data sends nothing and is not compared with.
+    Every alert ends "Screener analytics, not investment advice. Nothing was traded." A failure
+    there is logged and never stops the board. Both numbers are operating values.
+  - *Settings:* the `scanner` level ("Screener alerts (analytics)") next to the others. A channel
+    saved for the first time gets every level except this one (`DEFAULT_ALERT_LEVELS`): it is
+    analytics, not something the system needs a person for, so it is ticked by hand.
+- **Departures:** the memory of what was alerted is the process's own, so a restart primes again
+  rather than re-alerting. The P&L is gross only. Rank and score of an entry come from the stored
+  snapshot files; deleting those does not change entries already made.
+- **Tests:** `backend/tests/test_screener_journal_api.py` (CRUD, RBAC for all four roles, audit rows
+  with before and after, the refusals in words, the board link and the store's minute lookup,
+  watchlist 409/404), `backend/tests/test_screener_alerts.py` (priming, dedupe, partial boards,
+  watched blocks, the cap with a fake clock, the job surviving an alert failure), the `scanner`
+  case in `test_outbound_alerts_wiring.py`, the journal, alerts and their routes added to
+  `test_screener_import_closure.py`; `e2e/screener-journal-logic.spec.ts` (13: IST times, form
+  checks, P&L words, board link words, the calendar); `e2e/screener.spec.ts` (+3: add, close,
+  calendar and remove a trade through the page; the auditor reads only; watch and unwatch).
+- **Rollback:** additive migration; disable the level (untick "Screener alerts" on each channel),
+  or switch `screener_minute` off.
 
 ### Phase (f) — optional hand-off to strategy agents
 - **Scope:** an operator-enabled job that turns the top setups into objectives for the existing

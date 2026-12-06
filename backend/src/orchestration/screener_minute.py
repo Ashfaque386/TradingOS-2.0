@@ -195,6 +195,24 @@ class ScreenerStore:
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(snapshot) + "\n")
 
+    def snapshot_at(self, moment: datetime) -> dict[str, Any] | None:
+        """The board as it stood at `moment`: the newest snapshot of that IST day whose `as_of` is
+        not after it. None when the day has no snapshot file or none yet at that minute."""
+        day = moment.astimezone(IST).date()
+        try:
+            lines = self._snapshot_path(day).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None
+        chosen: dict[str, Any] | None = None
+        for line in lines:
+            if not line.strip():
+                continue
+            snapshot: dict[str, Any] = json.loads(line)
+            as_of = snapshot.get("as_of")
+            if as_of and datetime.fromisoformat(as_of) <= moment:
+                chosen = snapshot
+        return chosen
+
     def last_snapshot(self) -> dict[str, Any] | None:
         files = sorted((self.root / "snapshots").glob("*/*/*.ndjson"))
         for path in reversed(files):

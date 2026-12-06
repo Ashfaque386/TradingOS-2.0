@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { formatDay } from '../lib/screener-board'
-import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
+import { API_BASE_URL, E2E_USERS, login, parseSeedOutput, runSeedScript, tokenFor } from './utils'
 
 // The Screener section against a real backend and frontend. Every role reaches it; each view keeps
 // the not-advice notice. backend/scripts/seed_e2e_screener.py leaves one screened session of six
@@ -13,6 +13,7 @@ const VIEWS = [
   { link: 'Liquidity Board', path: '/screener' },
   { link: 'Order Block Chart', path: '/screener/chart' },
   { link: 'Market Overview', path: '/screener/overview' },
+  { link: 'Journal', path: '/screener/journal' },
   { link: 'Method', path: '/screener/method' },
 ]
 const SEED_ENV = { TRADINGOS_E2E_SEED: '1' }
@@ -25,7 +26,21 @@ test.beforeAll(() => {
   expect(seed.bearish).toBe('E2EDNA,E2EDNB')
 })
 
-test.afterAll(() => {
+/** Journal entries and watches of the fixture's stocks, removed through the API (each removal is
+ * audited, as any other). */
+async function removeJournalResidue() {
+  const headers = { Authorization: `Bearer ${await tokenFor(E2E_USERS.pm)}` }
+  for (const symbol of ['E2EUPA', 'E2EUPB']) {
+    const res = await fetch(`${API_BASE_URL}/api/v1/screener/journal?symbol=${symbol}`, { headers })
+    for (const entry of (await res.json()) as { id: string }[]) {
+      await fetch(`${API_BASE_URL}/api/v1/screener/journal/${entry.id}`, { method: 'DELETE', headers })
+    }
+    await fetch(`${API_BASE_URL}/api/v1/screener/watchlist/${symbol}`, { method: 'DELETE', headers })
+  }
+}
+
+test.afterAll(async () => {
+  await removeJournalResidue()
   runSeedScript('seed_e2e_screener.py', ['--remove'], SEED_ENV)
 })
 
@@ -163,6 +178,81 @@ test('the method page is the method document, tables and all', async ({ page }) 
   await expect(page.getByRole('region', { name: /^Table: Name, Value, Meaning/ })).toContainText('SWING_K')
 })
 
+test('the journal: add a trade linked to the board, close it, see it on the calendar, remove it', async ({ page }) => {
+  await removeJournalResidue()
+  await login(page, E2E_USERS.pm)
+  await page.goto('/screener/journal')
+  const form = page.getByRole('region', { name: 'Write down a trade' })
+
+  // Nothing filled in: each problem is named on its field, and nothing is sent.
+  await form.getByRole('textbox', { name: 'Quantity' }).fill('')
+  await form.getByRole('button', { name: 'Add to journal' }).click()
+  await expect(form.getByRole('textbox', { name: 'Symbol' })).toHaveAttribute('aria-invalid', 'true')
+  await expect(form).toContainText('Enter the symbol.')
+
+  // After the fixture session's close: linked to its final board, where E2EUPA ranked first.
+  await form.getByRole('textbox', { name: 'Symbol' }).fill('e2eupa')
+  await form.getByRole('textbox', { name: 'Quantity' }).fill('40')
+  await form.getByLabel('Entry time (IST)').fill(`${seed.day}T15:45`)
+  await form.getByRole('textbox', { name: 'Entry price (₹)' }).fill('101.5')
+  await form.getByRole('textbox', { name: 'Tags' }).fill('Fixture, final board')
+  await form.getByRole('button', { name: 'Add to journal' }).click()
+  await expect(form.getByRole('status')).toContainText('Saved: long 40 E2EUPA. Bullish board, rank 1')
+
+  const entries = page.getByRole('region', { name: 'Journal entries, scrolls sideways' })
+  const row = entries.getByRole('row').filter({ hasText: 'E2EUPA' })
+  await expect(row).toContainText('Open')
+  // The session's final board: its time is the close's minute.
+  await expect(row).toContainText(/Bullish board, rank 1, score \d+ \(final board of 15:3\d IST\)/)
+  await expect(row).toContainText('fixture, final-board')
+
+  // Edit: close it at a gain the same evening.
+  await row.getByRole('button', { name: /^Edit long 40 E2EUPA/ }).click()
+  const edit = page.getByRole('region', { name: 'Edit the trade in E2EUPA' })
+  await edit.getByLabel('Exit time (IST)').fill(`${seed.day}T15:55`)
+  await edit.getByRole('textbox', { name: 'Exit price (₹)' }).fill('103')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('region', { name: 'Write down a trade' })).toBeVisible()
+  await expect(row).toContainText('+₹60.00')
+
+  // The calendar of the fixture's month has it on its day.
+  const calendar = page.getByRole('region', { name: 'P&L calendar' })
+  const month = seed.day.slice(0, 7)
+  const label = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${month}-01T00:00:00Z`))
+  for (let i = 0; i < 2 && !(await calendar.getByText(label, { exact: true }).first().isVisible()); i += 1) {
+    await calendar.getByRole('button', { name: /^Previous month/ }).click()
+  }
+  await expect(calendar.getByRole('status', { name: `${label} summary` })).toContainText('Gross +₹60.00 before charges')
+  await expect(calendar.getByRole('cell', { name: new RegExp(`^${Number(seed.day.slice(8))}\\s*\\+₹60\\.00`) })).toBeVisible()
+
+  // Remove, after a confirmation.
+  await row.getByRole('button', { name: /^Remove long 40 E2EUPA/ }).click()
+  await row.getByRole('button', { name: /^Yes, remove long 40 E2EUPA/ }).click()
+  await expect(entries.getByRole('row').filter({ hasText: 'E2EUPA' })).toHaveCount(0)
+})
+
+test('the auditor reads the journal and cannot change it; watching is for the writers', async ({ page }) => {
+  await login(page, E2E_USERS.auditor)
+  await page.goto('/screener/journal')
+  await expect(page.getByRole('note')).toContainText('Your role reads the journal')
+  await expect(page.getByRole('region', { name: 'Write down a trade' })).toHaveCount(0)
+
+  await page.goto('/screener/chart?symbol=E2EUPB')
+  await expect(page.getByRole('region', { name: /^E2EUPB/ })).toContainText('Not watched.')
+  await expect(page.getByRole('button', { name: 'Watch E2EUPB' })).toHaveCount(0)
+})
+
+test('watching a stock from its chart', async ({ page }) => {
+  await login(page, E2E_USERS.pm)
+  await page.goto('/screener/chart?symbol=E2EUPB')
+  const detail = page.getByRole('region', { name: /^E2EUPB/ })
+  await detail.getByRole('button', { name: 'Watch E2EUPB' }).click()
+  await expect(detail.getByRole('button', { name: 'Stop watching E2EUPB' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(detail).toContainText('Watched: a Screener alert when the price reaches one of its order blocks')
+  await detail.getByRole('button', { name: 'Stop watching E2EUPB' }).click()
+  await expect(detail.getByRole('button', { name: 'Watch E2EUPB' })).toHaveAttribute('aria-pressed', 'false')
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
@@ -174,7 +264,7 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('region', { name: 'Bullish board, scrolls sideways' })).toBeVisible()
     await noSidewaysScroll(page)
 
-    for (const path of ['/screener/chart?symbol=E2EDNA', '/screener/overview', '/screener/method']) {
+    for (const path of ['/screener/chart?symbol=E2EDNA', '/screener/overview', '/screener/journal', '/screener/method']) {
       await page.goto(path)
       await expect(page.getByRole('complementary', { name: 'Not investment advice' })).toBeVisible()
       await page.waitForLoadState('networkidle')

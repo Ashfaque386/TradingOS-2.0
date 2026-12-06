@@ -2013,9 +2013,12 @@ export const listLlmProviderModels = (provider: string) =>
 
 // ---- Notification channels (write-only secrets) ----
 export type NotificationChannelName = 'telegram' | 'discord' | 'slack'
-export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine'
+export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner'
 export const NOTIFICATION_CHANNELS: NotificationChannelName[] = ['telegram', 'discord', 'slack']
-export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine']
+export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'scanner']
+/** What a channel saved for the first time receives. The Screener's `scanner` alerts are analytics,
+ * not something the system needs a person for: a channel gets them only once they are ticked. */
+export const DEFAULT_ALERT_LEVELS: AlertLevel[] = ALERT_LEVELS.filter((level) => level !== 'scanner')
 export type NotificationChannelStatus = {
   channel: string
   configured: boolean
@@ -2557,6 +2560,74 @@ export const getScreenerOverview = () => apiGet<ScreenerOverview>('/api/v1/scree
 export const getScreenerSymbol = (symbol: string) =>
   apiGet<ScreenerSymbol>(`/api/v1/screener/symbol/${encodeURIComponent(symbol)}`)
 
+
+// ---- Screener > Journal and the watchlist (backend src/api/routes/screener_journal.py) ----
+export type JournalSide = 'long' | 'short'
+/** Where the stock stood on the Screener's board at the entry time: a copy kept with the entry. */
+export type JournalBoardContext = {
+  as_of: string | null
+  day: string | null
+  final: boolean
+  where: 'bullish' | 'bearish' | 'off' | 'absent'
+  rank: number | null
+  score: number | null
+  reason: string | null
+}
+export type JournalEntry = {
+  id: string
+  symbol: string
+  side: JournalSide
+  quantity: number
+  entered_at: string
+  entry_price: number
+  exited_at: string | null
+  exit_price: number | null
+  // (exit - entry) x quantity, signed for the side; gross of charges. Null while open.
+  gross_pnl: number | null
+  tags: string[]
+  notes: string
+  screener_context: JournalBoardContext | null
+  screener_context_note: string | null
+  created_by: string
+  updated_by: string
+  created_at: string
+  updated_at: string
+}
+/** Times carry their offset (an IST time is sent as +05:30). */
+export type JournalEntryRequest = {
+  symbol: string
+  side: JournalSide
+  quantity: number
+  entered_at: string
+  entry_price: number
+  exited_at: string | null
+  exit_price: number | null
+  tags: string[]
+  notes: string
+}
+export type JournalQuery = {
+  exited_from?: string
+  exited_to?: string
+  symbol?: string
+  tag?: string
+  limit?: number
+}
+export function listJournalEntries(query: JournalQuery = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+  const qs = params.toString()
+  return apiGetPage<JournalEntry>(`/api/v1/screener/journal${qs ? `?${qs}` : ''}`)
+}
+export const addJournalEntry = (body: JournalEntryRequest) => apiPost<JournalEntry>('/api/v1/screener/journal', body)
+export const replaceJournalEntry = (id: string, body: JournalEntryRequest) =>
+  apiPut<JournalEntry>(`/api/v1/screener/journal/${encodeURIComponent(id)}`, body)
+export const removeJournalEntry = (id: string) => apiDelete<void>(`/api/v1/screener/journal/${encodeURIComponent(id)}`)
+
+export type ScreenerWatch = { symbol: string; added_by: string; added_at: string }
+export const getScreenerWatchlist = () => apiGet<ScreenerWatch[]>('/api/v1/screener/watchlist')
+export const watchScreenerSymbol = (symbol: string) => apiPost<ScreenerWatch>('/api/v1/screener/watchlist', { symbol })
+export const unwatchScreenerSymbol = (symbol: string) =>
+  apiDelete<void>(`/api/v1/screener/watchlist/${encodeURIComponent(symbol)}`)
 // ---- Settings > Operating values: what used to be environment variables ----
 export type OperatingValueKind = 'number' | 'integer' | 'choice'
 export type OperatingValueValue = number | string | null

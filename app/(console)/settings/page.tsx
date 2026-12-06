@@ -72,6 +72,7 @@ import {
   type NotificationChannelStatus,
   type SkillCatalogEntry,
   ALERT_LEVELS,
+  DEFAULT_ALERT_LEVELS,
   ApiError,
   LLM_PROVIDERS,
   LLM_PROVIDER_LABELS,
@@ -995,7 +996,7 @@ function SkillsSection() {
 
 /* --------------------------- Notification wizard --------------------------- */
 
-const ALERT_LABELS: Record<AlertLevel, string> = { 'kill-switch': 'Kill-switch trips', 'sign-off': 'Sign-off items', 'go-live': 'Go-live gate passes', daily: 'Daily summary', engine: 'Engine alerts' }
+const ALERT_LABELS: Record<AlertLevel, string> = { 'kill-switch': 'Kill-switch trips', 'sign-off': 'Sign-off items', 'go-live': 'Go-live gate passes', daily: 'Daily summary', engine: 'Engine alerts', scanner: 'Screener alerts (analytics)' }
 
 function TelegramWizard({ status, canEdit, onChanged }: { status: NotificationChannelStatus; canEdit: boolean; onChanged: () => void }) {
   const [botToken, setBotToken] = useState('')
@@ -1028,7 +1029,7 @@ function TelegramWizard({ status, canEdit, onChanged }: { status: NotificationCh
     setBusy(true)
     setError(null)
     try {
-      await writeNotificationChannel('telegram', { enabled: true, bot_token: botToken || undefined, chat_id: chatId || undefined, alert_levels: status.alert_levels.length ? status.alert_levels : ALERT_LEVELS })
+      await writeNotificationChannel('telegram', { enabled: true, bot_token: botToken || undefined, chat_id: chatId || undefined, alert_levels: status.alert_levels.length ? status.alert_levels : DEFAULT_ALERT_LEVELS })
       onChanged()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Save failed')
@@ -1083,7 +1084,7 @@ function WebhookWizard({ channel, status, canEdit, onChanged }: { channel: 'disc
     setBusy(true)
     setError(null)
     try {
-      await writeNotificationChannel(channel, { enabled: true, webhook_url: webhookUrl || undefined, alert_levels: status.alert_levels.length ? status.alert_levels : ALERT_LEVELS })
+      await writeNotificationChannel(channel, { enabled: true, webhook_url: webhookUrl || undefined, alert_levels: status.alert_levels.length ? status.alert_levels : DEFAULT_ALERT_LEVELS })
       onChanged()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Save failed')
