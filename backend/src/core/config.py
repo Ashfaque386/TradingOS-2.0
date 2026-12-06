@@ -191,6 +191,11 @@ class Settings(BaseSettings):
     # NSE Indices (src/data/fo_universe.py), daily. Off: an administrator uploads both files in
     # Settings > F&O universe. An operating value; CI's browser suite sets it off.
     fo_universe_fetch: Literal["on", "off"] = "on"
+    # The minute Screener (src/orchestration/screener_minute.py): sweeps the F&O universe's quotes
+    # every 5 s in session and builds the boards each minute. Off by default until the operator
+    # turns it on in Settings > Operating values (docs/orderblock-analysis.md, phase (c) rollback).
+    # Analytics only: it never places an order.
+    screener_minute: Literal["on", "off"] = "off"
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"

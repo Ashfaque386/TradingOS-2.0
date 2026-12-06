@@ -92,13 +92,15 @@ derivatives are included; history retention.
 Design principles, taken from this codebase's rules: never fabricate data; a value that cannot be
 computed is `null` with a reason, never `0`; no look-ahead (every derived event carries the bar at
 which it became knowable); deterministic and fully unit-testable from offline fixtures; all
-thresholds are named constants documented in `docs/scanner-method.md` (Stage 2) and shown in the
-app.
+thresholds are named constants documented in `docs/screener-method.md` (written in phase (c)) and
+shown in the app.
 
 **Notation.** One-minute bars `b_t = (O, H, L, C, V, OI)` for the session, `t = 0` at 09:15.
 `C_prev` = previous session's close. `ATR_d` = Wilder's ATR(14) over the last 14 *completed*,
-corporate-action-adjusted daily bars (Wilder, *New Concepts in Technical Trading Systems*, 1978;
-the backtest engine already computes it: `backend/src/engine/backtest/engine.py:60`). `ATR_1m` =
+corporate-action-adjusted daily bars (Wilder, *New Concepts in Technical Trading Systems*, 1978).
+*Corrected in phase (c):* this said the backtest engine already computes it; it does not.
+`backend/src/engine/backtest/engine.py` `_compute_atr` is a simple rolling mean of the true range,
+not Wilder's smoothing. The Screener has its own (`backend/src/engine/screener/bars.py`). `ATR_1m` =
 Wilder's ATR(14) over the session's 1-minute bars (undefined for the first 14 bars).
 `VWAP_t = Σ(typical price × V) / ΣV` from 09:15, typical price `(H+L+C)/3`.
 
@@ -258,6 +260,9 @@ section 4.3.
   the universe is stale, the whole board is flagged "partial data".
 - Snapshots persisted per minute (Parquet in the data lake, `scanner_snapshots/YYYY/MM/DD`),
   latest in Redis, so the closed-market board, the journal and validation can read them.
+  *As built (phase (c)):* NDJSON, not Parquet, one line per minute in
+  `data_lake/screener/snapshots/YYYY/MM/DD.ndjson`. A snapshot is a nested document appended once a
+  minute, which NDJSON appends cheaply and Parquet does not.
 
 ### 2.12 Validation plan (own data only)
 
@@ -317,12 +322,12 @@ still added (it records "none used" and the evaluation above) so that any later 
 | Broker interface | `get_quotes` (batch), `get_historical_candles(symbol, "day"|"minute", start, end)`, option/futures contracts; `BrokerQuote` and `Candle` carry `open_interest` when the broker sends it | `backend/src/brokers/base.py:244-264`, `:370-385`, `:530-548` |
 | Quote batching | `QUOTE_BATCH_SIZE = 100` (Kite allows 500 per `/quote`) | `base.py:232`, `zerodha.py:337-345` |
 | Minute history | Zerodha: 55-day spans per call, `oi=1` requested; Upstox: one day per call, today from the intraday endpoint | `zerodha.py:137`, `:461-487`; `upstox.py:314-358` |
-| Rate limiting toward brokers | **None found**: no shared limiter or token bucket in `src/brokers/` (searched for rate/throttle/sleep/Semaphore). Circuit breaker only. | `backend/src/brokers/resilient.py` |
+| Rate limiting toward brokers | **None found** at Stage 1: no shared limiter or token bucket in `src/brokers/` (searched for rate/throttle/sleep/Semaphore). Circuit breaker only. *Phase (c) added one:* a sliding-window limiter per broker and endpoint class on every read call | `backend/src/brokers/resilient.py`; now `backend/src/brokers/rate_limit.py` |
 | Live prices | Polled quotes for subscribed symbols (~3 s), no broker WebSocket client | `backend/src/brokers/tick_source.py:83` |
 | Intraday bars | Market-hours job every **300 s**, only for symbols with an active paper/live subscription | `backend/src/orchestration/market_data_scheduler.py:72`, `:88-101`, `:174-189` |
 | Instrument master | Equities and indices **for subscribed symbols only**, `lot_size=1`; no F&O universe | `backend/src/data/broker_provider.py:234-253` |
 | Sector mapping | **None.** `Instrument` has no sector column; the screener says so; market pulse sector indices come only from the synthetic provider; the broker provider raises "no real source" | `backend/src/models/instrument.py:18-45`, `backend/src/orchestration/screener.py:7-16`, `backend/src/data/providers.py:156`, `broker_provider.py:258-259` |
-| Indicators | SMA, EMA, RSI, MACD, Bollinger; ATR only inside the backtest engine; **no VWAP** | `backend/src/engine/indicators.py:23-59`, `backend/src/engine/backtest/engine.py:60` |
+| Indicators | SMA, EMA, RSI, MACD, Bollinger; ATR only inside the backtest engine (a simple rolling mean of true range, **not** Wilder's, corrected in phase (c)); **no VWAP** at Stage 1 (the Screener's own Wilder ATR, VWAP and ER since phase (c)) | `backend/src/engine/indicators.py:23-59`, `backend/src/engine/backtest/engine.py:60`, `backend/src/engine/screener/bars.py` |
 | Existing screener | Daily 07:30 IST, equities, volume + close-above-SMA filter, feeds passing names into the LLM strategy pipeline | `screener.py:61-176`, `screener_scheduler.py:22-23` |
 | Market hours | Weekday + calendar + 09:15–15:30; **no special sessions** (Muhurat, Sunday budget session) | `backend/src/engine/paper_trading/market_hours.py:24-41` |
 | Holiday calendar (G3) | Fixed-date holidays generated to 2040; movable dates from `config/nse_holidays.json` plus Settings > NSE holidays; `calendar_file_covers_year` drives an engine alert from 1 December | `backend/src/data/nse_calendar.py:44-56`, `:139-163`; `backend/src/data/nse_holiday_store.py`; `docs/gap-analysis-2026-10-30.md` "Status on 2026-12-04" |
@@ -372,7 +377,10 @@ Universe to watch: 218 stock spots + 6 indices + near- and next-month futures fo
 | Daily ATR/RVOL baselines | From the lake; top-up 218 day-candle calls once a day | same | Feasible pre-open |
 
 Requirement that follows: a **per-broker async token-bucket limiter** shared by every caller
-(paper trading, scanner, option chains), with the documented limits as configuration.
+(paper trading, scanner, option chains), with the documented limits as configuration. *As built
+(phase (c)):* a sliding-window log rather than a token bucket. A bucket refilled at the average
+rate lets a burst through that a broker counting "per second" or "per 30 minutes" over a window
+would refuse; the window log never exceeds the documented count in any window.
 
 ---
 
@@ -509,7 +517,50 @@ method or a risk-limit mutation, and phase (c) adds an import-closure test provi
 - **Rollback:** both migrations are additive; `downgrade()` drops the tables and removes the two
   pipeline names (and their rows) from the provenance check. Nothing else reads the new tables yet.
 
-### Phase (c) — scanner backend: limiter, bars, detectors, score
+### Phase (c) — scanner backend: limiter, bars, detectors, score (done)
+
+Built as the Screener (6.0). Four commits on `feat/orderblock-scanner`:
+`41aef2d` limiter, `6e431bc` detectors and score, `c8daaa2` bars and baselines, and this phase's
+service, scheduler, API and WebSocket. Every formula and constant: `docs/screener-method.md`.
+
+- **Departures from the plan below, each deliberate:**
+  - The limiter is a **sliding-window log**, not a token bucket (see 4.4). It covers GET calls
+    only, so an order never waits behind a quote. Limits: Kite quote 1/s, historical 3/s, other
+    10/s; Upstox 50/s, 500/min, 2,000/30 min. It is off in the test suite, which uses a fake clock.
+  - **ER includes the first step** `|C_0 − O_0|`, so it stays within [0, 1] (2.7's formula could
+    exceed 1 when the session's first bar moved against the day).
+  - **Wilder's ATR is the Screener's own.** The analysis claimed the backtest engine already had
+    it; that engine's ATR is a simple rolling mean (corrected in the notation, section 2).
+  - **Snapshots are NDJSON**, not Parquet (2.11).
+  - **The OI and relative-volume baselines come from the Screener's own stored sessions.** Each
+    session's official minute bars and closing futures OI are kept after the close. Zerodha's
+    historical endpoint here knows only NSE and index tokens, not NFO futures, so a 20-session OI
+    history cannot be downloaded. Until 20 sessions are stored, OI and volume are missing **and
+    named**, and the score uses momentum, price action and volatility (3 of 5, the minimum).
+  - The switch is the operating value **`screener_minute`** (on/off, default off), not
+    `SCANNER_ENABLED`.
+  - Detectors live in `backend/src/engine/screener/`. The service is
+    `backend/src/orchestration/screener_minute.py`, and its jobs are `screener_minute_scheduler.py`
+    (the daily 07:30 job in `screener_scheduler.py` is unchanged). Routes are
+    `GET /api/v1/screener/{status,board,overview,symbol/{symbol}}`, all roles, read-only, and the
+    WebSocket is `/api/v1/ws/screener`.
+  - Staleness on the **final** board is measured against the universe's own last minute, not
+    15:30, so a session that ended early for everyone does not mark every stock stale.
+  - The minute's analyses (about 4 ms a stock at a full session, about 0.9 s for 218 stocks) run
+    on a worker thread so the API keeps answering. They read copies of the bars.
+- **Tests (offline):** detectors and no-look-ahead (`test_screener_detectors.py`), score, ranking
+  and overview (`test_screener_score.py`), bars and baselines (`test_screener_bar_builder.py`),
+  limiter (`test_broker_rate_limit.py`), the service, gates, close and API
+  (`test_screener_minute.py`), and isolation (`test_screener_import_closure.py`). Acceptance: a
+  replayed fixture session (twelve quotes a minute, the real sweep and minute code) gives empty
+  boards at 09:25 (warming up), then the uptrend top of the bullish board, the downtrend top of
+  the bearish board, the chop off with its reason and the halted stock stale at 10:25. With no
+  broker, an expired token or the switch off, the status says so and nothing is read or computed.
+- **Not done here:** the pages (phase (d)); the broker WebSocket feed (quote polling is the
+  feasible path today, 4.4); the daily hand-off decision (6.0) is unchanged by default.
+
+*The plan as written before the phase:*
+
 - **Scope:** per-broker token bucket (`backend/src/brokers/rate_limit.py`) wired into the
   adapters' read calls; quote-sampling bar builder (5 s sweep, raise Kite batch to the documented
   500 for this caller); session backfill; daily ATR/RVOL/OI baselines; pure detector package

@@ -2400,3 +2400,162 @@ class AddMacroEventRequest(BaseModel):
     day: date_type
     kind: Literal["rbi_policy", "cpi", "iip", "gdp", "other"]
     title: str = Field(min_length=3, max_length=160)
+
+
+# ---- the minute Screener (src.orchestration.screener_minute; analytics, not advice) ----
+
+
+class ScreenerStatusResponse(BaseModel):
+    # off | no_broker | token_expired | closed | starting | preparing | running | idle
+    state: str
+    detail: str  # in words, for the page: why nothing is computed, or what is being done
+    broker: str | None
+    session: str | None  # "regular", or a special session's name, while one is in progress
+    universe: int  # F&O stocks screened today
+    last_sweep_at: str | None
+    last_minute_at: str | None
+    baselines_ready: bool  # daily ATR and reference levels loaded for today
+    stale: int  # stocks whose quote stopped updating, left off the boards
+    partial_data: bool  # more than 20% of the universe stale
+    disclaimer: str
+
+
+class ScreenerBoardRowResponse(BaseModel):
+    rank: int
+    previous_rank: int | None  # None: not on this board a minute before
+    symbol: str
+    sector: str | None  # None: unclassified (never guessed)
+    score: int
+    last_price: float
+    components: dict[str, float | None]
+    missing: list[str]  # components that could not be computed, by name
+    efficiency_ratio: float | None
+    rvol: float | None
+
+
+class ScreenerSessionResponse(BaseModel):
+    kind: str
+    name: str | None
+    closes: str
+
+
+class ScreenerBoardResponse(BaseModel):
+    status: ScreenerStatusResponse
+    # False: nothing was ever screened (empty boards), or the board is a past session's.
+    live: bool
+    as_of: str | None
+    day: str | None
+    session: ScreenerSessionResponse | None
+    final: bool  # the session's last board, rebuilt from the official candles after the close
+    universe: int
+    stale: int
+    partial_data: bool
+    baselines_ready: bool
+    bullish: list[ScreenerBoardRowResponse]
+    bearish: list[ScreenerBoardRowResponse]
+    off_board: dict[str, str]  # symbol -> why it is on neither board
+    disclaimer: str
+
+
+class ScreenerOverviewPointResponse(BaseModel):
+    symbol: str
+    sector: str | None
+    x: float | None  # the day's move in daily ATRs
+    y: int | None  # direction times score
+    rvol: float | None
+    change: int
+
+
+class ScreenerBreadthResponse(BaseModel):
+    advancers: int
+    decliners: int
+    unchanged: int
+
+
+class ScreenerSectorRowResponse(BaseModel):
+    sector: str
+    members: int
+    median_move: float | None  # None: fewer than 3 members with data
+    advancers_share: float | None
+    mean_strength: float | None
+
+
+class ScreenerOverviewResponse(BaseModel):
+    status: ScreenerStatusResponse
+    live: bool
+    as_of: str | None
+    day: str | None
+    points: list[ScreenerOverviewPointResponse]
+    breadth: ScreenerBreadthResponse
+    sectors: list[ScreenerSectorRowResponse]
+    leading: list[str]
+    lagging: list[str]
+    disclaimer: str
+
+
+class ScreenerScoreResponse(BaseModel):
+    state: str
+    score: int | None
+    direction: int
+    reason: str
+    components: dict[str, float | None]
+    missing: list[str]
+    efficiency_ratio: float | None
+    rvol: float | None
+
+
+class ScreenerOrderBlockResponse(BaseModel):
+    direction: int
+    status: str  # fresh | tested | mitigated
+    top: float
+    bottom: float
+    event_kind: str
+    has_fvg: bool
+    prior_session: bool
+    formed_at: str | None
+    candle_at: str | None
+    tested_at: str | None
+    mitigated_at: str | None
+
+
+class ScreenerStructureResponse(BaseModel):
+    kind: str
+    direction: int
+    at: str | None
+    level: float
+
+
+class ScreenerLiquidityResponse(BaseModel):
+    kind: str
+    side: str
+    level: float
+    bottom: float
+    top: float
+    status: str
+    known_at: str | None
+    event_at: str | None
+
+
+class ScreenerPriceLevelResponse(BaseModel):
+    price: float
+    reasons: list[str]
+
+
+class ScreenerSymbolResponse(BaseModel):
+    status: ScreenerStatusResponse
+    source: str  # "live", or the stored session's day
+    symbol: str
+    as_of: str | None
+    last_price: float
+    vwap: float | None
+    atr_1m: float | None
+    score: ScreenerScoreResponse
+    # [time, open, high, low, close, volume, oi]: today's minute bars (official candles where the
+    # broker has them, sampled quotes otherwise)
+    bars: list[list[Any]]
+    order_blocks: list[ScreenerOrderBlockResponse]
+    structure: list[ScreenerStructureResponse]
+    liquidity: list[ScreenerLiquidityResponse]
+    support: list[ScreenerPriceLevelResponse]
+    resistance: list[ScreenerPriceLevelResponse]
+    disclaimer: str

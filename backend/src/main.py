@@ -68,6 +68,7 @@ from src.orchestration.pipeline_events import (
 from src.orchestration.post_trade_review_scheduler import start_post_trade_review_scheduler
 from src.orchestration.recovery import reap_incomplete_runs
 from src.orchestration.risk_monitor_scheduler import start_risk_monitor_scheduler
+from src.orchestration.screener_minute_scheduler import start_screener_minute_scheduler
 from src.orchestration.screener_scheduler import start_screener_scheduler
 from src.orchestration.shadow_mode_scheduler import start_shadow_mode_scheduler
 from src.orchestration.task_engine import drive_run_to_quiescence, start_stall_sweep_loop
@@ -290,6 +291,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     screener_scheduler = start_screener_scheduler(
         AsyncSessionLocal, price_provider=data_lake_price_provider
     )
+    # The minute Screener (analytics only; off until switched on in Settings > Operating values).
+    screener_minute_scheduler = start_screener_minute_scheduler(AsyncSessionLocal, redis=redis)
+    register_scheduler("screener_minute", screener_minute_scheduler)  # no run history: 5 s jobs
     post_trade_review_scheduler = start_post_trade_review_scheduler(AsyncSessionLocal)
     investor_reporting_scheduler = start_investor_reporting_scheduler(AsyncSessionLocal)
     # A Monday the machine was off made no report; once started, the missed weeks are written.
@@ -351,6 +355,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     engine_alert_scheduler.shutdown(wait=False)
     notification_scheduler.shutdown(wait=False)
     screener_scheduler.shutdown(wait=False)
+    screener_minute_scheduler.shutdown(wait=False)
     post_trade_review_scheduler.shutdown(wait=False)
     investor_reporting_scheduler.shutdown(wait=False)
     unregister_all()

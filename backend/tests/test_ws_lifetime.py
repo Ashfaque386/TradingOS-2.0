@@ -165,5 +165,5 @@ async def test_every_channel_that_waits_for_data_watches_for_the_browser_leaving
     from src.api.routes import websockets
 
     source = inspect.getsource(websockets)
-    # activity-feed, agent-logs, organization-events, agent-pipeline-events, ticks
-    assert source.count("await serve_until_client_leaves(") == 5
+    # activity-feed, agent-logs, organization-events, agent-pipeline-events, ticks, screener
+    assert source.count("await serve_until_client_leaves(") == 6

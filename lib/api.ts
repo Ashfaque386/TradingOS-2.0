@@ -2409,6 +2409,154 @@ export const uploadFoUniverseFile = (kind: FoUniverseFileKind, content: string) 
   apiPost<FoUniverseChange>(`/api/v1/settings/fo-universe/files/${encodeURIComponent(kind)}`, { content })
 export const refreshFoUniverse = () => apiPost<FoUniverseChange>('/api/v1/settings/fo-universe/refresh', {})
 
+// ---- The minute Screener (analytics, not advice): read-only, every role ----
+export type ScreenerState =
+  | 'off'
+  | 'no_broker'
+  | 'token_expired'
+  | 'closed'
+  | 'starting'
+  | 'preparing'
+  | 'running'
+  | 'idle'
+export type ScreenerStatus = {
+  state: ScreenerState
+  // In words: why nothing is computed, or what is being done
+  detail: string
+  broker: string | null
+  // "regular", or a special session's name, while one is in progress
+  session: string | null
+  universe: number
+  last_sweep_at: string | null
+  last_minute_at: string | null
+  baselines_ready: boolean
+  // Stocks whose quote stopped updating, left off the boards
+  stale: number
+  // More than 20% of the universe stale
+  partial_data: boolean
+  disclaimer: string
+}
+export type ScreenerBoardRow = {
+  rank: number
+  // null: not on this board a minute before
+  previous_rank: number | null
+  symbol: string
+  // null: unclassified, never guessed
+  sector: string | null
+  score: number
+  last_price: number
+  components: Record<string, number | null>
+  // Components that could not be computed, by name
+  missing: string[]
+  efficiency_ratio: number | null
+  rvol: number | null
+}
+export type ScreenerBoard = {
+  status: ScreenerStatus
+  // false: nothing screened yet (empty boards), or a past session's board
+  live: boolean
+  as_of: string | null
+  day: string | null
+  session: { kind: string; name: string | null; closes: string } | null
+  // The session's last board, rebuilt from the official candles after the close
+  final: boolean
+  universe: number
+  stale: number
+  partial_data: boolean
+  baselines_ready: boolean
+  bullish: ScreenerBoardRow[]
+  bearish: ScreenerBoardRow[]
+  // symbol -> why it is on neither board
+  off_board: Record<string, string>
+  disclaimer: string
+}
+export type ScreenerOverviewPoint = {
+  symbol: string
+  sector: string | null
+  // The day's move in daily ATRs
+  x: number | null
+  // Direction times score
+  y: number | null
+  rvol: number | null
+  change: number
+}
+export type ScreenerSectorRow = {
+  sector: string
+  members: number
+  // null: fewer than 3 members with data
+  median_move: number | null
+  advancers_share: number | null
+  mean_strength: number | null
+}
+export type ScreenerOverview = {
+  status: ScreenerStatus
+  live: boolean
+  as_of: string | null
+  day: string | null
+  points: ScreenerOverviewPoint[]
+  breadth: { advancers: number; decliners: number; unchanged: number }
+  sectors: ScreenerSectorRow[]
+  leading: string[]
+  lagging: string[]
+  disclaimer: string
+}
+export type ScreenerOrderBlock = {
+  direction: number
+  status: 'fresh' | 'tested' | 'mitigated'
+  top: number
+  bottom: number
+  event_kind: string
+  has_fvg: boolean
+  // Carried from the previous session: no time today
+  prior_session: boolean
+  formed_at: string | null
+  candle_at: string | null
+  tested_at: string | null
+  mitigated_at: string | null
+}
+export type ScreenerSymbol = {
+  status: ScreenerStatus
+  // "live", or the kept session's day
+  source: string
+  symbol: string
+  as_of: string | null
+  last_price: number
+  vwap: number | null
+  atr_1m: number | null
+  score: {
+    state: string
+    score: number | null
+    direction: number
+    reason: string
+    components: Record<string, number | null>
+    missing: string[]
+    efficiency_ratio: number | null
+    rvol: number | null
+  }
+  // [time, open, high, low, close, volume, oi]
+  bars: [string, number, number, number, number, number, number | null][]
+  order_blocks: ScreenerOrderBlock[]
+  structure: { kind: string; direction: number; at: string | null; level: number }[]
+  liquidity: {
+    kind: string
+    side: string
+    level: number
+    bottom: number
+    top: number
+    status: string
+    known_at: string | null
+    event_at: string | null
+  }[]
+  support: { price: number; reasons: string[] }[]
+  resistance: { price: number; reasons: string[] }[]
+  disclaimer: string
+}
+export const getScreenerStatus = () => apiGet<ScreenerStatus>('/api/v1/screener/status')
+export const getScreenerBoard = () => apiGet<ScreenerBoard>('/api/v1/screener/board')
+export const getScreenerOverview = () => apiGet<ScreenerOverview>('/api/v1/screener/overview')
+export const getScreenerSymbol = (symbol: string) =>
+  apiGet<ScreenerSymbol>(`/api/v1/screener/symbol/${encodeURIComponent(symbol)}`)
+
 // ---- Settings > Operating values: what used to be environment variables ----
 export type OperatingValueKind = 'number' | 'integer' | 'choice'
 export type OperatingValueValue = number | string | null

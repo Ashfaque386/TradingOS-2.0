@@ -1,0 +1,110 @@
+"""The minute Screener is analytics only: it can read quotes and candles, and nothing it loads can
+place, change or cancel an order, or touch the safety layer (kill switch, risk gate, risk limits).
+
+- src.engine.screener (the pure detectors, score and ranking) loads no broker and no orchestration
+  module at all.
+- The service, its scheduler and its routes load none of the order, risk-gate, kill-switch or
+  risk-limit modules, directly or through a dependency.
+- The service's own source never names an order method, and the reader it holds has none.
+"""
+
+import ast
+import inspect
+import json
+import subprocess  # nosec B404 -- runs this interpreter on a fixed snippet, see _loaded_src_modules
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.orchestration import screener_minute, screener_minute_scheduler
+from src.orchestration.screener_minute import QuoteReader
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ENGINE_FORBIDDEN_PREFIXES = ("src.brokers", "src.orchestration")
+# Where an order is placed or a live intent is built, and the deterministic safety layer.
+SAFETY_AND_ORDER_MODULES = (
+    "src.orchestration.live_trading",
+    "src.orchestration.live_trading_scheduler",
+    "src.orchestration.live_intent_expiry",
+    "src.orchestration.paper_trading",
+    "src.orchestration.paper_trading_scheduler",
+    "src.orchestration.risk_gate",
+    "src.orchestration.risk_limits",
+    "src.orchestration.kill_switch",
+    "src.engine.risk.kill_switch",
+)
+SAFETY_PREFIXES = ("src.engine.risk",)
+# The broker-outage breaker (3 consecutive 5xx, then a cooldown): src.brokers.base imports it for
+# every adapter, reads included. It refuses calls to a failing broker; it stops no order.
+ALLOWED_UNDER_SAFETY_PREFIXES = {"src.engine.risk", "src.engine.risk.circuit_breaker"}
+ORDER_METHODS = {"place_order", "modify_order", "cancel_order"}
+
+
+def _loaded_src_modules(*imports: str) -> set[str]:
+    """The src.* modules a fresh interpreter has loaded after importing `imports` (this process
+    has long since imported everything; only a clean one shows what these pull in)."""
+    code = (
+        "import json, sys; "
+        + "; ".join(f"import {name}" for name in imports)
+        + "; print(json.dumps(sorted(m for m in sys.modules if m.startswith('src.'))))"
+    )
+    result = subprocess.run(  # nosec B603 -- sys.executable and a snippet built from constants
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=BACKEND_DIR,
+        timeout=120,
+        check=True,
+    )
+    return set(json.loads(result.stdout.strip().splitlines()[-1]))
+
+
+def test_the_probe_sees_a_forbidden_module():
+    """The positive control: without it the tests below would pass on a probe that sees nothing."""
+    assert "src.orchestration.live_trading" in _loaded_src_modules("src.orchestration.live_trading")
+
+
+@pytest.mark.parametrize("module", SAFETY_AND_ORDER_MODULES)
+def test_every_module_on_the_list_exists(module):
+    """A renamed module would otherwise drop off the list unnoticed and the checks below pass."""
+    path = BACKEND_DIR / Path(*module.split("."))
+    assert path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
+
+
+def test_the_pure_screener_engine_loads_no_broker_and_no_orchestration():
+    modules = [
+        f"src.engine.screener.{p.stem}"
+        for p in (BACKEND_DIR / "src" / "engine" / "screener").glob("*.py")
+        if p.stem != "__init__"
+    ]
+    loaded = _loaded_src_modules(*modules)
+    assert not {m for m in loaded if m.startswith(ENGINE_FORBIDDEN_PREFIXES)}
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "src.orchestration.screener_minute",
+        "src.orchestration.screener_minute_scheduler",
+        "src.api.routes.screener",
+    ],
+)
+def test_the_minute_screener_loads_no_order_or_safety_module(module):
+    loaded = _loaded_src_modules(module)
+    assert not loaded & set(SAFETY_AND_ORDER_MODULES)
+    risk = {m for m in loaded if m.startswith(SAFETY_PREFIXES)}
+    assert risk <= ALLOWED_UNDER_SAFETY_PREFIXES
+
+
+@pytest.mark.parametrize("module", [screener_minute, screener_minute_scheduler])
+def test_the_service_never_names_an_order_method(module):
+    tree = ast.parse(inspect.getsource(module))
+    names = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    names |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    assert not names & ORDER_METHODS
+
+
+def test_the_reader_the_service_holds_has_no_order_method():
+    methods = {name for name, _ in inspect.getmembers(QuoteReader) if not name.startswith("_")}
+    assert methods == {"get_quotes", "get_historical_candles", "get_futures_contracts"}

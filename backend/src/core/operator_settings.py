@@ -317,6 +317,16 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         choices=("on", "off"),
     ),
     OperatingValue(
+        "screener_minute",
+        "engine",
+        "Run the minute Screener",
+        "During the session, read the F&O universe's quotes every 5 seconds and rank its stocks "
+        "each minute (Screener > Liquidity Board). Uses broker read calls only, within the "
+        "broker's published limits; analytics, not advice, and never an order.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",
