@@ -69,9 +69,9 @@ export function TopBar({
   const alertsChip = engineAlerts ? chipLabel(engineAlerts.open, engineAlerts.critical) : null
 
   return (
-    <header className="shell-topbar fixed top-0 left-0 right-0 h-16 border-b border-[var(--glass-border)] flex items-center justify-between px-6 z-40">
+    <header className="shell-topbar fixed top-0 left-0 right-0 h-16 border-b border-[var(--glass-border)] flex items-center justify-between px-2 sm:px-6 z-40">
       {/* Left: Logo/Brand */}
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <div className="w-8 h-8 rounded-lg bg-[var(--current-accent)]/20 border border-[var(--current-accent)]/50 flex items-center justify-center">
           <Zap className="w-4 h-4 text-[var(--current-accent)]" />
         </div>
@@ -81,11 +81,11 @@ export function TopBar({
       </div>
 
       {/* Center: Search/Command */}
-      <div className="flex-1 max-w-md mx-6">
+      <div className="flex-1 min-w-0 max-w-md mx-1.5 sm:mx-6">
         <button
           onClick={openCommandPalette}
           aria-label="Open command palette"
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground hover:bg-white/10 transition-all duration-200"
+          className="w-full flex items-center justify-center sm:justify-start gap-2 px-2 sm:px-3 py-2 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground hover:bg-white/10 transition-all duration-200"
         >
           <Search className="w-4 h-4" />
           <span className="text-sm text-muted-foreground hidden sm:inline">
@@ -97,11 +97,11 @@ export function TopBar({
         </button>
       </div>
 
-      {/* Right: Controls */}
-      <div className="flex items-center gap-3">
+      {/* Right: Controls (tighter below sm, so a 390 px phone shows every control) */}
+      <div className="flex shrink-0 items-center gap-1 sm:gap-3">
         {/* Health indicator */}
         <div
-          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-xs font-medium text-muted-foreground"
+          className="flex items-center gap-2 px-1.5 sm:px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-xs font-medium text-muted-foreground"
           title={`System health: ${systemHealth}`}
         >
           <Circle
@@ -118,7 +118,7 @@ export function TopBar({
             title={alertsChip.title}
             aria-label={alertsChip.title}
             data-testid="engine-alerts-chip"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all duration-200 ${
+            className={`flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all duration-200 ${
               engineAlerts.critical > 0
                 ? 'border-rose-400/40 bg-rose-400/10 text-rose-200 hover:bg-rose-400/20'
                 : 'border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
@@ -132,7 +132,7 @@ export function TopBar({
 
         {/* Market hours */}
         <div
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-xs font-mono text-muted-foreground"
+          className="flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-xs font-mono text-muted-foreground"
           title="Market hours (NSE/BSE IST)"
         >
           <Clock className="w-4 h-4" />
@@ -145,7 +145,7 @@ export function TopBar({
         <div className="relative">
           <button
             onClick={() => setShowPaletteMenu(!showPaletteMenu)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
+            className="flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
             title="Switch palette"
           >
             <Palette className="w-4 h-4" />
@@ -184,7 +184,7 @@ export function TopBar({
         {/* Power save toggle */}
         <button
           onClick={() => onPowerSaveChange?.(!powerSave)}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-all duration-200 ${
+          className={`flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg border transition-all duration-200 ${
             powerSave
               ? 'bg-[var(--current-accent)]/20 border-[var(--current-accent)]/50 text-[var(--current-accent)]'
               : 'bg-white/5 border-[var(--glass-border)] text-muted-foreground hover:text-foreground'
@@ -198,7 +198,9 @@ export function TopBar({
         <div className="relative">
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
+            aria-label={userName}
+            aria-expanded={showUserMenu}
+            className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
           >
             <div className="w-6 h-6 rounded-full bg-[var(--current-accent)]/20 border border-[var(--current-accent)]/50" />
             <span className="text-sm font-medium hidden sm:inline">{userName}</span>

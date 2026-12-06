@@ -61,7 +61,7 @@ def require_explicit_permission() -> None:
 class FixtureStock:
     symbol: str
     sector: str | None
-    shape: str  # rise, rise_slow, fall, fall_slow, chop, rise_no_history
+    shape: str  # rise, rise_slow, fall, fall_slow, chop, chop_drift, rise_no_history
     base: float
 
 
@@ -71,6 +71,9 @@ STOCKS = (
     FixtureStock("E2EDNA", "E2E Fixture Sector Two", "fall", 800.0),
     FixtureStock("E2EDNB", "E2E Fixture Sector Two", "fall_slow", 300.0),
     FixtureStock("E2ECHOP", "E2E Fixture Sector One", "chop", 200.0),
+    # A slight rise under a wide wave: a direction, but an efficiency ratio far below 0.30, so the
+    # chop gate gives "choppy". No sector, so the sector figures are unchanged.
+    FixtureStock("E2EWAVE", None, "chop_drift", 400.0),
     FixtureStock("E2ENOHIST", None, "rise_no_history", 150.0),
 )
 SYMBOLS = {s.symbol for s in STOCKS}
@@ -79,9 +82,10 @@ SYMBOLS = {s.symbol for s in STOCKS}
 def _price(stock: FixtureStock, minute: int) -> float:
     """The close at `minute` (0 = 09:15): a drift plus a wave, so swings and breaks form."""
     drift = {"rise": 0.00015, "rise_slow": 0.0001, "fall": -0.00015, "fall_slow": -0.0001,
-             "chop": 0.0, "rise_no_history": 0.00015}[stock.shape]  # fmt: skip
+             "chop": 0.0, "chop_drift": 0.00003,
+             "rise_no_history": 0.00015}[stock.shape]  # fmt: skip
     # The wave is steeper than the drift, so the price turns and leaves swings to break.
-    wave = 0.004 if stock.shape == "chop" else 0.002
+    wave = 0.004 if stock.shape in ("chop", "chop_drift") else 0.002
     return stock.base * (1 + drift * minute + wave * math.sin(2 * math.pi * minute / 30))
 
 

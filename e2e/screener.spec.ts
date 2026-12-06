@@ -100,13 +100,19 @@ test('find a stock: its rank, or why it is on neither board', async ({ page }) =
   await login(page, E2E_USERS.pm)
   await page.goto('/screener')
   const finder = page.getByRole('region', { name: 'Find a stock' })
-  await expect(finder).toContainText('2 stocks are on neither board this minute.')
+  await expect(finder).toContainText('3 stocks are on neither board this minute.')
   await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText('insufficient data: 1')
 
   await finder.getByRole('searchbox', { name: 'Symbol' }).fill('chop')
   const results = finder.getByRole('list', { name: 'Matching stocks' })
   await expect(results).toContainText('E2ECHOP')
   await expect(results).toContainText('On neither board: no clear direction')
+
+  // Phase g2 (T1): a stock with a direction but an efficiency ratio under 0.30 is "choppy".
+  await finder.getByRole('searchbox', { name: 'Symbol' }).fill('wave')
+  await expect(results).toContainText('E2EWAVE')
+  await expect(results).toContainText('On neither board: choppy')
+  await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText('choppy: 1')
 
   await finder.getByRole('searchbox', { name: 'Symbol' }).fill('e2edn')
   await expect(results.getByRole('listitem')).toHaveCount(2)
@@ -160,7 +166,7 @@ test('the overview: breadth, the scatter with the unplotted counted, and sectors
   await expect(breadth).toContainText('Advancing')
   const scatter = page.getByRole('region', { name: 'Every stock: move and strength' })
   // E2ENOHIST has no daily ATR or previous close, so no move: counted, not put at zero.
-  await expect(scatter.getByRole('img')).toHaveAttribute('aria-label', /^5 stocks plotted .* 1 without a move or a score are not plotted/)
+  await expect(scatter.getByRole('img')).toHaveAttribute('aria-label', /^6 stocks plotted .* 1 without a move or a score are not plotted/)
   await expect(scatter).toContainText('Not plotted (no move or no score yet): 1 stock.')
   await expect(scatter.getByRole('link', { name: 'E2EUPA' })).toBeVisible()
 
@@ -179,6 +185,9 @@ test('the method page is the method document, tables and all', async ({ page }) 
   // Phase (f): the optional hand-off, off by default, and what it never does.
   await expect(page.getByRole('heading', { level: 3, name: '8. Hand-off to the strategy agents (optional)' })).toBeVisible()
   await expect(page.getByText('The hand-off never places an order.')).toBeVisible()
+  // Phase g2 (P3): the alert rules, on the page as well as in the code.
+  await expect(page.getByRole('heading', { level: 3, name: '9. Alerts (optional)' })).toBeVisible()
+  await expect(page.getByText(/At most `?screener_alert_hourly_cap`? alerts \(default 12\)/)).toBeVisible()
 })
 
 test('the journal: add a trade linked to the board, close it, see it on the calendar, remove it', async ({ page }) => {

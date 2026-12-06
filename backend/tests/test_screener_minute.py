@@ -573,9 +573,13 @@ def fresh_screener(tmp_path: Path, monkeypatch):
 
 
 async def test_with_nothing_screened_the_api_says_so_and_shows_no_prices(
-    client, viewer, fresh_screener, monkeypatch
+    client, viewer, fresh_screener, monkeypatch, db_session_factory
 ):
     monkeypatch.setattr(get_settings(), "screener_minute", "off")
+    # A listed stock with no session screened yet: no bars, said in words, nothing made up.
+    await _list(db_session_factory, ("UPCO", "Autos"))
+    detail = await client.get("/api/v1/screener/symbol/UPCO", headers=viewer)
+    assert detail.status_code == 404 and "No bars for this stock yet" in detail.text
     status = (await client.get("/api/v1/screener/status", headers=viewer)).json()
     assert status["state"] == "off" and status["disclaimer"] == DISCLAIMER
 

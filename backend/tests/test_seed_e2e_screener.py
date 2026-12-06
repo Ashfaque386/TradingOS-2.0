@@ -26,7 +26,7 @@ def test_every_fixture_symbol_is_marked_as_a_fixture():
     assert "not market data" in seed.SOURCE
 
 
-def test_the_fixture_gives_two_bullish_two_bearish_and_two_off_board():
+def test_the_fixture_gives_two_bullish_two_bearish_and_three_off_board():
     results = {}
     for stock in seed.STOCKS:
         bars = bars_from_candles(seed.fixture_candles(stock, DAY), DAY)
@@ -41,6 +41,10 @@ def test_the_fixture_gives_two_bullish_two_bearish_and_two_off_board():
         "E2EDNB",
     }
     assert results["E2ECHOP"].state == "no_direction"
+    # A direction, but the chop gate (efficiency ratio below 0.30) holds it off both boards.
+    assert results["E2EWAVE"].state == "choppy"
+    assert results["E2EWAVE"].direction == 1
+    assert (results["E2EWAVE"].efficiency_ratio or 1) < 0.30
     assert results["E2ENOHIST"].state == "insufficient_data"
     # A fixture has no 20 past sessions: those components are named missing, never made up.
     assert set(results["E2EUPA"].missing) == {"OI", "volume"}

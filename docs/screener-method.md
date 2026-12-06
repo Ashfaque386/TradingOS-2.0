@@ -173,3 +173,31 @@ day's **final** board, and only if it was built from full data:
 Nothing more happens on its own. Paper trading needs the usual promotion and approval; live trading
 needs the go-live gate, the approvals and the master switch; and every order still passes the
 safety layer. The hand-off never places an order.
+
+## 9. Alerts (optional)
+
+Sent only to the notification channels that tick **Screener alerts (analytics)** in Settings >
+Notification channels (the `scanner` alert level). A channel saved for the first time does not
+get it. After each minute's board there are two kinds:
+
+- **Entered the top N.** A stock ranked **N** or better on the bullish or bearish board that was
+  not in that board's top N on the previous board (`screener_alert_top_n`, default 5).
+- **Reached an order block.** A stock you watch (the Watch toggle on its Order Block chart) whose
+  price came back into one of its blocks this minute (`fresh` → `tested`), or went through it
+  (→ `mitigated`).
+
+Rules, so a channel hears what is new and is not flooded:
+
+- The first board of the day only primes: nothing is sent for what was already true at 09:16, or
+  for a stock's blocks the first time it is seen (a stock just added to the watchlist). A restart
+  primes again in the same way.
+- Once per stock a day for each board's top N, and once for each block.
+- At most `screener_alert_hourly_cap` alerts (default 12) in any 60 minutes; watched stocks'
+  block alerts go first. The alert that reaches the cap says so, and the rest that hour are not
+  sent (the boards still show them).
+- A board built from partial data sends nothing, and the next full board is compared with the last
+  full one.
+- What was sent today and when is kept across a restart (in Redis), so a restart neither repeats
+  an alert nor resets the cap.
+
+Every alert says it is analytics, not investment advice, and that nothing was traded.

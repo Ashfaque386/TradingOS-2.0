@@ -758,6 +758,31 @@ The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
   hand-off strategy; no provider.
 - **Rollback:** set `screener_snapshot_keep_days` high; the rest is additive.
 
+### Phase g2 — hygiene, docs and the first-session runbook (done, 2026-12-06)
+
+- **P3:** `docs/screener-method.md` section 9 states the alert rules (the two kinds, priming, dedupe,
+  the hourly cap, partial boards, the memory across a restart); the Method page copy is regenerated.
+- **T1:** the browser fixture (`backend/scripts/seed_e2e_screener.py`) gains `E2EWAVE`, a slight
+  rise under a wide wave: a direction, an efficiency ratio of about 0.06, so "choppy". It has no
+  sector, so the sector figures are unchanged. `screener.spec.ts` checks the word in Find a stock.
+- **T2:** coverage missed lines that ran because SQLAlchemy's async session runs on greenlets and
+  coverage stopped tracing a coroutine after its first database await. `pyproject.toml` now sets
+  `[tool.coverage.run] concurrency = ["greenlet", "thread"]`; `api/routes/screener.py` is 100%, with a
+  new test for a listed stock with no bars yet.
+- **T3:** already fixed by `9c63e20` (2026-12-05); the archive and scheduler tests pass here, where
+  `chattr +a` works, with none skipped.
+- **T4:** the top bar fits 360–390 px phones: tighter padding and gaps below `sm`, every control kept
+  (each at least 30 px wide). The account button is now named by the user's name on a phone too,
+  where its text is hidden. Spec: `engine-alerts.spec.ts`, "on a phone".
+- **T5:** `scripts/e2e-stack.sh up|down|status` starts the browser stack as CI does (migrate, seed,
+  every variable). Its encrypted stores live in `backend/secrets/e2e/` with a fresh key; `down` deletes
+  only that folder. It refuses a database not on this machine. In `e2e/README.md`.
+- **O2:** `docs/runbooks/screener-first-session.md`, run against the local stack where no broker is
+  needed. Found on the way: before 09:15 the status says "Market closed" even without a broker (the
+  runbook says so), and Settings' channel setup said a first save turns on "every alert level";
+  since phase (e) it is every level but Screener alerts, and the text now says so.
+- **D4:** not built; it needs NSE downloads, decision O4.
+
 ---
 
 ## 7. Unverified items and known limits

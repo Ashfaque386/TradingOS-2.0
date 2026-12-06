@@ -55,6 +55,39 @@ test('the top bar counts open alerts from any page and leads to the panel', asyn
   await expect(page.getByRole('region', { name: 'Engine alerts' })).toBeVisible()
 })
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the top bar fits a 390 px phone with every control on screen and named', async ({ page }) => {
+    runSeedScript('seed_e2e_engine_alerts.py') // the alerts chip too: the widest the bar gets
+
+    await login(page, E2E_USERS.risk)
+    await expect(page.getByTestId('engine-alerts-chip')).toBeVisible({ timeout: 15_000 })
+    const bar = page.locator('header.shell-topbar')
+    const clipped = await bar.evaluate((header) => header.scrollWidth - header.clientWidth)
+    expect(clipped).toBeLessThanOrEqual(0)
+
+    const controls = [
+      bar.getByRole('button', { name: 'Open command palette' }),
+      page.getByTestId('engine-alerts-chip'),
+      bar.getByRole('button', { name: 'Switch palette' }),
+      bar.getByRole('button', { name: 'Power save mode' }),
+      bar.getByRole('button', { name: E2E_USERS.risk.email, exact: true }),
+    ]
+    for (const control of controls) {
+      await expect(control).toBeVisible()
+      const box = await control.boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+      expect(box!.width).toBeGreaterThanOrEqual(24) // WCAG 2.2 AA target size
+    }
+
+    await bar.getByRole('button', { name: E2E_USERS.risk.email, exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible()
+  })
+})
+
 test('an auditor can read the alerts too, and nothing on the panel changes them', async ({ page }) => {
   const { symbol } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 

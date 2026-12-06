@@ -107,6 +107,9 @@ commits, reported and approved like (a)–(f).
 
 ### Phase g2 — hygiene, docs and the first-session runbook (P3, T1–T5, D4, O2) · about 2 days
 
+**Done 2026-12-06, except D4**, which waits on O4 (details in `docs/orderblock-analysis.md`, phase
+g2). T3 needed no code: `9c63e20` (2026-12-05) had already fixed it.
+
 - **Scope:** alert rules on the Method page; the test fixes T1–T3; the top bar at 390 px; the
   local-stack script; the weekly NSE format check (only if O4 allows downloads); and
   `docs/runbooks/screener-first-session.md`: what to switch on, what each status means, what to

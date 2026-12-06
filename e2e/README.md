@@ -148,7 +148,22 @@ build.
 
 ## Running locally
 
-You need, running locally (not via Docker):
+With Postgres (a `tradingos` role and database) and Redis running, one command does steps 1 and 3-5
+below as CI does, with every variable CI sets:
+
+```
+scripts/e2e-stack.sh up      # migrate, seed, start the backend (:8000) and frontend (:3010)
+npx playwright test          # or one file: npx playwright test e2e/screener.spec.ts
+scripts/e2e-stack.sh down    # stop both
+```
+
+It refuses a database that is not on this machine. Its encrypted stores (broker credentials, LLM keys,
+notification channels) live in `backend/secrets/e2e/` with a key made at each start, and `down`
+deletes that folder, so a file left by an earlier run with another key cannot break the next one,
+and the default store files under `backend/secrets/` are never written. Logs are in
+`$TMPDIR/tradingos-e2e` (`E2E_LOG_DIR` to change).
+
+By hand, you need, running locally (not via Docker):
 
 1. **Postgres** with a `tradingos` database and a `tradingos` role
    (`postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos`),

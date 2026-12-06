@@ -156,6 +156,11 @@ filterwarnings = [
     "ignore::jwt.warnings.InsecureKeyLengthWarning",
 ]
 
+[tool.coverage.run]
+# SQLAlchemy's async session runs on greenlets; without "greenlet" coverage stops tracing a
+# coroutine after its first database await, so lines that ran are reported as missed.
+concurrency = ["greenlet", "thread"]
+
 [tool.tradingos.coverage]
 # Per-module coverage floors, enforced by scripts/check_coverage.py from the
 # coverage.json the CI pytest step writes (docs/phase20-old-vs-new-comparison.md

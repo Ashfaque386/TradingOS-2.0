@@ -1,0 +1,137 @@
+# The Screener's first live session
+
+The minute Screener (Screener > Liquidity Board, Order Block Chart, Market Overview) has only run on
+fixture candles and recorded test data. This runbook is its first pass on a real session: what to switch
+on, what each status means, what to check at 09:16, 09:30, mid-session and after 15:30, and how to
+switch everything off. It closes item O2 of `docs/screener-gaps-plan-2026-12-06.md`.
+
+**The Screener is analytics, not investment advice, and it places no order.** It reads quotes and
+candles; nothing in it calls an order method or `create_order_intent`, or changes a risk limit
+(`backend/tests/test_screener_import_closure.py`). Leave the strategy hand-off off for this pass (step
+1.4).
+
+The method (every formula and constant) is `docs/screener-method.md`, also at Screener > Method.
+
+## What you need
+
+| | |
+|---|---|
+| A trading day | Monday to Friday, not an NSE holiday (Settings > NSE holidays). Start by 09:00 IST, and come back at about 15:45. |
+| A broker | Zerodha or Upstox, connected **today** in Settings > Brokers. Both end the session each morning around 06:00 IST, so log in again before 09:15. |
+| The stack | on the current `main` (see `docs/runbooks/first-session.md`, Part 0). |
+| Optional | a notification channel, for step 1.3. |
+
+Write what you see into **Record** at the end as you go.
+
+## 1. Before 09:15: switch on
+
+1. **The F&O universe.** Settings > F&O universe should list the stocks and their sectors, refreshed
+   today: the job runs at 08:20 IST, and once shortly after the backend starts, from NSE's published
+   files (cross-checked against Upstox's instrument master when Upstox is connected). If the list is
+   empty or the refresh failed, the page says why; the Screener stays **Idle** ("The F&O universe is
+   not loaded") until it is there.
+2. **The switch.** Settings > Operating values > `screener_minute`: **On**. It is off by default.
+3. **Alerts (optional).** Settings > Notification channels: tick **Screener alerts (analytics)** on
+   the channel that should get them, then **Send test message**. A channel saved for the first time gets every level except this one. The
+   defaults are 5 for the top N (`screener_alert_top_n`) and at most 12 an hour
+   (`screener_alert_hourly_cap`); the rules are in Screener > Method, section 9.
+4. **The hand-off: leave it off.** `screener_handoff` stays **Off** for the first session. Switch it on
+   only once you have looked at a few days' boards, and only with an LLM provider configured (without
+   one it does nothing, by design).
+5. **Retention.** `screener_snapshot_keep_days` (90) decides how many days of per-minute snapshot
+   files are kept. The session files are always kept, and backed up nightly.
+
+## 2. What the status line says
+
+Screener > Liquidity Board shows the state at the top (the same as `GET /api/v1/screener/status`):
+
+| Shown | State | Means | Do |
+|---|---|---|---|
+| Switched off | `off` | `screener_minute` is off | Step 1.2 |
+| No broker connected | `no_broker` | no broker credentials, or a key that was never logged in | Settings > Brokers |
+| Broker session expired | `token_expired` | the morning expiry (about 06:00 IST) | Log in again in Settings > Brokers |
+| Market closed | `closed` | outside every session (holidays have none; special sessions in Settings count) | Nothing |
+| Preparing | `preparing` | the first sweep of the day: loading the universe and its futures | Wait a few seconds |
+| Idle | `idle` | no F&O universe loaded | Step 1.1 |
+| Live | `running` | sweeping quotes every 5 s; a board each minute, 5 s after the minute | Nothing |
+
+Nothing is computed in any state but **Live**; the page then says why in words and shows no made-up
+price.
+
+**Before 09:15 the line says "Market closed" even with no broker or an expired login**: the session
+clock is checked first, the broker only from the session's start. So check Settings > Brokers yourself
+before the open (connected today), rather than trusting "Market closed" at 09:00. (Seen on the local
+stack, 2026-12-06: switched on, a Sunday, no broker: "Market closed".)
+
+## 3. During the session
+
+### At 09:16
+
+- The state is **Live**, and the first board has been written ("Waiting for the first board" is gone).
+- Every stock is off both boards with "warming up": scores start at 09:30, after 15 one-minute bars.
+  The notice says so.
+- Search a few stocks you know in **Find a stock**: each shows a reason, never a score yet.
+- **Market Overview**: breadth (advancers and decliners) against what your broker's terminal shows.
+- Note how long the first board took to appear after 09:16:05, and any "partial data" notice (more
+  than 20% of the universe with stale quotes).
+
+### At 09:30 and 09:35
+
+- Both boards fill (up to 20 each). Expect "Not computed: OI, volume" on every row for the first 20
+  sessions: those two components need 20 kept sessions of history
+  (`RVOL_SESSIONS`, `OI_SESSIONS`), and the board says so rather than guess. The other three
+  components (momentum, price action, volatility) are scored from today and the daily candles.
+- Open the **Order Block Chart** for the top bullish and top bearish stock. Compare the candles with
+  your broker's 1-minute chart: open, high, low and close of three or four candles, and the volume.
+- Choppy stocks (efficiency ratio under 0.30) and stocks with no clear direction are off both boards
+  with that reason.
+
+### Mid-session (around 12:00 and 14:00)
+
+- The board's time advances every minute.
+- **Stale** stocks (no quote for more than 2 minutes) are left off; a few are normal (a halted stock,
+  a thin one). Many at once usually means the broker's quote calls are failing: check the backend log
+  for `screener` warnings and the broker's own status.
+- If alerts are on: what arrived, against Method section 9 (once per stock a day per board, at most the
+  hourly cap, the cap's own alert says so).
+
+## 4. After 15:30
+
+At the first close-job firing after the last session (every 5 minutes; by about 15:35):
+
+- The board is labelled **Final board of** today, "Not live": rebuilt from the broker's official
+  1-minute candles.
+- A session file exists: `data_lake/screener/sessions/YYYY-MM-DD.json` (in the backend container:
+  `docker exec TradingOS-2.0-Backend ls data_lake/screener/sessions`).
+- If the backend was restarted after 15:30, the next firing rebuilds the same final board (marked
+  `recovered`) as long as the broker is still connected.
+
+That evening (18:20 IST) old snapshot files are pruned; nightly, the lake backup includes the session
+files. Neither needs anything from you.
+
+## 5. Switching off
+
+- **Everything:** Settings > Operating values > `screener_minute`: **Off**. Sweeps and boards stop at
+  once; the last board stays on screen labelled "Not live". Kept sessions stay for the baselines.
+- **Alerts only:** untick **Screener alerts (analytics)** on each channel.
+- **The hand-off only:** `screener_handoff`: **Off**. Strategies it already made stay, like any
+  other, and can be deprecated in Strategies.
+
+None of these touches the paper or live trading engines, the kill switches or any risk limit.
+
+## Record
+
+| Check | Time (IST) | Result | Notes |
+|---|---|---|---|
+| Universe loaded, stocks and sectors | | | |
+| State Live by 09:15 | | | |
+| First board written | | | delay after 09:16:05 |
+| Scores from 09:30 | | | |
+| Candles match the broker's chart (4 candles, 2 stocks) | | | |
+| Stale or partial-data notices | | | how many, when |
+| Alerts received and within the rules | | | |
+| Final board and session file after 15:30 | | | |
+| Anything that looked wrong | | | |
+
+Put the findings into `docs/screener-gaps-plan-2026-12-06.md` (O2) and, for anything wrong, a new row
+in its inventory.
