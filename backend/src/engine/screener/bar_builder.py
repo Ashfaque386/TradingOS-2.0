@@ -15,7 +15,7 @@ Nothing is made up:
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -181,9 +181,15 @@ def bars_from_candles(candles: Iterable[CandleLike], day: date) -> list[Bar]:
 
 
 def merge_session(official: Sequence[Bar], sampled: Sequence[Bar]) -> list[Bar]:
-    """One bar per minute: the official candle where there is one, the sampled bar otherwise."""
+    """One bar per minute: the official candle where there is one, the sampled bar otherwise. A
+    cash stock's official candle has no OI, so it keeps the futures OI the sampled bar recorded
+    for that minute."""
     by_minute = {b.ts: b for b in sampled}
-    by_minute.update({b.ts: b for b in official})
+    for bar in official:
+        held = by_minute.get(bar.ts)
+        if not bar.oi and held is not None and held.oi:
+            bar = replace(bar, oi=held.oi)
+        by_minute[bar.ts] = bar
     return [by_minute[k] for k in sorted(by_minute)]
 
 

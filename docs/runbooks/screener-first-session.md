@@ -108,6 +108,8 @@ At the first close-job firing after the last session (every 5 minutes; by about 
   `docker exec TradingOS-2.0-Backend ls data_lake/screener/sessions`).
 - If the backend was restarted after 15:30, the next firing rebuilds the same final board (marked
   `recovered`) as long as the broker is still connected.
+- The session file's bars carry each minute's futures OI (the 7th value of a bar row) for the minutes
+  the Screener sampled live: the validation replay (`docs/screener-validation.md`) needs it.
 
 That evening (18:20 IST) old snapshot files are pruned; nightly, the lake backup includes the session
 files. Neither needs anything from you.

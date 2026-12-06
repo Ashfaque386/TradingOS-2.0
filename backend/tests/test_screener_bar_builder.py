@@ -141,6 +141,25 @@ def test_official_candles_win_over_sampled_bars_minute_by_minute():
     ]
 
 
+def test_an_official_cash_candle_keeps_the_futures_oi_its_sampled_minute_recorded():
+    """Cash candles carry no OI (0 or none), so the merged bar keeps the minute's futures OI from
+    the sampled bar: a kept session can be replayed with the OI the score saw (phase g4)."""
+    sampled = [Bar(minute(i), 10.0, 10.0, 10.0, 10.0, 1.0, 500.0 + i) for i in (1, 2, 3)]
+    official = [
+        Bar(minute(0), 11.0, 11.0, 11.0, 11.0, 2.0),
+        Bar(minute(1), 11.0, 11.0, 11.0, 11.0, 2.0, 0.0),
+        Bar(minute(2), 11.0, 11.0, 11.0, 11.0, 2.0),
+        Bar(minute(3), 11.0, 11.0, 11.0, 11.0, 2.0, 900.0),  # an OI of its own wins
+    ]
+    merged = merge_session(official, sampled)
+    assert [(b.close, b.oi) for b in merged] == [
+        (11.0, None),
+        (11.0, 501.0),
+        (11.0, 502.0),
+        (11.0, 900.0),
+    ]
+
+
 def test_session_minute_is_by_the_clock_in_ist():
     assert session_minute(minute(0)) == 0
     assert session_minute(datetime(2026, 12, 4, 9, 59, tzinfo=IST)) == 44

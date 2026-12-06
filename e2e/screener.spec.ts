@@ -188,6 +188,10 @@ test('the method page is the method document, tables and all', async ({ page }) 
   // Phase g2 (P3): the alert rules, on the page as well as in the code.
   await expect(page.getByRole('heading', { level: 3, name: '9. Alerts (optional)' })).toBeVisible()
   await expect(page.getByText(/At most `?screener_alert_hourly_cap`? alerts \(default 12\)/)).toBeVisible()
+
+  // Phase g4 (V1): how the method is validated, and where the results are written.
+  await expect(page.getByRole('heading', { level: 3, name: '10. Validation' })).toBeVisible()
+  await expect(page.getByRole('region', { name: /^Table: Measure, Definition/ })).toContainText('Rank IC')
 })
 
 test('the journal: add a trade linked to the board, close it, see it on the calendar, remove it', async ({ page }) => {

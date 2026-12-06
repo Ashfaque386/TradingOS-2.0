@@ -427,15 +427,18 @@ class MinuteScreener:
                 logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
         self.status.baselines_ready = True
 
-    def backfill_days(self, day: date) -> list[date]:
-        """The trading days, oldest first, among the last `BACKFILL_SESSIONS` before `day` that
-        have no session file. Holidays are skipped by the NSE calendar; a day the broker turns out
-        to have no candles for is simply not written."""
+    def backfill_days(
+        self,
+        day: date,
+        sessions: int = BACKFILL_SESSIONS,
+        lookback_days: int = BACKFILL_LOOKBACK_DAYS,
+    ) -> list[date]:
+        """The trading days, oldest first, among the last `sessions` before `day` (searched over
+        `lookback_days` calendar days) that have no session file. Holidays are skipped by the NSE
+        calendar; a day the broker turns out to have no candles for is simply not written."""
         recent: list[date] = []
         cursor = day - timedelta(days=1)
-        while len(recent) < BACKFILL_SESSIONS and cursor >= day - timedelta(
-            days=BACKFILL_LOOKBACK_DAYS
-        ):
+        while len(recent) < sessions and cursor >= day - timedelta(days=lookback_days):
             if is_nse_trading_day(cursor):
                 recent.append(cursor)
             cursor -= timedelta(days=1)
@@ -481,12 +484,19 @@ class MinuteScreener:
                 logger.warning("screener.backfill_oi_failed", symbol=member.symbol, error=str(exc))
         return out
 
-    async def backfill_history(self, reader: QuoteReader, day: date) -> int:
+    async def backfill_history(
+        self,
+        reader: QuoteReader,
+        day: date,
+        sessions: int = BACKFILL_SESSIONS,
+        lookback_days: int = BACKFILL_LOOKBACK_DAYS,
+    ) -> int:
         """Writes a session file, marked `backfilled`, for each of the last 21 trading days the
         store lacks: every stock's official 1-minute cash candles (for the volume baseline) and,
         where it can be known exactly, the closing futures OI. Never overwrites a session file.
-        Returns the number of days written. Read-only at the broker, through its rate limiter."""
-        days = self.backfill_days(day)
+        Returns the number of days written. Read-only at the broker, through its rate limiter.
+        The validation download (screener_validation) asks for more sessions, into its own store."""
+        days = self.backfill_days(day, sessions, lookback_days)
         if not days or not self.members:
             return 0
         oi = await self._backfill_oi(reader, day, days)
@@ -559,14 +569,18 @@ class MinuteScreener:
         for member in self.members:
             state = self.symbols[member.symbol]
             quote = quotes.get(member.symbol)
+            state.oi_now = futures_oi(member, quotes)
             # A quote the exchange last stamped minutes ago (a halted stock, a frozen feed) is not
             # a new sample: the stock gets no bar for the minute and goes stale on the board.
+            # The bar keeps the minute's last futures OI, so a kept session can be replayed with
+            # the OI the score saw (validation, docs/screener-validation.md).
             if quote is not None and (
                 quote.exchange_time is None or quote.exchange_time >= stale_before
             ):
-                state.builder.add(QuoteSample(now, quote.last_price, quote.day_volume))
+                state.builder.add(
+                    QuoteSample(now, quote.last_price, quote.day_volume, state.oi_now)
+                )
                 state.last_sample_at = now
-            state.oi_now = futures_oi(member, quotes)
         self.status.last_sweep_at = _iso(now)
 
     # -- every minute --

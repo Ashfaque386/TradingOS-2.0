@@ -8,6 +8,7 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
 - The journal and the scanner alerts (phase (e)) are held to the same: they load none of those
   modules and never name an order method.
 - The service's own source never names an order method, and the reader it holds has none.
+- The validation harness (phase g4) is held to the same as the board.
 - The hand-off to the strategy agents (phase (f)) and the scheduler that calls it load the strategy
   pipeline, which loads two pure gate evaluators (the go-live readiness gate and the correlation
   constraint: functions that can only say no). Nothing else under src.engine.risk, and none of the
@@ -29,6 +30,7 @@ from src.orchestration import (
     screener_journal,
     screener_minute,
     screener_minute_scheduler,
+    screener_validation,
 )
 from src.orchestration.screener_minute import QuoteReader
 
@@ -111,6 +113,7 @@ def test_the_pure_screener_engine_loads_no_broker_and_no_orchestration():
         "src.orchestration.screener_alerts",
         "src.orchestration.screener_journal",
         "src.orchestration.screener_handoff",
+        "src.orchestration.screener_validation",
         "src.api.routes.screener",
         "src.api.routes.screener_journal",
     ],
@@ -132,6 +135,7 @@ def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
         "src.orchestration.screener_minute",
         "src.orchestration.screener_alerts",
         "src.orchestration.screener_journal",
+        "src.orchestration.screener_validation",
         "src.api.routes.screener",
         "src.api.routes.screener_journal",
     ):
@@ -146,6 +150,7 @@ def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
         screener_alerts,
         screener_journal,
         screener_handoff,
+        screener_validation,
     ],
 )
 def test_the_service_never_names_an_order_method(module):

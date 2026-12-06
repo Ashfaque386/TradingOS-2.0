@@ -110,7 +110,7 @@ fill in after 20 sessions.
 |---|---|
 | Every 5 s in a session | Sweep (quotes → bars) |
 | Minute close + 5 s | Analyse every stock (on a worker thread), rank, write the snapshot to Redis (`screener:latest`) and append it to `data_lake/screener/snapshots/YYYY/MM/DD.ndjson` |
-| After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines) |
+| After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines). Each sampled minute's bar keeps the futures OI (near + next) last read in it, so the session can be replayed with the OI the score saw (section 10). |
 | The first sweep of a day, after the daily baselines | **History backfill.** For each of the last **21** trading days with no kept session, fetch every stock's official 1-minute cash candles from the broker and keep them as that day's session, marked `backfilled` (the volume baseline needs 20 sessions, the OI baseline 21). The closing futures OI (near + next month) is kept only for days after the last expiry, known by today's third month having traded that day: before it the then near month has expired and is no longer in the broker's list, so those days have no OI and nothing is put in its place. Read-only, at the broker's history rate (Kite 3 a second), never over a kept session; a broker with no history leaves the inputs missing. |
 | A restart after the close | The next close-job firing finds the day's session not kept, loads that day's universe and baselines, takes one quote for the closing futures OI, and builds the same final board from the official candles. It is marked `recovered`, and is built once. It needs the switch on and a connected broker; a day with no session (a holiday) has nothing to recover. |
 | 18:20 IST nightly | Delete snapshot files older than `screener_snapshot_keep_days` (default **90**, Settings > Operating values). Session files are never deleted, and the nightly data-lake backup copies and checks them. |
@@ -202,3 +202,27 @@ Rules, so a channel hears what is new and is not flooded:
   an alert nor resets the cap.
 
 Every alert says it is analytics, not investment advice, and that nothing was traded.
+
+## 10. Validation
+
+Whether any of this predicts anything is measured offline, never assumed. `backend/scripts/validate_screener.py`
+replays kept sessions through the same `analyze` the live board runs, giving the score at each
+minute only the bars up to that minute, and writes `docs/screener-validation.md`, negative results
+included. Nothing is scheduled and nothing changes on the board.
+
+| Measure | Definition |
+|---|---|
+| Forward return | Close **15** and **30** minutes after the scored minute (the last bar at or before then) minus the scored close, in daily ATRs, signed by the score's direction. Inside the session only; none when the bars stop first. |
+| Rank IC | Spearman correlation, across the stocks ranked at one minute (at least **10**), between the total score (or one component) and the signed forward return. A day's IC is the mean of its minutes'; reported as the mean over days with a t statistic over days, by month, and for the last third of the sessions alone. |
+| Chop gate | Among stocks with a direction: mean signed forward return of those kept (efficiency ratio at or above the threshold) minus those dropped, for thresholds **0.05 to 0.60**. A threshold is chosen on the first two thirds of the sessions (largest spread, at least **5%** of stocks on each side) and checked on the last third. |
+| Order block | From the close of the first test: does price go **0.5** 1-minute ATRs the block's way before trading **0.5** ATRs past its far edge? A bar doing both is a miss. |
+| Sweep | From the close back inside: does price go **0.5** ATRs away from the level before trading beyond the sweep's extreme? |
+| Baselines | The same race from a random zone of the same width the same bar trades into (order blocks), and with the same distances from random bars of the same session (both); **10** draws per event, seeded. Hit rates carry Wilson 95% intervals. |
+
+A session kept by the live job is replayed with the baselines it used. A backfilled or downloaded
+one is given baselines rebuilt the same way from the sessions before it, with daily candles
+downloaded or, failing that, aggregated from its minute bars (labelled "derived": the official
+close can differ slightly). The OI input is measured only on sessions whose bars carry the minute's
+futures OI (kept from phase g4 on); elsewhere the score runs without it, as it does live.
+Weights and thresholds were set before any of this data, so the ICs are out of sample for them;
+changing them is a separate, documented decision.

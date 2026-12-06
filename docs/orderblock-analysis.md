@@ -812,6 +812,40 @@ The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
   by its NFO token and the whole backfill within 3 history calls a second (fake clock).
   `tests/test_fo_universe.py`: the Kite cross-check is used and named, only with a valid session.
 
+### Phase g4 — the validation harness (code done, 2026-12-06; the run waits for sessions)
+
+- **V1, the measurements** (`src/engine/screener/validation.py`, pure): forward returns at 15 and
+  30 minutes in daily ATRs, signed by the score's direction; per-minute Spearman rank IC for the
+  total score and each component, averaged per day, t over days, by month and for the last third;
+  the direction's hit rate; the chop gate's follow-through spread for thresholds 0.05 to 0.60,
+  chosen on the first two thirds and checked on the rest; the event studies of 2.3 (first test of
+  an order block) and 2.5 (reversal after a sweep) as races to half a 1-minute ATR, against a
+  random zone of the same width at the same bar and the same distances from random bars (seeded),
+  with Wilson intervals. The method page has them as section 10.
+- **The replay** (`src/orchestration/screener_validation.py`, run by
+  `backend/scripts/validate_screener.py replay`): every stock and session of a store through
+  `analyze`, the function the live board calls, with the bars up to each scored minute (every 5th
+  by default; `--workers` processes give the same result). A session the live job kept is given
+  the baselines it used; others get baselines rebuilt the live way (volume curve and closing OI
+  from the sessions before, the blocks the replay carried over, daily candles downloaded or
+  derived from the minute bars, labelled). It writes `docs/screener-validation.md` (the 2.12 plan
+  called it `scanner-validation.md`), which says what it could not measure; with no sessions it
+  says "Not run yet", which is what is in the repository now.
+- **The download** (`validate_screener download --sessions 60`): the g3 backfill with a session
+  count and lookback (defaults unchanged for the live job), into its own store
+  (`data_lake/screener-validation`, never the live one), plus each stock's daily candles.
+  Read-only, through the rate limiter: about 15 calls a stock, some 20 minutes at Kite's rate.
+- **Minute OI kept live:** each sampled bar now carries the futures OI (near + next) last read in
+  its minute, and the official cash candle that replaces it after the close keeps that OI. Kept
+  sessions can then be replayed with the OI the score saw; downloaded sessions cannot (expired
+  contracts, O5), so the OI input is measured once about 21 live sessions are kept.
+- **Tests:** `tests/test_screener_validation.py`: a planted signal gives a positive IC and noise
+  about zero (pure, and through the replay with returns dealt to other stocks); the score at a
+  minute is unchanged when later bars change; the same seed gives the same result in one process
+  or two; kept, downloaded, derived and missing baselines; minute OI replayed only where kept; the
+  report's sections and its "not measured" notes; the download into its own store; the script.
+  The import-closure tests cover the harness like the board.
+
 ---
 
 ## 7. Unverified items and known limits

@@ -135,6 +135,12 @@ covers only the days since the last expiry; the days before it wait on expired-c
 
 ### Phase g4 — the validation harness (V1, then V2) · about 4 days of code, then a run
 
+**Code done 2026-12-06; the run waits for sessions** (details in `docs/orderblock-analysis.md`,
+phase g4). `docs/screener-validation.md` says "Not run yet" until there are kept sessions to replay;
+`python -m scripts.validate_screener download --sessions 60` fetches them with a broker connected.
+Live sessions now keep each minute's futures OI, so the OI input becomes measurable once about 21
+of them are kept; downloaded sessions cannot carry it (O5). V2 follows the run.
+
 - **Scope:** `backend/src/engine/screener/validation.py` (pure: rank IC, gate dispersion, event
   studies) and `backend/scripts/validate_screener.py` (replays stored sessions, or 60 downloaded
   ones, through the live code with an injected clock; writes `docs/screener-validation.md`). No

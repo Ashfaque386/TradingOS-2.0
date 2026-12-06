@@ -8,6 +8,7 @@ minute per stock, the boards built each minute, and checks them at chosen minute
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -185,8 +186,11 @@ async def test_a_replayed_session_ranks_the_trends_and_says_why_the_rest_are_off
     reader = FakeReader(_sessions())
     boards = await _replay(screener, reader, 70)
 
-    # the sampled bars are the fixture's bars, minute for minute: nothing added, nothing lost
-    assert screener.session_bars("UPCO") == _sessions()["UPCO"][:70]
+    # the sampled bars are the fixture's bars, minute for minute: nothing added, nothing lost,
+    # and each carries the minute's futures OI (near + next) as last sampled
+    sampled = screener.session_bars("UPCO")
+    assert [replace(b, oi=None) for b in sampled] == _sessions()["UPCO"][:70]
+    assert [b.oi for b in sampled] == [2 * (1_000_000.0 + 1000.0 * i) for i in range(70)]
     # one quote call a sweep for 4 stocks and 8 futures, at the largest batch the brokers take
     assert set(reader.quote_calls) == {(12, 500)}
 
@@ -267,6 +271,12 @@ async def test_after_the_close_the_official_candles_make_the_final_board_and_are
     assert kept is not None and kept["day"] == DAY.isoformat()
     assert len(kept["bars"]["UPCO"]) == len(_sessions()["UPCO"])
     assert kept["closing_oi"]["UPCO"] == 2 * (1_000_000.0 + 1000.0 * 69)
+    # each sampled minute keeps its futures OI (near + next) for the validation replay; the
+    # minutes only the official candles have carry none
+    upco = kept["bars"]["UPCO"]
+    assert upco[5][6] == 2 * (1_000_000.0 + 1000.0 * 5)
+    assert upco[69][6] == 2 * (1_000_000.0 + 1000.0 * 69)
+    assert all(row[6] is None for row in upco[70:])
 
     # the market is closed: the detail is the kept session, analysed as it was for the final board
     detail, source = symbol_detail("UPCO", MinuteScreener(store))
