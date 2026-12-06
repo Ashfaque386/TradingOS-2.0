@@ -2013,9 +2013,12 @@ export const listLlmProviderModels = (provider: string) =>
 
 // ---- Notification channels (write-only secrets) ----
 export type NotificationChannelName = 'telegram' | 'discord' | 'slack'
-export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine'
+export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner'
 export const NOTIFICATION_CHANNELS: NotificationChannelName[] = ['telegram', 'discord', 'slack']
-export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine']
+export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'scanner']
+/** What a channel saved for the first time receives. The Screener's `scanner` alerts are analytics,
+ * not something the system needs a person for: a channel gets them only once they are ticked. */
+export const DEFAULT_ALERT_LEVELS: AlertLevel[] = ALERT_LEVELS.filter((level) => level !== 'scanner')
 export type NotificationChannelStatus = {
   channel: string
   configured: boolean
@@ -2325,9 +2328,22 @@ export type HolidayEntry = {
   // A holiday that falls on a Saturday or Sunday changes nothing: the exchange is shut anyway
   on_weekend: boolean
 }
+// A session NSE announces outside 09:15-15:30 (Muhurat trading, a Saturday DR session), entered in
+// Settings from its circular. Only the Screener's session clock honours it: the trading layer's
+// market hours, which the order path reads, do not change.
+export type SpecialSessionEntry = {
+  date: string
+  weekday: string
+  opens: string // HH:MM, IST
+  closes: string // HH:MM, IST
+  name: string
+  // The day is otherwise a holiday or a weekend
+  on_closed_day: boolean
+}
 export type Holidays = {
   year: number
   holidays: HolidayEntry[]
+  special_sessions: SpecialSessionEntry[]
   // False: neither the calendar file nor Settings lists anything for this year, so its movable holidays are being treated as trading days
   calendar_file_covers_year: boolean
   warning: string | null
@@ -2341,7 +2357,277 @@ export const addNseHoliday = (date: string, name: string) =>
   apiPost<NseHolidayChange>('/api/v1/settings/nse-holidays', { date, name })
 export const removeNseHoliday = (date: string) =>
   apiDelete<NseHolidayChange>(`/api/v1/settings/nse-holidays/${encodeURIComponent(date)}`)
+export type NseSpecialSessionChange = { date: string; opens: string; closes: string; name: string }
+export const addNseSpecialSession = (date: string, opens: string, closes: string, name: string) =>
+  apiPost<NseSpecialSessionChange>('/api/v1/settings/nse-special-sessions', { date, opens, closes, name })
+export const removeNseSpecialSession = (date: string, opens: string) =>
+  apiDelete<NseSpecialSessionChange>(
+    `/api/v1/settings/nse-special-sessions/${encodeURIComponent(date)}/${encodeURIComponent(opens)}`,
+  )
 
+// ---- The F&O universe: NSE's list of F&O underlyings, their lot sizes and sectors ----
+export type FoUnderlying = {
+  symbol: string
+  kind: 'index' | 'stock'
+  name: string
+  lot_size: number | null
+  // The contract month the lot size is for, e.g. "DEC-26"
+  lot_month: string | null
+  // null: an index, or a stock the sector file does not list (unclassified, never guessed)
+  sector: string | null
+  sector_source: string | null
+  sector_as_of: string | null
+  first_seen: string
+  last_seen: string
+}
+export type FoCrossCheck = { source: string; agrees: boolean; missing_there: string[]; only_there: string[] }
+export type FoUniverse = {
+  loaded: boolean
+  // Said when nothing is loaded, or the last refresh failed: never a guess
+  notice: string | null
+  fetch: 'on' | 'off'
+  list_source: string | null
+  list_as_of: string | null
+  list_error: string | null
+  sectors_source: string | null
+  sectors_as_of: string | null
+  sectors_error: string | null
+  indices: number
+  stocks: number
+  unclassified: string[]
+  cross_check: FoCrossCheck | null
+  underlyings: FoUnderlying[]
+}
+export type FoUniverseChange = {
+  indices: number
+  stocks: number
+  added: string[]
+  dropped: string[]
+  unclassified: string[]
+  problems: string[]
+}
+export type FoUniverseFileKind = 'lots' | 'sectors'
+export const getFoUniverse = () => apiGet<FoUniverse>('/api/v1/market-data/fo-universe')
+export const uploadFoUniverseFile = (kind: FoUniverseFileKind, content: string) =>
+  apiPost<FoUniverseChange>(`/api/v1/settings/fo-universe/files/${encodeURIComponent(kind)}`, { content })
+export const refreshFoUniverse = () => apiPost<FoUniverseChange>('/api/v1/settings/fo-universe/refresh', {})
+
+// ---- The minute Screener (analytics, not advice): read-only, every role ----
+export type ScreenerState =
+  | 'off'
+  | 'no_broker'
+  | 'token_expired'
+  | 'closed'
+  | 'starting'
+  | 'preparing'
+  | 'running'
+  | 'idle'
+export type ScreenerStatus = {
+  state: ScreenerState
+  // In words: why nothing is computed, or what is being done
+  detail: string
+  broker: string | null
+  // "regular", or a special session's name, while one is in progress
+  session: string | null
+  universe: number
+  last_sweep_at: string | null
+  last_minute_at: string | null
+  baselines_ready: boolean
+  // Stocks whose quote stopped updating, left off the boards
+  stale: number
+  // More than 20% of the universe stale
+  partial_data: boolean
+  disclaimer: string
+}
+export type ScreenerBoardRow = {
+  rank: number
+  // null: not on this board a minute before
+  previous_rank: number | null
+  symbol: string
+  // null: unclassified, never guessed
+  sector: string | null
+  score: number
+  last_price: number
+  components: Record<string, number | null>
+  // Components that could not be computed, by name
+  missing: string[]
+  efficiency_ratio: number | null
+  rvol: number | null
+}
+export type ScreenerBoard = {
+  status: ScreenerStatus
+  // false: nothing screened yet (empty boards), or a past session's board
+  live: boolean
+  as_of: string | null
+  day: string | null
+  session: { kind: string; name: string | null; closes: string } | null
+  // The session's last board, rebuilt from the official candles after the close
+  final: boolean
+  universe: number
+  stale: number
+  partial_data: boolean
+  baselines_ready: boolean
+  bullish: ScreenerBoardRow[]
+  bearish: ScreenerBoardRow[]
+  // symbol -> why it is on neither board
+  off_board: Record<string, string>
+  disclaimer: string
+}
+export type ScreenerOverviewPoint = {
+  symbol: string
+  sector: string | null
+  // The day's move in daily ATRs
+  x: number | null
+  // Direction times score
+  y: number | null
+  rvol: number | null
+  change: number
+}
+export type ScreenerSectorRow = {
+  sector: string
+  members: number
+  // null: fewer than 3 members with data
+  median_move: number | null
+  advancers_share: number | null
+  mean_strength: number | null
+}
+export type ScreenerOverview = {
+  status: ScreenerStatus
+  live: boolean
+  as_of: string | null
+  day: string | null
+  points: ScreenerOverviewPoint[]
+  breadth: { advancers: number; decliners: number; unchanged: number }
+  sectors: ScreenerSectorRow[]
+  leading: string[]
+  lagging: string[]
+  disclaimer: string
+}
+export type ScreenerOrderBlock = {
+  direction: number
+  status: 'fresh' | 'tested' | 'mitigated'
+  top: number
+  bottom: number
+  event_kind: string
+  has_fvg: boolean
+  // Carried from the previous session: no time today
+  prior_session: boolean
+  formed_at: string | null
+  candle_at: string | null
+  tested_at: string | null
+  mitigated_at: string | null
+}
+export type ScreenerSymbol = {
+  status: ScreenerStatus
+  // "live", or the kept session's day
+  source: string
+  symbol: string
+  as_of: string | null
+  last_price: number
+  vwap: number | null
+  atr_1m: number | null
+  score: {
+    state: string
+    score: number | null
+    direction: number
+    reason: string
+    components: Record<string, number | null>
+    missing: string[]
+    efficiency_ratio: number | null
+    rvol: number | null
+  }
+  // [time, open, high, low, close, volume, oi]
+  bars: [string, number, number, number, number, number, number | null][]
+  order_blocks: ScreenerOrderBlock[]
+  structure: { kind: string; direction: number; at: string | null; level: number }[]
+  liquidity: {
+    kind: string
+    side: string
+    level: number
+    bottom: number
+    top: number
+    status: string
+    known_at: string | null
+    event_at: string | null
+  }[]
+  support: { price: number; reasons: string[] }[]
+  resistance: { price: number; reasons: string[] }[]
+  disclaimer: string
+}
+export const getScreenerStatus = () => apiGet<ScreenerStatus>('/api/v1/screener/status')
+export const getScreenerBoard = () => apiGet<ScreenerBoard>('/api/v1/screener/board')
+export const getScreenerOverview = () => apiGet<ScreenerOverview>('/api/v1/screener/overview')
+export const getScreenerSymbol = (symbol: string) =>
+  apiGet<ScreenerSymbol>(`/api/v1/screener/symbol/${encodeURIComponent(symbol)}`)
+
+
+// ---- Screener > Journal and the watchlist (backend src/api/routes/screener_journal.py) ----
+export type JournalSide = 'long' | 'short'
+/** Where the stock stood on the Screener's board at the entry time: a copy kept with the entry. */
+export type JournalBoardContext = {
+  as_of: string | null
+  day: string | null
+  final: boolean
+  where: 'bullish' | 'bearish' | 'off' | 'absent'
+  rank: number | null
+  score: number | null
+  reason: string | null
+}
+export type JournalEntry = {
+  id: string
+  symbol: string
+  side: JournalSide
+  quantity: number
+  entered_at: string
+  entry_price: number
+  exited_at: string | null
+  exit_price: number | null
+  // (exit - entry) x quantity, signed for the side; gross of charges. Null while open.
+  gross_pnl: number | null
+  tags: string[]
+  notes: string
+  screener_context: JournalBoardContext | null
+  screener_context_note: string | null
+  created_by: string
+  updated_by: string
+  created_at: string
+  updated_at: string
+}
+/** Times carry their offset (an IST time is sent as +05:30). */
+export type JournalEntryRequest = {
+  symbol: string
+  side: JournalSide
+  quantity: number
+  entered_at: string
+  entry_price: number
+  exited_at: string | null
+  exit_price: number | null
+  tags: string[]
+  notes: string
+}
+export type JournalQuery = {
+  exited_from?: string
+  exited_to?: string
+  symbol?: string
+  tag?: string
+  limit?: number
+}
+export function listJournalEntries(query: JournalQuery = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+  const qs = params.toString()
+  return apiGetPage<JournalEntry>(`/api/v1/screener/journal${qs ? `?${qs}` : ''}`)
+}
+export const addJournalEntry = (body: JournalEntryRequest) => apiPost<JournalEntry>('/api/v1/screener/journal', body)
+export const replaceJournalEntry = (id: string, body: JournalEntryRequest) =>
+  apiPut<JournalEntry>(`/api/v1/screener/journal/${encodeURIComponent(id)}`, body)
+export const removeJournalEntry = (id: string) => apiDelete<void>(`/api/v1/screener/journal/${encodeURIComponent(id)}`)
+
+export type ScreenerWatch = { symbol: string; added_by: string; added_at: string }
+export const getScreenerWatchlist = () => apiGet<ScreenerWatch[]>('/api/v1/screener/watchlist')
+export const watchScreenerSymbol = (symbol: string) => apiPost<ScreenerWatch>('/api/v1/screener/watchlist', { symbol })
+export const unwatchScreenerSymbol = (symbol: string) =>
+  apiDelete<void>(`/api/v1/screener/watchlist/${encodeURIComponent(symbol)}`)
 // ---- Settings > Operating values: what used to be environment variables ----
 export type OperatingValueKind = 'number' | 'integer' | 'choice'
 export type OperatingValueValue = number | string | null

@@ -2,18 +2,22 @@
 
 Operating values are `Settings` fields (src.core.operator_settings) that used to be settable only
 as environment variables; NSE holidays are a new year's movable holidays, entered from NSE's
-circular (src.data.nse_holiday_store). Everyone can read them; only a System Administrator
+circular (src.data.nse_holiday_store), and the special sessions NSE announces outside its regular
+hours (src.data.nse_special_session_store), which only the Screener's session clock reads.
+Everyone can read them; only a System Administrator
 changes them, and each change is written to the audit log with what it was before.
 """
 
-from datetime import date
+from datetime import date, time
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import (
     AddNseHolidayRequest,
+    AddNseSpecialSessionRequest,
     NseHolidayChangeResponse,
+    NseSpecialSessionChangeResponse,
     OperatingValueResponse,
     OperatingValuesResponse,
     SetOperatingValueRequest,
@@ -28,6 +32,9 @@ from src.data.nse_holiday_store import (
     load_into_calendar,
     remove_holiday,
 )
+from src.data.nse_special_session_store import add_session, remove_session
+from src.data.nse_special_session_store import load_into_calendar as load_sessions_into_calendar
+from src.models.nse_special_session import NseSpecialSession
 from src.models.operator_setting import OperatorSetting
 from src.models.user import User
 from src.orchestration.holiday_reminder import sync_holiday_reminders
@@ -41,6 +48,12 @@ register_policy(
 )
 register_policy("POST", "/api/v1/settings/nse-holidays", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("DELETE", "/api/v1/settings/nse-holidays/{day}", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("POST", "/api/v1/settings/nse-special-sessions", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy(
+    "DELETE",
+    "/api/v1/settings/nse-special-sessions/{day}/{opens}",
+    roles=[Role.SYSTEM_ADMINISTRATOR],
+)
 
 
 def _response(entry: ops.OperatingValue, row: OperatorSetting | None) -> OperatingValueResponse:
@@ -189,3 +202,66 @@ async def remove_nse_holiday(
     await load_into_calendar(db)
     await sync_holiday_reminders(db)  # a year that is now covered stops being reminded of
     return NseHolidayChangeResponse(date=day.isoformat(), name=name)
+
+
+def _session_response(row: NseSpecialSession) -> NseSpecialSessionChangeResponse:
+    return NseSpecialSessionChangeResponse(
+        date=row.day.isoformat(),
+        opens=row.opens.strftime("%H:%M"),
+        closes=row.closes.strftime("%H:%M"),
+        name=row.name,
+    )
+
+
+@router.post("/nse-special-sessions", status_code=status.HTTP_201_CREATED)
+async def add_nse_special_session(
+    body: AddNseSpecialSessionRequest,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> NseSpecialSessionChangeResponse:
+    """Adds a session outside the regular hours, from NSE's circular. The Screener's session clock
+    has it at once; the trading layer's market hours do not change."""
+    try:
+        row = await add_session(
+            db, body.date, body.opens, body.closes, body.name, added_by=current_user.email
+        )
+    except HolidayRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    response = _session_response(row)
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="nse_special_session.added",
+        entity_type="nse_special_session",
+        entity_id=f"{response.date}T{response.opens}",
+        details={"name": response.name, "opens": response.opens, "closes": response.closes},
+    )
+    await db.commit()
+    await load_sessions_into_calendar(db)
+    return response
+
+
+@router.delete("/nse-special-sessions/{day}/{opens}")
+async def remove_nse_special_session(
+    day: date,
+    opens: time,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> NseSpecialSessionChangeResponse:
+    """Removes a special session entered in Settings."""
+    try:
+        row = await remove_session(db, day, opens)
+    except HolidayRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    response = _session_response(row)
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="nse_special_session.removed",
+        entity_type="nse_special_session",
+        entity_id=f"{response.date}T{response.opens}",
+        details={"name": response.name, "opens": response.opens, "closes": response.closes},
+    )
+    await db.commit()
+    await load_sessions_into_calendar(db)
+    return response

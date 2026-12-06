@@ -1,0 +1,895 @@
+"""The minute Screener: the F&O universe's quotes every 5 seconds in session, the boards every
+minute (docs/orderblock-analysis.md 2.11, phase (c)).
+
+Each sweep asks the broker for every stock and its near and next month futures (about 660
+instruments, two quote calls of 500) through the shared rate limiter, and feeds one minute-bar
+builder per stock. A few seconds after each minute closes, every stock is analysed
+(src.engine.screener.analyze) on today's bars and its baselines, the boards are ranked, and the
+snapshot is kept in memory, written to Redis for the API and the `/ws/screener` channel, and
+appended to the day's snapshot file in the data lake. After the close, the session's official
+minute candles replace the sampled bars and are kept, with each stock's closing futures OI and its
+unmitigated order blocks: they become the next sessions' relative-volume curve, OI baseline and
+prior-session zones.
+
+**Analytics only.** The service reads quotes and candles through `QuoteReader`, which has no order
+method at all; it never imports the order, risk-gate, kill-switch or risk-limit modules
+(tests/test_screener_import_closure.py). What it computes is not advice.
+
+Honest states, never generated prices: switched off; no broker connected; the broker's token has
+expired (it does each morning around 06:00 IST); market closed (the last session's final snapshot,
+labelled as such); preparing; and, per stock, warming up, stale, or missing components by name.
+"""
+
+import asyncio
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from src.brokers.base import (
+    MAX_QUOTE_BATCH_SIZE,
+    BrokerQuote,
+    Candle,
+    CandleInterval,
+    FuturesContract,
+)
+from src.core.config import get_settings
+from src.data.session_clock import SessionWindow, session_at, sessions_on
+from src.engine.screener.analyze import Baselines, SymbolAnalysis, analyze
+from src.engine.screener.bar_builder import (
+    IST,
+    MinuteBarBuilder,
+    QuoteSample,
+    bars_from_candles,
+    merge_session,
+    minute_start,
+)
+from src.engine.screener.bars import Bar
+from src.engine.screener.baselines import (
+    DailyBar,
+    daily_atr,
+    oi_baseline,
+    reference,
+    volume_curve,
+)
+from src.engine.screener.levels import Reference
+from src.engine.screener.order_blocks import OrderBlock
+from src.engine.screener.overview import breadth, overview_point, sector_view
+from src.engine.screener.params import PARTIAL_DATA_SHARE, STALE_AFTER_MINUTES
+from src.engine.screener.ranking import BoardRow, Boards, rank_boards
+from src.models.fo_underlying import FoUnderlying
+
+logger = structlog.get_logger(__name__)
+
+DISCLAIMER = (
+    "Analytics, not investment advice. The score describes how strong and clean a stock's move "
+    "has been so far today; it does not predict prices. Check every level on your own chart "
+    "before acting."
+)
+DAILY_HISTORY_DAYS = 45  # calendar days of daily candles: 15+ trading days for the daily ATR
+STORED_SESSIONS = 25  # sessions of minute bars and closing OI kept for the baselines
+
+
+class QuoteReader(Protocol):
+    """The broker calls the Screener may make: reads only. An adapter passes for one, but the
+    Screener holds it as this type, which has no order method to call."""
+
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = ...
+    ) -> dict[str, BrokerQuote]: ...
+
+    async def get_historical_candles(
+        self, symbol: str, interval: CandleInterval, start: date, end: date
+    ) -> list[Candle]: ...
+
+    async def get_futures_contracts(self, underlying: str) -> list[FuturesContract]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    symbol: str
+    sector: str | None
+    futures: tuple[str, ...]  # near and next month, in our `NFO:...FUT` names; () if unknown
+
+
+# ---- what is kept on disk ----
+
+
+def _bar_row(bar: Bar) -> list[Any]:
+    return [bar.ts.isoformat(), bar.open, bar.high, bar.low, bar.close, bar.volume, bar.oi]
+
+
+def _row_bar(row: list[Any]) -> Bar:
+    o, h, low, c, v = (float(x) for x in row[1:6])
+    oi = None if row[6] is None else float(row[6])
+    return Bar(datetime.fromisoformat(row[0]), o, h, low, c, v, oi)
+
+
+def _baselines_row(b: Baselines) -> dict[str, Any]:
+    """Everything `analyze` was given for the day, so a stored session analyses exactly as it did
+    at the close (the closed-market detail matches the final board)."""
+    return {
+        "daily_atr": b.daily_atr,
+        "prev_close": b.prev_close,
+        "reference": asdict(b.reference),
+        "volume_curve": [round(v, 1) for v in b.volume_curve],
+        "oi_prev_close": b.oi_prev_close,
+        "oi_median_abs_change": b.oi_median_abs_change,
+        "prior_blocks": [asdict(block) for block in b.prior_blocks],
+    }
+
+
+def _row_baselines(row: dict[str, Any]) -> Baselines:
+    return Baselines(
+        daily_atr=row.get("daily_atr"),
+        prev_close=row.get("prev_close"),
+        reference=Reference(**row.get("reference", {})),
+        volume_curve=tuple(row.get("volume_curve", ())),
+        oi_prev_close=row.get("oi_prev_close"),
+        oi_median_abs_change=row.get("oi_median_abs_change"),
+        prior_blocks=tuple(OrderBlock(**b) for b in row.get("prior_blocks", ())),
+    )
+
+
+class ScreenerStore:
+    """`<data lake>/screener/`: `sessions/YYYY-MM-DD.json` (each session's official minute bars,
+    closing futures OI and unmitigated order blocks per stock) and `snapshots/YYYY/MM/DD.ndjson`
+    (every minute's snapshot, for the closed-market board, the journal and validation)."""
+
+    def __init__(self, root: Path):
+        self.root = root
+
+    def _session_path(self, day: date) -> Path:
+        return self.root / "sessions" / f"{day.isoformat()}.json"
+
+    def _snapshot_path(self, day: date) -> Path:
+        return self.root / "snapshots" / f"{day:%Y}" / f"{day:%m}" / f"{day:%d}.ndjson"
+
+    def save_session(
+        self,
+        day: date,
+        bars: dict[str, list[Bar]],
+        closing_oi: dict[str, float],
+        blocks: dict[str, list[OrderBlock]],
+        baselines: dict[str, Baselines] | None = None,
+    ) -> None:
+        path = self._session_path(day)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "day": day.isoformat(),
+            "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
+            "closing_oi": closing_oi,
+            "blocks": {s: [asdict(b) for b in rows] for s, rows in blocks.items()},
+            "baselines": {s: _baselines_row(b) for s, b in (baselines or {}).items()},
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(path)
+
+    def last_session(self) -> dict[str, Any] | None:
+        stored = self.sessions_before(date.max, limit=1)
+        return stored[-1] if stored else None
+
+    def sessions_before(self, day: date, limit: int = STORED_SESSIONS) -> list[dict[str, Any]]:
+        folder = self.root / "sessions"
+        if not folder.is_dir():
+            return []
+        names = sorted(p.name for p in folder.glob("*.json") if p.stem < day.isoformat())
+        out = []
+        for name in names[-limit:]:
+            try:
+                out.append(json.loads((folder / name).read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                logger.warning("screener.session_file_unreadable", file=name)
+        return out
+
+    def append_snapshot(self, day: date, snapshot: dict[str, Any]) -> None:
+        path = self._snapshot_path(day)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(snapshot) + "\n")
+
+    def snapshot_at(self, moment: datetime) -> dict[str, Any] | None:
+        """The board as it stood at `moment`: the newest snapshot of that IST day whose `as_of` is
+        not after it. None when the day has no snapshot file or none yet at that minute."""
+        day = moment.astimezone(IST).date()
+        try:
+            lines = self._snapshot_path(day).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None
+        chosen: dict[str, Any] | None = None
+        for line in lines:
+            if not line.strip():
+                continue
+            snapshot: dict[str, Any] = json.loads(line)
+            as_of = snapshot.get("as_of")
+            if as_of and datetime.fromisoformat(as_of) <= moment:
+                chosen = snapshot
+        return chosen
+
+    def last_snapshot(self) -> dict[str, Any] | None:
+        files = sorted((self.root / "snapshots").glob("*/*/*.ndjson"))
+        for path in reversed(files):
+            try:
+                lines = path.read_text(encoding="utf-8").strip().splitlines()
+            except OSError:
+                continue
+            if lines:
+                parsed: dict[str, Any] = json.loads(lines[-1])
+                return parsed
+        return None
+
+
+def default_store() -> ScreenerStore:
+    return ScreenerStore(Path(get_settings().data_lake_path) / "screener")
+
+
+# ---- the service ----
+
+
+def futures_oi(member: Member, quotes: dict[str, BrokerQuote]) -> float | None:
+    """Near plus next month OI, so the monthly roll does not read as unwinding; None unless the
+    broker sent a positive OI for every one of the stock's futures."""
+    if not member.futures:
+        return None
+    total = 0.0
+    for symbol in member.futures:
+        quote = quotes.get(symbol)
+        if quote is None or not quote.open_interest or quote.open_interest <= 0:
+            return None
+        total += quote.open_interest
+    return total
+
+
+@dataclass
+class _SymbolState:
+    builder: MinuteBarBuilder = field(default_factory=MinuteBarBuilder)
+    official: list[Bar] = field(default_factory=list)
+    baselines: Baselines = field(default_factory=Baselines)
+    oi_now: float | None = None
+    last_sample_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Work:
+    """One stock's inputs to its minute analysis: copies, safe to read off the event loop."""
+
+    member: Member
+    bars: list[Bar]
+    baselines: Baselines
+    oi_now: float | None
+
+
+def _analyse_all(work: list[_Work]) -> dict[str, SymbolAnalysis]:
+    return {w.member.symbol: analyze(w.bars, w.baselines, oi_now=w.oi_now) for w in work}
+
+
+@dataclass
+class ScreenerStatus:
+    state: str = "off"  # off | no_broker | token_expired | closed | preparing | running | idle
+    detail: str = "The minute Screener is switched off (Settings > Operating values)."
+    broker: str | None = None
+    session: str | None = None
+    universe: int = 0
+    last_sweep_at: str | None = None
+    last_minute_at: str | None = None
+    baselines_ready: bool = False
+    stale: int = 0
+    partial_data: bool = False
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.astimezone(IST).isoformat() if moment is not None else None
+
+
+class MinuteScreener:
+    def __init__(self, store: ScreenerStore | None = None):
+        self.store = store or default_store()
+        self.status = ScreenerStatus()
+        self.day: date | None = None
+        self.members: list[Member] = []
+        self.symbols: dict[str, _SymbolState] = {}
+        self.analyses: dict[str, SymbolAnalysis] = {}
+        self.boards: Boards | None = None
+        self.snapshot: dict[str, Any] | None = None
+        self._prepare_lock = asyncio.Lock()
+        self._closed_day: date | None = None
+        self._baseline_task: asyncio.Task[None] | None = None
+
+    # -- the day's set-up --
+
+    async def load_universe(self, db: AsyncSession, reader: QuoteReader, day: date) -> list[Member]:
+        rows = (
+            await db.execute(
+                select(FoUnderlying)
+                .where(FoUnderlying.listed, FoUnderlying.kind == "stock")
+                .order_by(FoUnderlying.symbol)
+            )
+        ).scalars()
+        members: list[Member] = []
+        for row in rows:
+            try:
+                contracts = await reader.get_futures_contracts(row.symbol)
+            except Exception as exc:  # one stock's futures must not stop the rest
+                logger.warning("screener.futures_unresolved", symbol=row.symbol, error=str(exc))
+                contracts = []
+            months = sorted((c for c in contracts if c.expiry >= day), key=lambda c: c.expiry)
+            futures = tuple(c.symbol for c in months[:2])
+            members.append(Member(row.symbol, row.sector, futures))
+        return members
+
+    def start_day(self, day: date, members: list[Member]) -> None:
+        self.day = day
+        self.members = members
+        self.symbols = {m.symbol: _SymbolState() for m in members}
+        self.analyses = {}
+        self.boards = None
+        self.status.universe = len(members)
+        self.status.baselines_ready = False
+        history = self.store.sessions_before(day)
+        for member in members:
+            state = self.symbols[member.symbol]
+            state.baselines = self._stored_baselines(member.symbol, day, history)
+
+    def _stored_baselines(self, symbol: str, day: date, history: list[dict[str, Any]]) -> Baselines:
+        sessions = [[_row_bar(r) for r in s["bars"].get(symbol, [])] for s in history]
+        oi_series = [
+            (date.fromisoformat(s["day"]), float(s["closing_oi"][symbol]))
+            for s in history
+            if symbol in s.get("closing_oi", {})
+        ]
+        oi = oi_baseline(oi_series, day)
+        prior: tuple[OrderBlock, ...] = ()
+        if history and symbol in history[-1].get("blocks", {}):
+            prior = tuple(OrderBlock(**b) for b in history[-1]["blocks"][symbol])
+        return Baselines(
+            volume_curve=volume_curve(sessions),
+            oi_prev_close=oi.prev_close,
+            oi_median_abs_change=oi.median_abs_change,
+            prior_blocks=prior,
+        )
+
+    async def load_daily_baselines(self, reader: QuoteReader, day: date, now: datetime) -> None:
+        """Daily candles for the daily ATR and the reference levels, and today's official minute
+        candles so far when the Screener starts after the open. Slow (one or two calls per stock,
+        at the broker's historical-data rate): it runs once a day, beside the sweeps."""
+        start = day - timedelta(days=DAILY_HISTORY_DAYS)
+        opened = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9, minute=16)
+        for member in self.members:
+            state = self.symbols.get(member.symbol)
+            if state is None:
+                continue
+            try:
+                candles = await reader.get_historical_candles(
+                    member.symbol, "day", start, day - timedelta(days=1)
+                )
+                daily = [
+                    DailyBar(c.timestamp.date(), c.open, c.high, c.low, c.close, float(c.volume))
+                    for c in candles
+                ]
+                ref = reference(daily, day)
+                prev = [b for b in daily if b.day < day]
+                state.baselines = Baselines(
+                    daily_atr=daily_atr(daily, day),
+                    prev_close=prev[-1].close if prev else None,
+                    reference=ref,
+                    volume_curve=state.baselines.volume_curve,
+                    oi_prev_close=state.baselines.oi_prev_close,
+                    oi_median_abs_change=state.baselines.oi_median_abs_change,
+                    prior_blocks=state.baselines.prior_blocks,
+                )
+                if now.astimezone(IST) >= opened:
+                    minute = await reader.get_historical_candles(member.symbol, "minute", day, day)
+                    state.official = bars_from_candles(minute, day)
+            except Exception as exc:  # a stock without history keeps its missing components
+                logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
+        self.status.baselines_ready = True
+
+    # -- every 5 seconds --
+
+    def instruments(self) -> list[str]:
+        out: list[str] = []
+        for m in self.members:
+            out.append(m.symbol)
+            out.extend(m.futures)
+        return out
+
+    async def sweep(self, reader: QuoteReader, now: datetime) -> None:
+        quotes = await reader.get_quotes(self.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
+        stale_before = now - timedelta(minutes=STALE_AFTER_MINUTES)
+        for member in self.members:
+            state = self.symbols[member.symbol]
+            quote = quotes.get(member.symbol)
+            # A quote the exchange last stamped minutes ago (a halted stock, a frozen feed) is not
+            # a new sample: the stock gets no bar for the minute and goes stale on the board.
+            if quote is not None and (
+                quote.exchange_time is None or quote.exchange_time >= stale_before
+            ):
+                state.builder.add(QuoteSample(now, quote.last_price, quote.day_volume))
+                state.last_sample_at = now
+            state.oi_now = futures_oi(member, quotes)
+        self.status.last_sweep_at = _iso(now)
+
+    # -- every minute --
+
+    def session_bars(self, symbol: str) -> list[Bar]:
+        state = self.symbols[symbol]
+        return merge_session(state.official, state.builder.bars)
+
+    def _collect(
+        self, now: datetime, market_until: datetime | None
+    ) -> tuple[list[_Work], dict[str, str]]:
+        """On the event loop: complete each stock's minute and take a copy of its bars. A stock
+        whose last bar is more than two minutes older than the market's (`market_until`, the
+        minute's cutoff by default) is stale."""
+        stale_before = (market_until or minute_start(now)) - timedelta(minutes=STALE_AFTER_MINUTES)
+        work: list[_Work] = []
+        excluded: dict[str, str] = {}
+        for member in self.members:
+            state = self.symbols[member.symbol]
+            state.builder.close_through(now)
+            bars = self.session_bars(member.symbol)
+            if not bars:
+                excluded[member.symbol] = "no data yet"
+            elif bars[-1].ts < stale_before:
+                excluded[member.symbol] = "stale quote"
+            else:
+                work.append(_Work(member, bars, state.baselines, state.oi_now))
+        return work, excluded
+
+    def build_minute(
+        self, now: datetime, window: SessionWindow | None, *, market_until: datetime | None = None
+    ) -> dict[str, Any]:
+        """The boards from the bars before `now`'s minute, all on the calling thread."""
+        work, excluded = self._collect(now, market_until)
+        return self._assemble(now, window, _analyse_all(work), work, excluded)
+
+    async def build_minute_off_loop(
+        self, now: datetime, window: SessionWindow | None
+    ) -> dict[str, Any]:
+        """The same, with the analyses (about a second for the whole universe late in the day) on
+        a worker thread so the API keeps answering. They read only the copies `_collect` took."""
+        work, excluded = self._collect(now, None)
+        analyses = await asyncio.to_thread(_analyse_all, work)
+        return self._assemble(now, window, analyses, work, excluded)
+
+    def _assemble(
+        self,
+        now: datetime,
+        window: SessionWindow | None,
+        analyses: dict[str, SymbolAnalysis],
+        work: list[_Work],
+        excluded: dict[str, str],
+    ) -> dict[str, Any]:
+        cutoff = minute_start(now)
+        sectors = {m.symbol: m.sector for m in self.members}
+        self.analyses.update(analyses)
+        points = [
+            overview_point(
+                w.member.symbol,
+                w.member.sector,
+                close=analyses[w.member.symbol].last_price,
+                prev_close=w.baselines.prev_close,
+                daily_atr=w.baselines.daily_atr,
+                direction=analyses[w.member.symbol].result.direction,
+                score=analyses[w.member.symbol].result.score,
+                rvol=analyses[w.member.symbol].result.rvol,
+            )
+            for w in work
+        ]
+        results = {symbol: a.result for symbol, a in analyses.items()}
+        stale = sum(1 for reason in excluded.values() if reason == "stale quote")
+        partial = bool(self.members) and stale / len(self.members) > PARTIAL_DATA_SHARE
+        self.boards = rank_boards(results, excluded=excluded, previous=self.boards)
+        self.status.stale = stale
+        self.status.partial_data = partial
+        self.status.last_minute_at = _iso(now)
+
+        def row(r: BoardRow) -> dict[str, Any]:
+            a = analyses[r.symbol]
+            return {
+                "rank": r.rank,
+                "previous_rank": r.previous_rank,
+                "symbol": r.symbol,
+                "sector": sectors.get(r.symbol),
+                "score": r.score,
+                "last_price": a.last_price,
+                "components": a.result.components,
+                "missing": list(a.result.missing),
+                "efficiency_ratio": a.result.efficiency_ratio,
+                "rvol": a.result.rvol,
+            }
+
+        view = sector_view(points)
+        snapshot = {
+            "as_of": _iso(cutoff),
+            "day": self.day.isoformat() if self.day else None,
+            "session": None
+            if window is None
+            else {"kind": window.kind, "name": window.name, "closes": window.closes.isoformat()},
+            "disclaimer": DISCLAIMER,
+            "universe": len(self.members),
+            "stale": stale,
+            "partial_data": partial,
+            "baselines_ready": self.status.baselines_ready,
+            "bullish": [row(r) for r in self.boards.bullish],
+            "bearish": [row(r) for r in self.boards.bearish],
+            "off_board": self.boards.off_board,
+            "overview": {
+                "points": [asdict(p) for p in points],
+                "breadth": asdict(breadth(points)),
+                "sectors": {
+                    "rows": [asdict(r) for r in view.rows],
+                    "leading": list(view.leading),
+                    "lagging": list(view.lagging),
+                },
+            },
+        }
+        self.snapshot = snapshot
+        return snapshot
+
+    # -- after the close --
+
+    async def close_session(
+        self, reader: QuoteReader, day: date, closed_at: datetime
+    ) -> dict[str, Any]:
+        """After the close: the official minute candles replace the sampled bars, the final board
+        is built from them (and is what the board shows until the next session), and the session
+        is kept for the next sessions' baselines. Returns the final snapshot."""
+        for member in self.members:
+            state = self.symbols[member.symbol]
+            try:
+                candles = await reader.get_historical_candles(member.symbol, "minute", day, day)
+                state.official = merge_session(bars_from_candles(candles, day), state.official)
+            except Exception as exc:  # the sampled bars stand where no candle came back
+                logger.warning("screener.reconcile_failed", symbol=member.symbol, error=str(exc))
+        # Stale against the universe's own last minute, not the clock: a stock that stopped
+        # trading before the rest is stale, but a session that ended early for all is not.
+        last = [held[-1].ts for m in self.members if (held := self.session_bars(m.symbol))]
+        final = self.build_minute(
+            closed_at,
+            session_at(closed_at - timedelta(seconds=30)),
+            market_until=max(last) + timedelta(minutes=1) if last else None,
+        )
+        final["final"] = True
+        self.store.append_snapshot(day, final)
+
+        bars: dict[str, list[Bar]] = {}
+        blocks: dict[str, list[OrderBlock]] = {}
+        closing_oi: dict[str, float] = {}
+        baselines: dict[str, Baselines] = {}
+        for member in self.members:
+            state = self.symbols[member.symbol]
+            session = self.session_bars(member.symbol)
+            if not session:
+                continue
+            bars[member.symbol] = session
+            baselines[member.symbol] = state.baselines
+            analysis = analyze(session, state.baselines, oi_now=state.oi_now)
+            blocks[member.symbol] = [b for b in analysis.blocks if b.mitigated_at is None]
+            if state.oi_now:
+                closing_oi[member.symbol] = state.oi_now
+        self.store.save_session(day, bars, closing_oi, blocks, baselines)
+        self._closed_day = day
+        logger.info("screener.session_kept", day=day.isoformat(), symbols=len(bars))
+        return final
+
+
+_screener: MinuteScreener | None = None
+
+
+def get_minute_screener() -> MinuteScreener:
+    global _screener
+    if _screener is None:
+        _screener = MinuteScreener()
+    return _screener
+
+
+def reset_minute_screener(screener: MinuteScreener | None = None) -> None:
+    """Tests start from a clean service (and their own store)."""
+    global _screener
+    _screener = screener
+
+
+# ---- what the jobs ask before doing anything ----
+
+
+@dataclass(frozen=True, slots=True)
+class Readiness:
+    state: str
+    detail: str
+    broker: str | None = None
+
+
+def broker_readiness() -> Readiness:
+    """Whether a broker can be read: the Screener never computes without one."""
+    from src.brokers.factory import configured_broker_fingerprint  # the secrets store, lazily
+
+    configured = configured_broker_fingerprint() or ()
+    if not configured:
+        return Readiness(
+            "no_broker",
+            "No broker connected: connect Zerodha or Upstox in Settings > Brokers. Nothing is "
+            "computed without live quotes.",
+        )
+    broker, credentials = configured[0]
+    if credentials.token_status == "never-connected":  # nosec B105 -- a status label, not a secret
+        return Readiness(
+            "no_broker",
+            f"{broker} has an API key but has never been connected: log in from Settings > "
+            "Brokers. Nothing is computed without live quotes.",
+            broker,
+        )
+    if credentials.token_status != "valid":  # nosec B105 -- a status label, not a secret
+        return Readiness(
+            "token_expired",
+            f"The {broker} session has expired (brokers end it each morning around 06:00 IST): "
+            "reconnect in Settings > Brokers. Nothing is computed until then.",
+            broker,
+        )
+    return Readiness("ready", "", broker)
+
+
+async def run_sweep(
+    session_factory: async_sessionmaker[AsyncSession],
+    reader_factory: Any,
+    *,
+    screener: MinuteScreener | None = None,
+    now: datetime | None = None,
+) -> None:
+    """The 5-second job. Does nothing outside a session or while switched off."""
+    screener = screener or get_minute_screener()
+    now = now or datetime.now(UTC)
+    if get_settings().screener_minute != "on":
+        screener.status.state, screener.status.detail = "off", ScreenerStatus().detail
+        return
+    window = session_at(now)
+    if window is None:
+        return
+    ready = broker_readiness()
+    screener.status.broker = ready.broker
+    if ready.state != "ready":
+        screener.status.state, screener.status.detail = ready.state, ready.detail
+        return
+    reader = reader_factory()
+    if reader is None:
+        screener.status.state = "no_broker"
+        return
+    day = now.astimezone(IST).date()
+    if screener.day != day:
+        async with screener._prepare_lock:
+            if screener.day != day:
+                screener.status.state, screener.status.detail = (
+                    "preparing",
+                    "Loading the F&O universe and its futures for today.",
+                )
+                async with session_factory() as db:
+                    members = await screener.load_universe(db, reader, day)
+                if not members:
+                    screener.status.state, screener.status.detail = (
+                        "idle",
+                        "The F&O universe is not loaded (Settings > F&O universe).",
+                    )
+                    return
+                screener.start_day(day, members)
+                screener._baseline_task = asyncio.create_task(
+                    screener.load_daily_baselines(reader, day, now)
+                )
+    screener.status.session = window.name or window.kind
+    screener.status.state, screener.status.detail = "running", ""
+    await screener.sweep(reader, now)
+
+
+REDIS_LATEST_KEY = "screener:latest"
+
+
+async def publish_snapshot(redis: Any, snapshot: dict[str, Any]) -> None:
+    try:
+        await redis.set(REDIS_LATEST_KEY, json.dumps(snapshot))
+    except Exception as exc:  # the API falls back to the lake's last snapshot
+        logger.warning("screener.redis_unavailable", error=str(exc))
+
+
+async def run_minute(
+    redis: Any,
+    *,
+    screener: MinuteScreener | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """The once-a-minute job: the boards from the bars so far."""
+    screener = screener or get_minute_screener()
+    now = now or datetime.now(UTC)
+    if screener.status.state != "running" or screener.day is None:
+        return None
+    window = session_at(now - timedelta(seconds=30))  # the minute just closed
+    snapshot = await screener.build_minute_off_loop(now, window)
+    screener.store.append_snapshot(screener.day, snapshot)
+    await publish_snapshot(redis, snapshot)
+    return snapshot
+
+
+async def run_close(
+    redis: Any,
+    reader_factory: Any,
+    *,
+    screener: MinuteScreener | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """After the day's last session: reconcile, publish the final board and keep the session,
+    once."""
+    screener = screener or get_minute_screener()
+    now = now or datetime.now(UTC)
+    day = screener.day
+    if day is None or screener._closed_day == day:
+        return None
+    windows = sessions_on(day)
+    if not windows:
+        return None
+    closed_at = datetime.combine(day, windows[-1].closes, tzinfo=IST)
+    if now < closed_at:
+        return None
+    reader = reader_factory()
+    if reader is None:
+        return None
+    final = await screener.close_session(reader, day, closed_at)
+    await publish_snapshot(redis, final)
+    screener.status.state, screener.status.detail = "closed", closed_detail(day)
+    return final
+
+
+def closed_detail(day: date | None) -> str:
+    if day is None:
+        return "Market closed. No session has been screened yet: the board fills in the session."
+    return f"Market closed: the board shows the final snapshot of {day.isoformat()}."
+
+
+# ---- what the API reads ----
+
+
+def current_status(
+    screener: MinuteScreener | None = None, now: datetime | None = None
+) -> ScreenerStatus:
+    """The service's own status, with the switch, the clock and the broker checked now: the jobs
+    only update it when they run, and the API must not say "running" after the close."""
+    screener = screener or get_minute_screener()
+    now = now or datetime.now(UTC)
+    status = ScreenerStatus(**asdict(screener.status))
+    if get_settings().screener_minute != "on":
+        status.state, status.detail = "off", ScreenerStatus().detail
+        return status
+    window = session_at(now)
+    if window is None:
+        last = screener.day or _last_screened_day(screener)
+        status.state, status.detail, status.session = "closed", closed_detail(last), None
+        return status
+    ready = broker_readiness()
+    status.broker = ready.broker
+    if ready.state != "ready":
+        status.state, status.detail = ready.state, ready.detail
+    elif status.state not in ("running", "preparing", "idle"):
+        status.state, status.detail = "starting", "Waiting for the first sweep (every 5 seconds)."
+    status.session = window.name or window.kind
+    return status
+
+
+def _last_screened_day(screener: MinuteScreener) -> date | None:
+    last = screener.store.last_snapshot()
+    return date.fromisoformat(last["day"]) if last and last.get("day") else None
+
+
+async def latest_snapshot(
+    redis: Any, screener: MinuteScreener | None = None
+) -> dict[str, Any] | None:
+    """The newest board: this process's own, else Redis's (another worker's), else the last line
+    of the newest snapshot file (after a restart). None when nothing was ever screened."""
+    screener = screener or get_minute_screener()
+    if screener.snapshot is not None:
+        return screener.snapshot
+    try:
+        raw = await redis.get(REDIS_LATEST_KEY)
+    except Exception as exc:
+        logger.warning("screener.redis_unavailable", error=str(exc))
+        raw = None
+    if raw:
+        parsed: dict[str, Any] = json.loads(raw)
+        return parsed
+    return screener.store.last_snapshot()
+
+
+def _bar_ts(bars: Sequence[Bar], index: int | None) -> str | None:
+    if index is None or not 0 <= index < len(bars):
+        return None
+    return _iso(bars[index].ts)
+
+
+def describe(symbol: str, bars: Sequence[Bar], analysis: SymbolAnalysis) -> dict[str, Any]:
+    """One stock's detectors, levels and score, with bar indices turned into times. A block
+    carried from the previous session has no time today (`prior_session`)."""
+    result = analysis.result
+    return {
+        "symbol": symbol,
+        "as_of": _iso(bars[-1].ts),
+        "last_price": analysis.last_price,
+        "vwap": analysis.vwap,
+        "atr_1m": analysis.atr_1m,
+        "score": {
+            "state": result.state,
+            "score": result.score,
+            "direction": result.direction,
+            "reason": result.reason,
+            "components": result.components,
+            "missing": list(result.missing),
+            "efficiency_ratio": result.efficiency_ratio,
+            "rvol": result.rvol,
+        },
+        "bars": [_bar_row(b) for b in bars],
+        "order_blocks": [
+            {
+                "direction": b.direction,
+                "status": b.status,
+                "top": b.top,
+                "bottom": b.bottom,
+                "event_kind": b.event_kind,
+                "has_fvg": b.has_fvg,
+                "prior_session": b.prior_session,
+                "formed_at": None if b.prior_session else _bar_ts(bars, b.formed_at),
+                "candle_at": None if b.prior_session else _bar_ts(bars, b.candle_index),
+                "tested_at": _bar_ts(bars, b.tested_at),
+                "mitigated_at": _bar_ts(bars, b.mitigated_at),
+            }
+            for b in analysis.blocks
+        ],
+        "structure": [
+            {
+                "kind": e.kind,
+                "direction": e.direction,
+                "at": _bar_ts(bars, e.index),
+                "level": e.swing.price,
+            }
+            for e in analysis.events
+        ],
+        "liquidity": [
+            {
+                "kind": level.kind,
+                "side": level.side,
+                "level": level.level,
+                "bottom": level.bottom,
+                "top": level.top,
+                "status": level.status,
+                "known_at": _bar_ts(bars, level.known_at),  # None: known before the open
+                "event_at": _bar_ts(bars, level.event_at),
+            }
+            for level in analysis.liquidity
+        ],
+        "support": [asdict(level) for level in analysis.levels.support],
+        "resistance": [asdict(level) for level in analysis.levels.resistance],
+    }
+
+
+def symbol_detail(
+    symbol: str, screener: MinuteScreener | None = None
+) -> tuple[dict[str, Any] | None, str]:
+    """(detail, where it came from): today's session while one is screened, else the last kept
+    session analysed exactly as at its close. (None, why) when there is nothing to show."""
+    screener = screener or get_minute_screener()
+    state = screener.symbols.get(symbol)
+    if state is not None:
+        bars = screener.session_bars(symbol)
+        if bars:
+            analysis = analyze(bars, state.baselines, oi_now=state.oi_now)
+            return describe(symbol, bars, analysis), "live"
+    stored = screener.store.last_session()
+    if stored is None or symbol not in stored.get("bars", {}):
+        return None, "No bars for this stock yet: it fills in once a session has been screened."
+    bars = [_row_bar(r) for r in stored["bars"][symbol]]
+    if not bars:
+        return None, "No bars for this stock in the last screened session."
+    baselines = _row_baselines(stored.get("baselines", {}).get(symbol, {}))
+    oi = stored.get("closing_oi", {}).get(symbol)
+    return describe(symbol, bars, analyze(bars, baselines, oi_now=oi)), stored["day"]

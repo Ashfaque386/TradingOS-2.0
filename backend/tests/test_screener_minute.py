@@ -1,0 +1,608 @@
+"""The minute Screener service, its jobs' gates and its API (src/orchestration/screener_minute.py,
+src/api/routes/screener.py). Offline: a fake broker serves quotes and candles worked out from the
+fixture sessions in tests/screener_fixtures.py (made-up test data, not market data).
+
+The acceptance test replays a session through the real sweep and minute code: twelve quotes a
+minute per stock, the boards built each minute, and checks them at chosen minutes.
+"""
+
+import json
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from src.brokers.base import BrokerCredentials, BrokerQuote, Candle, FuturesContract, futures_symbol
+from src.core.config import get_settings
+from src.core.roles import Role
+from src.engine.screener.bar_builder import session_minute
+from src.engine.screener.bars import Bar
+from src.models.fo_underlying import FoUnderlying
+from src.orchestration import screener_minute as sm
+from src.orchestration.screener_minute import (
+    DISCLAIMER,
+    Member,
+    MinuteScreener,
+    ScreenerStore,
+    current_status,
+    reset_minute_screener,
+    run_close,
+    run_minute,
+    run_sweep,
+    symbol_detail,
+)
+from tests.screener_fixtures import (
+    DAY,
+    IST,
+    chop_steps,
+    minute,
+    session,
+    strong_down_steps,
+    strong_up_steps,
+)
+
+SATURDAY = date(2026, 12, 5)
+MONDAY = date(2026, 12, 7)
+EXPIRIES = (date(2026, 11, 24), date(2026, 12, 29), date(2027, 1, 26), date(2027, 2, 23))
+HALT_AFTER = 40  # HALTCO's last quoted minute
+
+
+def _sessions() -> dict[str, list[Bar]]:
+    return {
+        "UPCO": session(strong_up_steps()),
+        "DOWNCO": session(strong_down_steps(), start=200.0),
+        "CHOPCO": session(chop_steps(), start=300.0)[:74],  # all four end at the same minute
+        "HALTCO": session(strong_up_steps(), start=400.0),
+    }
+
+
+SECTORS = {"UPCO": "Autos", "DOWNCO": "Banks", "CHOPCO": "Autos", "HALTCO": None}
+
+
+def _futures(symbol: str) -> tuple[str, ...]:
+    return tuple(futures_symbol(symbol, e) for e in EXPIRIES[1:3])
+
+
+def _members() -> list[Member]:
+    return [Member(s, SECTORS[s], _futures(s)) for s in _sessions()]
+
+
+class FakeReader:
+    """Quotes taken from each fixture bar: the open in the minute's first 15 seconds, then the
+    high, the low, and the close from 45 seconds on, so the sampled bars are the fixture's own.
+    Cumulative day volume as the brokers send it; futures OI that grows a little each minute."""
+
+    def __init__(self, sessions: dict[str, list[Bar]], *, halt_after: int | None = HALT_AFTER):
+        self.sessions = sessions
+        self.halt_after = halt_after
+        self.now = datetime.combine(DAY, time(9, 14, 55), tzinfo=IST)
+        self.exchange_time_lag: timedelta | None = None
+        self.official: dict[str, list[Bar]] = {}
+        self.quote_calls: list[tuple[int, int]] = []
+        self.future_of = {f: s for s in sessions for f in _futures(s)}
+
+    def _price(self, bars: list[Bar], i: int, second: int) -> tuple[float, float]:
+        if i < 0:
+            return bars[0].open, 0.0
+        bar = bars[min(i, len(bars) - 1)]
+        before = sum(b.volume for b in bars[:i])
+        if second < 15:
+            return bar.open, before
+        if second < 30:
+            return bar.high, before
+        if second < 45:
+            return bar.low, before
+        return bar.close, before + bar.volume
+
+    async def get_quotes(self, symbols: Any, *, batch_size: int = 250) -> dict[str, BrokerQuote]:
+        self.quote_calls.append((len(symbols), batch_size))
+        local = self.now.astimezone(IST)
+        i = session_minute(local)
+        out: dict[str, BrokerQuote] = {}
+        stamp = None if self.exchange_time_lag is None else self.now - self.exchange_time_lag
+        for symbol in symbols:
+            underlying = self.future_of.get(symbol, symbol)
+            if underlying == "HALTCO" and self.halt_after is not None and i > self.halt_after:
+                continue
+            price, volume = self._price(self.sessions[underlying], i, local.second)
+            if symbol in self.future_of:
+                oi = 1_000_000.0 + 1000.0 * max(i, 0)
+                out[symbol] = BrokerQuote(symbol, price, None, None, self.now, open_interest=oi)
+            else:
+                out[symbol] = BrokerQuote(
+                    symbol, price, None, None, self.now, exchange_time=stamp, day_volume=volume
+                )
+        return out
+
+    async def get_historical_candles(
+        self, symbol: str, interval: str, start: date, end: date
+    ) -> list[Candle]:
+        if interval == "day":
+            # 30 sessions, each with a true range of 6.0, the last closing at 99.0
+            return [
+                Candle(
+                    datetime.combine(end - timedelta(days=30 - k), time(0), tzinfo=IST),
+                    96.0,
+                    102.0,
+                    96.0,
+                    99.0,
+                    50_000,
+                )
+                for k in range(30)
+            ]
+        return [
+            Candle(b.ts, b.open, b.high, b.low, b.close, int(b.volume))
+            for b in self.official.get(symbol, [])
+        ]
+
+    async def get_futures_contracts(self, underlying: str) -> list[FuturesContract]:
+        return [
+            FuturesContract(futures_symbol(underlying, e), underlying, e, 100, 0.05)
+            for e in EXPIRIES
+        ]
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    async def set(self, key: str, value: str) -> None:
+        self.values[key] = value
+
+    async def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+
+async def _replay(
+    screener: MinuteScreener, reader: FakeReader, minutes: int
+) -> dict[int, dict[str, Any]]:
+    """Sweeps every 5 seconds from 09:14:55 and the board after each minute; the board built
+    after minute i is keyed i."""
+    screener.start_day(DAY, _members())
+    await screener.load_daily_baselines(reader, DAY, reader.now)
+    await screener.sweep(reader, reader.now)
+    boards: dict[int, dict[str, Any]] = {}
+    for i in range(minutes):
+        for second in range(0, 60, 5):
+            reader.now = minute(i) + timedelta(seconds=second)
+            await screener.sweep(reader, reader.now)
+        boards[i] = screener.build_minute(minute(i + 1) + timedelta(seconds=5), None)
+    return boards
+
+
+def _board(snapshot: dict[str, Any], side: str) -> list[str]:
+    return [row["symbol"] for row in snapshot[side]]
+
+
+# ---- the replayed session ----
+
+
+async def test_a_replayed_session_ranks_the_trends_and_says_why_the_rest_are_off(tmp_path):
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reader = FakeReader(_sessions())
+    boards = await _replay(screener, reader, 70)
+
+    # the sampled bars are the fixture's bars, minute for minute: nothing added, nothing lost
+    assert screener.session_bars("UPCO") == _sessions()["UPCO"][:70]
+    # one quote call a sweep for 4 stocks and 8 futures, at the largest batch the brokers take
+    assert set(reader.quote_calls) == {(12, 500)}
+
+    early = boards[9]  # 09:25, ten bars: everyone is still warming up
+    assert _board(early, "bullish") == [] and _board(early, "bearish") == []
+    assert early["off_board"]["UPCO"] == "warming up (scores start at 09:30)"
+    assert early["as_of"] == minute(10).isoformat()
+
+    late = boards[69]
+    assert _board(late, "bullish") == ["UPCO"] and _board(late, "bearish") == ["DOWNCO"]
+    assert late["off_board"]["CHOPCO"] in ("choppy", "no clear direction")
+    assert late["off_board"]["HALTCO"] == "stale quote"
+    assert late["stale"] == 1 and late["partial_data"] is True  # 1 of 4 is over 20%
+    [up] = late["bullish"]
+    # day one: no 20-session history, so relative volume and the OI baseline are missing, by name
+    assert set(up["missing"]) == {"OI", "volume"} and up["score"] > 0
+    assert up["sector"] == "Autos" and up["previous_rank"] == 1
+    assert late["disclaimer"] == DISCLAIMER and late["baselines_ready"] is True
+    assert {p["symbol"] for p in late["overview"]["points"]} == {"UPCO", "DOWNCO", "CHOPCO"}
+
+
+async def test_the_board_at_a_minute_uses_nothing_after_it(tmp_path):
+    full = await _replay(MinuteScreener(ScreenerStore(tmp_path / "a")), FakeReader(_sessions()), 50)
+    cut = await _replay(MinuteScreener(ScreenerStore(tmp_path / "b")), FakeReader(_sessions()), 31)
+    assert full[30] == cut[30]
+
+
+async def test_a_quote_the_exchange_stamped_minutes_ago_is_not_a_new_sample(tmp_path):
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reader = FakeReader(_sessions(), halt_after=None)
+    reader.exchange_time_lag = timedelta(
+        minutes=5
+    )  # a frozen feed: prices keep coming, stamped old
+    boards = await _replay(screener, reader, 20)
+    assert screener.session_bars("UPCO") == []
+    assert boards[19]["off_board"]["UPCO"] == "no data yet"
+
+
+async def test_futures_oi_is_near_plus_next_month_and_missing_if_either_is():
+    member = Member("UPCO", "Autos", _futures("UPCO"))
+    near, nxt = member.futures
+
+    def quote(symbol: str, oi: float | None) -> BrokerQuote:
+        return BrokerQuote(symbol, 1.0, None, None, datetime.now(UTC), open_interest=oi)
+
+    assert sm.futures_oi(member, {near: quote(near, 10.0), nxt: quote(nxt, 5.0)}) == 15.0
+    assert sm.futures_oi(member, {near: quote(near, 10.0)}) is None
+    assert sm.futures_oi(member, {near: quote(near, 10.0), nxt: quote(nxt, None)}) is None
+    assert sm.futures_oi(Member("X", None, ()), {}) is None
+
+
+# ---- after the close ----
+
+
+async def test_after_the_close_the_official_candles_make_the_final_board_and_are_kept(tmp_path):
+    store = ScreenerStore(tmp_path)
+    screener = MinuteScreener(store)
+    reader = FakeReader(_sessions())
+    await _replay(screener, reader, 70)
+    reader.official = {s: bars for s, bars in _sessions().items()}  # all 74+ official candles
+    redis = FakeRedis()
+
+    early = datetime.combine(DAY, time(15, 0), tzinfo=IST)
+    assert await run_close(redis, lambda: reader, screener=screener, now=early) is None
+
+    after = datetime.combine(DAY, time(15, 35), tzinfo=IST)
+    final = await run_close(redis, lambda: reader, screener=screener, now=after)
+    assert final is not None and final["final"] is True
+    assert json.loads(redis.values[sm.REDIS_LATEST_KEY])["final"] is True
+    assert store.last_snapshot() == final
+    assert screener.status.state == "closed" and DAY.isoformat() in screener.status.detail
+    # the halted stock's official candles fill its gap: it is back on the final board
+    assert "HALTCO" not in final["off_board"] or final["off_board"]["HALTCO"] != "stale quote"
+    # once only
+    assert await run_close(redis, lambda: reader, screener=screener, now=after) is None
+
+    kept = store.last_session()
+    assert kept is not None and kept["day"] == DAY.isoformat()
+    assert len(kept["bars"]["UPCO"]) == len(_sessions()["UPCO"])
+    assert kept["closing_oi"]["UPCO"] == 2 * (1_000_000.0 + 1000.0 * 69)
+
+    # the market is closed: the detail is the kept session, analysed as it was for the final board
+    detail, source = symbol_detail("UPCO", MinuteScreener(store))
+    assert source == DAY.isoformat() and detail is not None
+    final_row = next(r for r in final["bullish"] if r["symbol"] == "UPCO")
+    assert detail["score"]["score"] == final_row["score"]
+    assert detail["score"]["missing"] == final_row["missing"]
+
+    # the next session starts from what was kept: yesterday's OI and its open order blocks
+    monday = MinuteScreener(store)
+    monday.start_day(MONDAY, _members())
+    baselines = monday.symbols["UPCO"].baselines
+    assert baselines.oi_prev_close == kept["closing_oi"]["UPCO"]
+    assert baselines.oi_median_abs_change is None  # one change is not twenty
+    assert [b.top for b in baselines.prior_blocks] == [b["top"] for b in kept["blocks"]["UPCO"]]
+    assert baselines.volume_curve == ()  # one session is not twenty
+
+
+async def test_the_session_file_round_trips_its_bars(tmp_path):
+    store = ScreenerStore(tmp_path)
+    bars = session([1, -1, 1])
+    store.save_session(DAY, {"UPCO": bars}, {}, {})
+    [kept] = store.sessions_before(MONDAY)
+    assert [sm._row_bar(r) for r in kept["bars"]["UPCO"]] == bars
+    assert store.sessions_before(DAY) == []  # only sessions before the day asked about
+
+
+# ---- the jobs' gates: nothing is computed without a switch, a session and a broker ----
+
+
+def _never() -> None:
+    raise AssertionError("the broker must not be touched")
+
+
+def _configured(credentials: BrokerCredentials | None):
+    if credentials is None:
+        return lambda: None
+    return lambda: (("zerodha", credentials),)
+
+
+IN_SESSION = datetime.combine(DAY, time(10, 0), tzinfo=IST)
+VALID = BrokerCredentials(api_key="k", access_token="t")
+EXPIRED = BrokerCredentials(
+    api_key="k", access_token="t", token_expires_at="2026-12-04T00:30:00+00:00"
+)
+
+
+async def test_switched_off_the_sweep_does_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "screener_minute", "off")
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    await run_sweep(None, _never, screener=screener, now=IN_SESSION)  # type: ignore[arg-type]
+    assert screener.status.state == "off" and "switched off" in screener.status.detail
+
+
+async def test_outside_a_session_the_sweep_does_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    saturday = datetime.combine(SATURDAY, time(10, 0), tzinfo=IST)
+    await run_sweep(None, _never, screener=screener, now=saturday)  # type: ignore[arg-type]
+    assert screener.day is None
+    status = current_status(screener, saturday)
+    assert status.state == "closed" and "No session has been screened yet" in status.detail
+
+
+@pytest.mark.parametrize(
+    ("credentials", "state", "words"),
+    [
+        (None, "no_broker", "No broker connected"),
+        (BrokerCredentials(api_key="k"), "no_broker", "never been connected"),
+        (EXPIRED, "token_expired", "06:00 IST"),
+    ],
+)
+async def test_without_a_usable_broker_the_status_says_so_and_nothing_is_read(
+    tmp_path, monkeypatch, credentials, state, words
+):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr(
+        "src.brokers.factory.configured_broker_fingerprint", _configured(credentials)
+    )
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    await run_sweep(None, _never, screener=screener, now=IN_SESSION)  # type: ignore[arg-type]
+    assert screener.status.state == state and words in screener.status.detail
+    assert screener.day is None and screener.snapshot is None
+    assert current_status(screener, IN_SESSION).state == state
+    assert await run_minute(FakeRedis(), screener=screener, now=IN_SESSION) is None
+
+
+async def _list(db_session_factory, *symbols: tuple[str, str | None]) -> None:
+    async with db_session_factory() as db:
+        for symbol, sector in symbols:
+            db.add(
+                FoUnderlying(
+                    symbol=symbol,
+                    kind="stock",
+                    name=f"{symbol} LIMITED",
+                    sector=sector,
+                    listed=True,
+                    list_source="test",
+                    first_seen=DAY,
+                    last_seen=DAY,
+                )
+            )
+        db.add(
+            FoUnderlying(
+                symbol="NIFTY",
+                kind="index",
+                name="NIFTY 50",
+                listed=True,
+                list_source="test",
+                first_seen=DAY,
+                last_seen=DAY,
+            )
+        )
+        await db.commit()
+
+
+async def test_in_session_with_a_broker_it_prepares_the_universe_then_sweeps(
+    tmp_path, monkeypatch, db_session_factory
+):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    await _list(db_session_factory, ("UPCO", "Autos"), ("DOWNCO", "Banks"))
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reader = FakeReader(_sessions())
+    reader.now = IN_SESSION
+
+    await run_sweep(db_session_factory, lambda: reader, screener=screener, now=IN_SESSION)
+    assert screener._baseline_task is not None
+    await screener._baseline_task
+
+    # the index is not screened; each stock has its two nearest unexpired futures
+    assert [m.symbol for m in screener.members] == ["DOWNCO", "UPCO"]
+    assert screener.members[1].futures == _futures("UPCO")
+    assert screener.status.state == "running" and screener.status.universe == 2
+    assert screener.status.session == "regular" and screener.status.baselines_ready
+    assert screener.symbols["UPCO"].baselines.daily_atr == pytest.approx(6.0)
+    assert screener.symbols["UPCO"].baselines.prev_close == 99.0
+
+
+async def test_an_empty_universe_is_said_in_words(tmp_path, monkeypatch, db_session_factory):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reader = FakeReader(_sessions())
+    await run_sweep(db_session_factory, lambda: reader, screener=screener, now=IN_SESSION)
+    assert screener.status.state == "idle" and "F&O universe" in screener.status.detail
+    assert reader.quote_calls == []
+
+
+# ---- the API ----
+
+PASSWORD = "supersecret1"  # nosec B105 -- a test user's password
+
+
+async def _token(client: AsyncClient, email: str) -> dict[str, str]:
+    resp = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    assert resp.status_code == 200
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture
+async def viewer(client: AsyncClient, make_user) -> dict[str, str]:
+    email = "screener-viewer@example.com"
+    await make_user(email, PASSWORD, Role.READ_ONLY_AUDITOR)
+    return await _token(client, email)
+
+
+@pytest.fixture
+def fresh_screener(tmp_path: Path, monkeypatch):
+    """A service of the test's own, and a Redis key no other run has written."""
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reset_minute_screener(screener)
+    monkeypatch.setattr(sm, "REDIS_LATEST_KEY", f"screener:test:{uuid.uuid4()}")
+    yield screener
+    reset_minute_screener(None)
+
+
+async def test_with_nothing_screened_the_api_says_so_and_shows_no_prices(
+    client, viewer, fresh_screener, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "screener_minute", "off")
+    status = (await client.get("/api/v1/screener/status", headers=viewer)).json()
+    assert status["state"] == "off" and status["disclaimer"] == DISCLAIMER
+
+    board = (await client.get("/api/v1/screener/board", headers=viewer)).json()
+    assert board["live"] is False and board["as_of"] is None
+    assert board["bullish"] == [] and board["bearish"] == [] and board["off_board"] == {}
+    assert board["disclaimer"] == DISCLAIMER
+
+    overview = (await client.get("/api/v1/screener/overview", headers=viewer)).json()
+    assert overview["points"] == [] and overview["breadth"]["advancers"] == 0
+
+
+async def test_the_api_serves_the_live_board_overview_and_a_stocks_detail(
+    client, viewer, fresh_screener, monkeypatch, db_session_factory
+):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    monkeypatch.setattr(sm, "session_at", lambda now=None: sm.sessions_on(DAY)[0])
+    await _list(db_session_factory, ("UPCO", "Autos"), ("DOWNCO", "Banks"), ("CHOPCO", "Autos"))
+    await _replay(fresh_screener, FakeReader(_sessions()), 70)
+    fresh_screener.status.state = "running"
+
+    board = (await client.get("/api/v1/screener/board", headers=viewer)).json()
+    assert board["live"] is True and board["status"]["state"] == "running"
+    assert [r["symbol"] for r in board["bullish"]] == ["UPCO"]
+    assert board["off_board"]["HALTCO"] == "stale quote"
+
+    overview = (await client.get("/api/v1/screener/overview", headers=viewer)).json()
+    assert {p["symbol"] for p in overview["points"]} == {"UPCO", "DOWNCO", "CHOPCO"}
+
+    detail = (await client.get("/api/v1/screener/symbol/upco", headers=viewer)).json()
+    assert detail["source"] == "live" and detail["symbol"] == "UPCO"
+    assert len(detail["bars"]) == 70 and detail["score"]["direction"] == 1
+    assert detail["disclaimer"] == DISCLAIMER
+    assert all(b["formed_at"] for b in detail["order_blocks"] if not b["prior_session"])
+
+    missing = await client.get("/api/v1/screener/symbol/NOTLISTED", headers=viewer)
+    assert missing.status_code == 404 and "not a stock in the F&O universe" in missing.text
+    index = await client.get("/api/v1/screener/symbol/NIFTY", headers=viewer)
+    assert index.status_code == 404
+
+
+async def test_the_screener_api_needs_a_signed_in_user(client, fresh_screener):
+    for path in ("status", "board", "overview", "symbol/UPCO"):
+        assert (await client.get(f"/api/v1/screener/{path}")).status_code == 401
+
+
+async def test_the_websocket_sends_the_status_then_each_new_board_once(fresh_screener, monkeypatch):
+    from src.api.routes import websockets
+
+    monkeypatch.setattr(get_settings(), "screener_minute", "off")
+    sent: list[dict[str, Any]] = []
+
+    class Socket:
+        async def send_json(self, message: dict[str, Any]) -> None:
+            sent.append(message)
+
+    class Stop(Exception):
+        pass
+
+    polls = 0
+
+    async def fake_sleep(_seconds: float) -> None:
+        nonlocal polls
+        polls += 1
+        if polls == 1:
+            fresh_screener.snapshot = {"as_of": "09:31", "day": DAY.isoformat(), "bullish": []}
+        if polls == 3:
+            raise Stop
+
+    monkeypatch.setattr(websockets.asyncio, "sleep", fake_sleep)
+    with pytest.raises(Stop):
+        await websockets._stream_screener(Socket(), FakeRedis())  # type: ignore[arg-type]
+
+    # the status once (it did not change), then the board once it appeared, and not again
+    assert [m["type"] for m in sent] == ["status", "board"]
+    assert sent[0]["status"]["state"] == "off" and sent[0]["status"]["disclaimer"] == DISCLAIMER
+    assert sent[1]["board"]["as_of"] == "09:31"
+
+
+async def test_the_minute_job_publishes_and_keeps_each_board(tmp_path):
+    store = ScreenerStore(tmp_path)
+    screener = MinuteScreener(store)
+    await _replay(screener, FakeReader(_sessions()), 30)
+    screener.status.state = "running"
+    redis = FakeRedis()
+
+    snapshot = await run_minute(redis, screener=screener, now=minute(31) + timedelta(seconds=5))
+    assert snapshot is not None and snapshot["session"]["kind"] == "regular"
+    assert json.loads(redis.values[sm.REDIS_LATEST_KEY]) == snapshot
+    assert store.last_snapshot() == snapshot
+    # the thread-built board is the same as the one built in line
+    again = screener.build_minute(minute(31) + timedelta(seconds=5), None)
+    assert again["bullish"] == snapshot["bullish"] and again["off_board"] == snapshot["off_board"]
+
+
+# ---- the scheduler ----
+
+
+async def test_the_scheduler_registers_its_three_jobs_and_shuts_down(db_session_factory):
+    from src.orchestration import screener_minute_scheduler as jobs
+
+    scheduler = jobs.start_screener_minute_scheduler(db_session_factory, redis=FakeRedis())
+    try:
+        assert {job.id for job in scheduler.get_jobs()} == {
+            jobs.SWEEP_JOB_ID,
+            jobs.MINUTE_JOB_ID,
+            jobs.CLOSE_JOB_ID,
+        }
+        assert all(job.max_instances == 1 and job.coalesce for job in scheduler.get_jobs())
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+def test_the_reader_is_kept_while_the_credentials_stay_the_same(monkeypatch):
+    from src.orchestration import screener_minute_scheduler as jobs
+
+    built: list[object] = []
+    current: list[Any] = [None]
+
+    def build(**_kwargs: Any) -> object:
+        built.append(object())
+        return built[-1]
+
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", lambda: current[0])
+    monkeypatch.setattr("src.brokers.factory.build_configured_adapter", build)
+    cache = jobs._CachedReader()
+    assert cache() is None and built == []  # no broker: nothing built
+    current[0] = (("zerodha", VALID),)
+    first = cache()
+    assert first is built[0] and cache() is first  # the same adapter, its breaker kept
+    current[0] = (("zerodha", BrokerCredentials(api_key="k", access_token="new")),)
+    assert cache() is built[1]  # new credentials: a new adapter
+
+
+async def test_a_failing_sweep_or_close_is_logged_not_raised(monkeypatch):
+    from src.orchestration import screener_minute_scheduler as jobs
+
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("broker unreachable")
+
+    monkeypatch.setattr(jobs, "run_sweep", boom)
+    monkeypatch.setattr(jobs, "run_close", boom)
+    await jobs.sweep_job(None)  # type: ignore[arg-type]
+    await jobs.close_job(FakeRedis())
+
+
+async def test_the_minute_job_does_nothing_while_the_screener_is_not_running(tmp_path):
+    from src.orchestration import screener_minute_scheduler as jobs
+
+    reset_minute_screener(MinuteScreener(ScreenerStore(tmp_path)))
+    try:
+        redis = FakeRedis()
+        await jobs.minute_job(redis)
+        assert redis.values == {}
+    finally:
+        reset_minute_screener(None)

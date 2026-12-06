@@ -172,6 +172,7 @@ You need, running locally (not via Docker):
    SECRETS_ENCRYPTION_KEY=<output of: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"> \
    SECRETS_STORE_PATH=secrets/e2e_broker_credentials.enc \
    API_RATE_LIMIT_PER_MINUTE=100000 \
+   LOGIN_RATE_LIMIT_PER_MINUTE=100000 \
    PAPER_TRADING_SYNTHETIC=true \
      .venv/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
    ```
@@ -196,6 +197,11 @@ Then, from the repo root:
 ```
 npx playwright test
 ```
+
+`backend/scripts/seed_e2e_screener.py` is called by `screener.spec.ts` (with `TRADINGOS_E2E_SEED=1`):
+it lists six made-up `E2E…` stocks and runs the Screener's own after-the-close code on formula
+candles, leaving a past session's final board (not live) in the test database and lake, and removes
+all of it again after the file. Fixture data, never market data.
 
 `backend/scripts/seed_e2e_live_intent.py` is called by `live-autonomy.spec.ts`
 itself (via `e2e/utils.ts`'s `runSeedScript`), not something you run by

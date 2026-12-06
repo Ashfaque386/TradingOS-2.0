@@ -199,22 +199,35 @@ def _forget_cached_channel_store():
 
 
 @pytest.fixture(autouse=True)
+def _no_broker_rate_limiting():
+    """Mocked brokers answer at once, so the shared limiter (src/brokers/rate_limit.py) would only
+    make the suite wait; its own tests turn it on with a fake clock."""
+    from src.brokers.rate_limit import set_rate_limiting
+
+    set_rate_limiting(False)
+    yield
+    set_rate_limiting(False)
+
+
+@pytest.fixture(autouse=True)
 def _restore_operator_settings():
     """A value saved in Settings > Operating values is set on the one shared settings instance, and
     a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after
     each test so neither leaks into the next."""
     from src.core.operator_settings import OPERATING_VALUES, forget_defaults
-    from src.data.nse_calendar import set_settings_holidays
+    from src.data.nse_calendar import set_settings_holidays, set_special_sessions
 
     settings = get_settings()
     saved = {entry.key: getattr(settings, entry.key) for entry in OPERATING_VALUES}
     forget_defaults()
     set_settings_holidays({})
+    set_special_sessions([])
     yield
     for key, value in saved.items():
         setattr(settings, key, value)
     forget_defaults()
     set_settings_holidays({})
+    set_special_sessions([])
 
 
 @pytest_asyncio.fixture

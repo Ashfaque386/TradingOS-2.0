@@ -308,3 +308,48 @@ async def ticks_ws(
         await serve_until_client_leaves(websocket, _stream_ticks(websocket, redis, symbol))
     except WebSocketDisconnect:
         pass
+
+
+_SCREENER_POLL_INTERVAL_SECONDS = 2.0
+
+
+async def _stream_screener(websocket: WebSocket, redis: Redis) -> None:
+    """The minute Screener's board (src.orchestration.screener_minute): the latest on connect,
+    then each new one as the minute job writes it, and the status whenever it changes (switched
+    off, broker disconnected, market closed). Polled like the sign-off queue: a board a minute
+    needs no push machinery, and a client that reconnects late still gets the latest."""
+    from dataclasses import asdict
+
+    from src.orchestration.screener_minute import DISCLAIMER, current_status, latest_snapshot
+
+    last_as_of: str | None = None
+    last_final: bool | None = None
+    last_status: dict[str, Any] | None = None
+    while True:
+        status = {**asdict(current_status()), "disclaimer": DISCLAIMER}
+        if status != last_status:
+            last_status = status
+            await websocket.send_json({"type": "status", "status": status})
+        snapshot = await latest_snapshot(redis)
+        if snapshot is not None and (
+            snapshot.get("as_of") != last_as_of or snapshot.get("final") != last_final
+        ):
+            last_as_of, last_final = snapshot.get("as_of"), snapshot.get("final")
+            await websocket.send_json({"type": "board", "board": snapshot})
+        await asyncio.sleep(_SCREENER_POLL_INTERVAL_SECONDS)
+
+
+@router.websocket("/screener")
+async def screener_ws(
+    websocket: WebSocket,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> None:
+    user = await authenticate_websocket(websocket, db, redis)
+    if user is None:
+        return
+    await websocket.accept()
+    try:
+        await serve_until_client_leaves(websocket, _stream_screener(websocket, redis))
+    except WebSocketDisconnect:
+        pass

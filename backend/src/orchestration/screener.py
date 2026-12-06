@@ -37,6 +37,12 @@ DEFAULT_MAX_CANDIDATES_PER_RUN = 3
 SCREENER_ACTOR = "system:screener-agent"
 
 
+def candidate_name(symbol: str, day: str) -> str:
+    """The strategy name for a candidate on a day (also the minute Screener's hand-off dedupe,
+    src/orchestration/screener_handoff.py)."""
+    return f"Screener candidate: {symbol} ({day})"
+
+
 @dataclass(frozen=True, slots=True)
 class ScreenerFilters:
     instrument_types: tuple[str, ...] = ("equity",)
@@ -144,7 +150,7 @@ async def run_screener_and_generate_strategies(
 
     created: list[str] = []
     for candidate in passing:
-        name = f"Screener candidate: {candidate.symbol} ({as_of.date().isoformat()})"
+        name = candidate_name(candidate.symbol, as_of.date().isoformat())
         existing = await db.execute(select(Strategy).where(Strategy.name == name))
         if existing.scalars().first() is not None:
             continue

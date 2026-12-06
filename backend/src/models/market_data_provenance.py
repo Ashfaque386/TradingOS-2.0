@@ -23,7 +23,8 @@ class MarketDataProvenance(Base):
             "pipeline IN ("
             "'incremental_daily','corporate_actions','instrument_master',"
             "'intraday_minute','bhavcopy_fallback','catalog_refresh','data_lake_backup',"
-            "'history_backfill','history_gap_repair','fundamentals','macro_data'"
+            "'history_backfill','history_gap_repair','fundamentals','macro_data',"
+            "'fo_universe','fo_sectors'"
             ")",
             name="ck_market_data_provenance_pipeline",
         ),

@@ -195,7 +195,11 @@ async def _archive_two_entries(db_session_factory, tmp_path):
         await db.commit()
     async with db_session_factory() as db:
         await run_archival_sweep(db, tmp_path)
-    return tmp_path / "audit_log.ndjson"
+    path = tmp_path / "audit_log.ndjson"
+    # A torn write happened on a host where `chattr +a` was not available (the live one, and most
+    # containers), so the repair can truncate. Where the attribute is set, see the test below.
+    _clear_append_only(path)
+    return path
 
 
 async def test_a_sweep_cuts_off_a_torn_tail_of_zeros_and_carries_on(db_session_factory, tmp_path):
@@ -216,6 +220,36 @@ async def test_a_sweep_cuts_off_a_torn_tail_of_zeros_and_carries_on(db_session_f
     assert b"\x00" not in data
     assert data.startswith(intact)
     assert [e.sequence for e in read_all_archived_entries(tmp_path)] == [1, 2, 3]
+
+
+async def test_where_the_archive_is_append_only_a_torn_tail_stops_the_sweep_and_nothing_is_added(
+    db_session_factory, tmp_path
+):
+    # `chattr +a` forbids truncating, so the repair cannot cut the zeros. The sweep must then fail
+    # (its gauge and alert say so) rather than append after them and spoil the next entry too.
+    async with db_session_factory() as db:
+        await write_audit_entry(db, actor="alice", action="a")
+        await db.commit()
+    async with db_session_factory() as db:
+        first = await run_archival_sweep(db, tmp_path)
+    path = tmp_path / "audit_log.ndjson"
+    if not first.made_append_only:
+        pytest.skip("chattr +a is not available here (no binary or no CAP_LINUX_IMMUTABLE)")
+    try:
+        with path.open("ab") as f:  # append mode is what +a still allows
+            f.write(b"\x00" * 64)
+        torn = path.read_bytes()
+        async with db_session_factory() as db:
+            await write_audit_entry(db, actor="bob", action="b")
+            await db.commit()
+
+        async with db_session_factory() as db:
+            with pytest.raises(OSError):
+                await run_archival_sweep(db, tmp_path)
+
+        assert path.read_bytes() == torn
+    finally:
+        _clear_append_only(path)
 
 
 async def test_the_divergence_check_reads_past_a_torn_tail_before_any_repair(

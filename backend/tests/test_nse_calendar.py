@@ -2,6 +2,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+from src.core.config import get_settings
 from src.data.nse_calendar import (
     SOURCE_CALENDAR_FILE,
     SOURCE_FIXED,
@@ -11,7 +12,11 @@ from src.data.nse_calendar import (
     load_extra_holiday_entries,
     load_extra_holidays,
     previous_nse_trading_day,
+    resolve_calendar_file,
 )
+
+_SHIPPED = Path(__file__).resolve().parents[2] / "config" / "nse_holidays.json"
+_BACKEND = Path(__file__).resolve().parents[1]
 
 
 def test_weekend_is_never_a_trading_day():
@@ -142,3 +147,37 @@ def test_holidays_entered_in_settings_join_the_file_and_are_labelled_as_such(tmp
     assert sources[date(2027, 1, 26)] == SOURCE_FIXED
     assert calendar_file_covers_year(2028, path=calendar) is False
     assert is_nse_trading_day(date(2027, 3, 22)) is False
+
+
+def test_the_default_path_finds_the_shipped_file_from_backend_and_from_the_repository_root(
+    monkeypatch,
+):
+    # The default `config/nse_holidays.json` is only right from the repository root, and the
+    # `../config/...` form in .env.example and CI only from backend/. A process started in the other
+    # place (an e2e seed script runs from backend/) used to find no file and treat every movable
+    # holiday as a trading day, so it disagreed with the backend: 24 November 2026 (Guru Nanak
+    # Jayanti) was a trading day to one and a holiday to the other.
+    for setting in ("config/nse_holidays.json", "../config/nse_holidays.json"):
+        monkeypatch.setattr(get_settings(), "nse_holidays_path", setting)
+        for cwd in (_BACKEND, _BACKEND.parent):
+            monkeypatch.chdir(cwd)
+            found = resolve_calendar_file(setting)
+            # CI copies config/ into backend/config, so from backend/ the copy may be the one found
+            assert found is not None, (setting, cwd)
+            assert found.read_bytes() == _SHIPPED.read_bytes(), (setting, cwd, found)
+            assert not is_nse_trading_day(date(2026, 11, 24)), (setting, cwd)
+
+
+def test_a_relative_path_that_is_nowhere_is_still_an_empty_calendar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert resolve_calendar_file("config/no-such-calendar.json") is None
+    assert load_extra_holiday_entries("config/no-such-calendar.json") == {}
+
+
+def test_the_working_directory_still_wins_over_the_fallbacks(tmp_path, monkeypatch):
+    (tmp_path / "config").mkdir()
+    own = tmp_path / "config" / "nse_holidays.json"
+    own.write_text(json.dumps({"holidays": ["2026-06-01"]}), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert resolve_calendar_file("config/nse_holidays.json") == own
+    assert set(load_extra_holiday_entries("config/nse_holidays.json")) == {date(2026, 6, 1)}

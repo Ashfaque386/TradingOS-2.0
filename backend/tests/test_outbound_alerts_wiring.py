@@ -256,3 +256,50 @@ async def test_live_order_intent_generation_no_longer_fires_a_sign_off_alert(
 
     assert intent is not None
     assert intent.status == "generated"
+
+
+# --- Screener (the `scanner` level) ----------------------------------------
+
+
+async def test_a_minute_board_with_news_fires_scanner_alerts(db_session_factory, monkeypatch):
+    """A watched stock reaching an order block and a stock entering the top N, from two real
+    consecutive boards (the first only primes), go out on the `scanner` level, worded as
+    analytics."""
+    from datetime import date, datetime, time
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from src.engine.screener.order_blocks import OrderBlock
+    from src.models.screener_journal import ScreenerWatch
+    from src.orchestration import screener_alerts
+
+    calls, fake_notify = _recorder()
+    monkeypatch.setattr("src.orchestration.screener_alerts.notify", fake_notify)
+    screener_alerts.reset_alerter(None)
+    async with db_session_factory() as db:
+        db.add(ScreenerWatch(symbol="WATCHED", added_by="test@example.com"))
+        await db.commit()
+
+    def board(minute, bullish):
+        as_of = datetime.combine(
+            date(2026, 12, 4), time(10, minute), tzinfo=ZoneInfo("Asia/Kolkata")
+        )
+        rows = [{"rank": i + 1, "symbol": s, "score": 80.0} for i, s in enumerate(bullish)]
+        return {"as_of": as_of.isoformat(), "day": "2026-12-04", "bullish": rows, "bearish": []}
+
+    def analysis(tested):
+        block = OrderBlock(1, 20, 18, 17, 100.0, 102.0, "bos", False, 30 if tested else None)
+        return {"WATCHED": SimpleNamespace(blocks=(block,), last_price=101.0)}
+
+    try:
+        await screener_alerts.run_alerts(board(1, ["A"]), analysis(False), db_session_factory)
+        assert calls == []
+        await screener_alerts.run_alerts(board(2, ["NEW", "A"]), analysis(True), db_session_factory)
+    finally:
+        screener_alerts.reset_alerter(None)
+
+    assert [(c[0], c[1]) for c in calls] == [
+        (AlertLevel.SCANNER, "WATCHED reached its demand order block"),
+        (AlertLevel.SCANNER, "NEW entered the bullish top 5"),
+    ]
+    assert all("not investment advice. Nothing was traded." in c[2] for c in calls)

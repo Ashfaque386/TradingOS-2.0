@@ -21,6 +21,7 @@ from src.core.security import warn_if_signing_key_weak
 from src.core.signing_key_rotation import rotate_if_signing_key_weak
 from src.data.market_data_factory import get_market_data_provider
 from src.data.nse_holiday_store import load_at_startup as load_settings_holidays
+from src.data.nse_special_session_store import load_at_startup as load_special_sessions
 from src.data.price_provider import build_signal_price_provider
 from src.engine.paper_trading.depth import build_order_book_provider
 from src.engine.risk.compliance import ReferenceTableRegulatoryDataProvider
@@ -67,6 +68,7 @@ from src.orchestration.pipeline_events import (
 from src.orchestration.post_trade_review_scheduler import start_post_trade_review_scheduler
 from src.orchestration.recovery import reap_incomplete_runs
 from src.orchestration.risk_monitor_scheduler import start_risk_monitor_scheduler
+from src.orchestration.screener_minute_scheduler import start_screener_minute_scheduler
 from src.orchestration.screener_scheduler import start_screener_scheduler
 from src.orchestration.shadow_mode_scheduler import start_shadow_mode_scheduler
 from src.orchestration.task_engine import drive_run_to_quiescence, start_stall_sweep_loop
@@ -108,6 +110,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await load_settings_holidays(AsyncSessionLocal)
     except Exception:  # noqa: BLE001 - the calendar keeps its fixed and file holidays
         logger.exception("nse_holidays.not_loaded")
+    try:
+        await load_special_sessions(AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 - the Screener then knows the regular session only
+        logger.exception("nse_special_sessions.not_loaded")
 
     # A stored signing key anyone could know (the public placeholder) is replaced here, before the
     # first request: every session ends once, and the audit log and the log say so. If that fails,
@@ -285,6 +291,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     screener_scheduler = start_screener_scheduler(
         AsyncSessionLocal, price_provider=data_lake_price_provider
     )
+    # The minute Screener (analytics only; off until switched on in Settings > Operating values).
+    screener_minute_scheduler = start_screener_minute_scheduler(AsyncSessionLocal, redis=redis)
+    register_scheduler("screener_minute", screener_minute_scheduler)  # no run history: 5 s jobs
     post_trade_review_scheduler = start_post_trade_review_scheduler(AsyncSessionLocal)
     investor_reporting_scheduler = start_investor_reporting_scheduler(AsyncSessionLocal)
     # A Monday the machine was off made no report; once started, the missed weeks are written.
@@ -346,6 +355,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     engine_alert_scheduler.shutdown(wait=False)
     notification_scheduler.shutdown(wait=False)
     screener_scheduler.shutdown(wait=False)
+    screener_minute_scheduler.shutdown(wait=False)
     post_trade_review_scheduler.shutdown(wait=False)
     investor_reporting_scheduler.shutdown(wait=False)
     unregister_all()

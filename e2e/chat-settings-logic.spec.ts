@@ -64,7 +64,7 @@ test.describe('the Settings address', () => {
   })
 
   test('survives a round trip for every section', () => {
-    expect(SECTION_IDS).toHaveLength(12)
+    expect(SECTION_IDS).toHaveLength(13)
     for (const id of SECTION_IDS) expect(sectionFromQuery(sectionToUrl(id).split('?')[1] ? `?${sectionToUrl(id).split('?')[1]}` : '') ?? 'gateway').toBe(id)
   })
 })

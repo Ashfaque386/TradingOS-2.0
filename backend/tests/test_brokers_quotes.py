@@ -68,6 +68,14 @@ def test_empty_padding_levels_are_dropped_not_kept_as_a_zero_price():
     assert quote.bid is None and quote.ask is None
 
 
+def test_the_day_volume_is_kept_when_sent_and_none_otherwise():
+    row = {"last_price": 10.0, "volume": 123456}
+    assert quote_from_row("X", row, broker="zerodha").day_volume == 123456.0
+    assert quote_from_row("X", {"last_price": 10.0}, broker="upstox").day_volume is None
+    odd = {"last_price": 10.0, "volume": "?"}
+    assert quote_from_row("X", odd, broker="upstox").day_volume is None
+
+
 def test_open_interest_is_kept_for_a_derivative_and_absent_otherwise():
     assert quote_from_row("NIFTY25OCTFUT", NIFTY_FUT_ROW, broker="zerodha").open_interest == (
         11250300.0

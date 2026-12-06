@@ -17,6 +17,16 @@
   "DELETE /api/v1/notification-channels/{channel}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "DELETE /api/v1/screener/watchlist/{symbol}": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
@@ -24,6 +34,9 @@
     "SystemAdministrator"
   ],
   "DELETE /api/v1/settings/nse-holidays/{day}": [
+    "SystemAdministrator"
+  ],
+  "DELETE /api/v1/settings/nse-special-sessions/{day}/{opens}": [
     "SystemAdministrator"
   ],
   "DELETE /api/v1/settings/operating-values/{key}": [
@@ -286,6 +299,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/market-data/fo-universe": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/market-data/freshness/{symbol}": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -515,6 +534,48 @@
     "SystemAdministrator"
   ],
   "GET /api/v1/risk-limits/changes": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/board": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/journal": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/overview": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/status": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/symbol/{symbol}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/screener/watchlist": [
     "PortfolioManager",
     "ReadOnlyAuditor",
     "RiskManager",
@@ -894,6 +955,22 @@
     "PortfolioManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/screener/journal": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/screener/watchlist": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/fo-universe/files/{kind}": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/fo-universe/refresh": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/settings/llm-providers/{provider}": [
     "SystemAdministrator"
   ],
@@ -904,6 +981,9 @@
     "SystemAdministrator"
   ],
   "POST /api/v1/settings/nse-holidays": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/settings/nse-special-sessions": [
     "SystemAdministrator"
   ],
   "POST /api/v1/shadow-mode/check": [
@@ -972,6 +1052,11 @@
     "SystemAdministrator"
   ],
   "PUT /api/v1/memory/settings": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/screener/journal/{entry_id}": [
+    "PortfolioManager",
+    "RiskManager",
     "SystemAdministrator"
   ],
   "PUT /api/v1/settings/llm-providers/{provider}/default-model": [

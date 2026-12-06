@@ -29,6 +29,8 @@ HOUSEKEEPING = {
     # Fetched only when due (src/orchestration/fundamentals_jobs.py), so a late look is harmless.
     market_data_module.FUNDAMENTALS_JOB_ID,
     market_data_module.MACRO_JOB_ID,
+    # A day's F&O list (src/orchestration/fo_universe_job.py): fetched late is better than not.
+    market_data_module.FO_UNIVERSE_JOB_ID,
 }
 
 

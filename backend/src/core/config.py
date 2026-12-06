@@ -187,15 +187,34 @@ class Settings(BaseSettings):
     # (gap G28, src/orchestration/fundamentals_jobs.py). An operating value; the test backends
     # (CI's browser suite) set it off, so they never call those sites.
     company_data_fetch: Literal["on", "off"] = "on"
+    # Whether the app downloads the F&O universe from NSE (fo_mktlots.csv) and stock sectors from
+    # NSE Indices (src/data/fo_universe.py), daily. Off: an administrator uploads both files in
+    # Settings > F&O universe. An operating value; CI's browser suite sets it off.
+    fo_universe_fetch: Literal["on", "off"] = "on"
+    # The minute Screener (src/orchestration/screener_minute.py): sweeps the F&O universe's quotes
+    # every 5 s in session and builds the boards each minute. Off by default until the operator
+    # turns it on in Settings > Operating values (docs/orderblock-analysis.md, phase (c) rollback).
+    # Analytics only: it never places an order.
+    screener_minute: Literal["on", "off"] = "off"
+    # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
+    # entering a board's top N, and at most this many alerts in any hour. Operating values.
+    screener_alert_top_n: int = 5
+    screener_alert_hourly_cap: int = 12
+    # Screener hand-off (src/orchestration/screener_handoff.py, phase (f)): after the final board,
+    # the top N of each board become strategy objectives (the pipeline takes them at most to
+    # Backtesting; every later gate unchanged).
+    # Off by default; its rollback is switching it off. Operating values.
+    screener_handoff: Literal["on", "off"] = "off"
+    screener_handoff_top_n: int = 2
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"
     # Settings warns when the newest backup of either kind is older than this.
     backup_stale_after_hours: float = 36.0
     # Phase 10 (src/data/nse_calendar.py): movable/lunisolar NSE holiday
-    # reference file. Relative to CWD, same convention as
-    # agent_gateway_config_path -- local `uvicorn` dev from backend/ needs
-    # this overridden to "../config/nse_holidays.json" same as that setting.
+    # reference file. A relative path is tried from CWD, then from backend/ and
+    # the repository root (nse_calendar.resolve_calendar_file), so every process
+    # finds the same file wherever it was started.
     nse_holidays_path: str = "config/nse_holidays.json"
     sandbox_warm_pool_size: int = 2
     sandbox_default_timeout_seconds: int = 30

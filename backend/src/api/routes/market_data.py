@@ -41,6 +41,7 @@ from src.api.schemas import (
     RunDailyIngestionRequest,
     RunInstrumentMasterSyncRequest,
     RunIntradayIngestionRequest,
+    SpecialSessionEntryResponse,
 )
 from src.brokers.base import BrokerAdapter
 from src.brokers.factory import build_configured_adapter
@@ -54,7 +55,9 @@ from src.data.market_data_factory import get_market_data_provider
 from src.data.nse_calendar import (
     calendar_file_covers_year,
     holidays_for_year,
+    is_nse_trading_day,
     previous_nse_trading_day,
+    special_sessions,
 )
 from src.data.providers import AnyMarketDataProvider
 from src.engine.indicators import (
@@ -186,6 +189,17 @@ async def holidays_endpoint(
                 on_weekend=holiday.on_weekend,
             )
             for holiday in holidays_for_year(target_year)
+        ],
+        special_sessions=[
+            SpecialSessionEntryResponse(
+                date=session.day.isoformat(),
+                weekday=session.day.strftime("%A"),
+                opens=session.opens.strftime("%H:%M"),
+                closes=session.closes.strftime("%H:%M"),
+                name=session.name,
+                on_closed_day=not is_nse_trading_day(session.day),
+            )
+            for session in special_sessions(year=target_year)
         ],
         calendar_file_covers_year=covered,
         warning=None

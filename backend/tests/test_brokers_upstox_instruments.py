@@ -349,3 +349,27 @@ async def test_a_failed_refresh_keeps_serving_the_old_list_and_waits_before_retr
     clock.now += 600  # past it: tries again
     await directory.resolve("INFY")
     assert server.calls == 3
+
+
+async def test_futures_underlyings_names_each_underlying_with_a_monthly_future_once():
+    # Read by the F&O universe's cross-check (src/data/fo_universe.py).
+    def future(underlying: str, key: str, expiry_ms: int) -> dict:
+        return {
+            "segment": "NSE_FO",
+            "instrument_type": "FUT",
+            "instrument_key": key,
+            "underlying_symbol": underlying,
+            "expiry": expiry_ms,
+            "lot_size": 75,
+            "tick_size": 0.1,
+        }
+
+    rows = [
+        *ROWS,
+        future("NIFTY", "NSE_FO|1", 1_798_000_000_000),
+        future("NIFTY", "NSE_FO|2", 1_800_600_000_000),  # the next month: still one NIFTY
+        future("M&M", "NSE_FO|3", 1_798_000_000_000),
+    ]
+    directory = _directory(_Server(httpx.Response(200, content=_file(rows))))
+
+    assert await directory.futures_underlyings() == {"NIFTY", "M&M"}

@@ -230,6 +230,16 @@ class BrokerPosition:
 
 # Symbols per quote request: well under both brokers' documented caps (500), so URLs stay short.
 QUOTE_BATCH_SIZE = 100
+# The documented cap of both brokers (Kite `/quote` 500 instruments, Upstox 500 keys). Only the
+# Screener's sweep asks for it: ~670 instruments in 2 calls instead of 7 keeps a 5-second sweep
+# inside Kite's 1 quote request per second (docs/orderblock-analysis.md, section 4.4).
+MAX_QUOTE_BATCH_SIZE = 500
+
+
+def quote_batch_size(requested: int) -> int:
+    if not 1 <= requested <= MAX_QUOTE_BATCH_SIZE:
+        raise ValueError(f"a quote batch is 1 to {MAX_QUOTE_BATCH_SIZE} symbols, not {requested}")
+    return requested
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +271,10 @@ class BrokerQuote:
     # neither, only when positive and in order; `None` when the broker sent none -- never guessed.
     lower_circuit: float | None = None
     upper_circuit: float | None = None
+    # Shares (or contracts) traded so far today, as both brokers' full quote sends it (`volume`).
+    # The Screener's minute bars take their volume from its change between sweeps. `None` when
+    # the broker sent none (an index has no volume) -- never filled in with 0.
+    day_volume: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,6 +365,7 @@ def quote_from_row(symbol: str, row: dict[str, Any], *, broker: str) -> BrokerQu
     bids = _depth_levels(depth.get("buy"))
     asks = _depth_levels(depth.get("sell"))
     open_interest = row.get("oi")
+    volume = row.get("volume")
     lower_circuit, upper_circuit = _circuit_limits(row)
     return BrokerQuote(
         symbol=symbol,
@@ -361,6 +376,7 @@ def quote_from_row(symbol: str, row: dict[str, Any], *, broker: str) -> BrokerQu
         depth_bids=bids,
         depth_asks=asks,
         open_interest=float(open_interest) if open_interest else None,
+        day_volume=float(volume) if isinstance(volume, int | float) and volume > 0 else None,
         exchange_time=_exchange_time(row, broker),
         lower_circuit=lower_circuit,
         upper_circuit=upper_circuit,
@@ -527,9 +543,12 @@ class BrokerAdapter(Protocol):
     async def get_margin(self) -> MarginInfo: ...
     async def get_positions(self) -> list[BrokerPosition]: ...
     async def get_quote(self, symbol: str) -> BrokerQuote: ...
-    async def get_quotes(self, symbols: Sequence[str]) -> dict[str, BrokerQuote]:
-        """Quotes for many symbols in as few calls as the broker allows. A symbol the broker has
-        no usable price for is left out of the result (not an error, not a zero quote)."""
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
+    ) -> dict[str, BrokerQuote]:
+        """Quotes for many symbols, `batch_size` per call (at most MAX_QUOTE_BATCH_SIZE). A symbol
+        the broker has no usable price for is left out of the result (not an error, not a zero
+        quote)."""
         ...
 
     async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]: ...

@@ -83,9 +83,11 @@ from src.brokers.base import (
     option_symbol,
     parse_candle,
     parse_option_symbol,
+    quote_batch_size,
     quote_from_row,
     rank_symbol_hits,
 )
+from src.brokers.rate_limit import wait_for_budget
 from src.engine.risk.circuit_breaker import BrokerServerError
 
 DEFAULT_BASE_URL = "https://api.kite.trade"
@@ -168,6 +170,7 @@ class ZerodhaKiteAdapter:
         }
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        await wait_for_budget("zerodha", method, path)
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url, transport=self._transport, timeout=self._timeout
@@ -334,13 +337,16 @@ class ZerodhaKiteAdapter:
             if name == wanted
         ]
 
-    async def get_quotes(self, symbols: Sequence[str]) -> dict[str, BrokerQuote]:
+    async def get_quotes(
+        self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
+    ) -> dict[str, BrokerQuote]:
         """Many quotes per `/quote` call (Kite takes up to 500 `i=` params; chunked well below
         that to keep the URL short). A symbol Kite has no price for is absent from the result."""
         quotes: dict[str, BrokerQuote] = {}
         unique = list(dict.fromkeys(symbols))
-        for start in range(0, len(unique), QUOTE_BATCH_SIZE):
-            chunk = unique[start : start + QUOTE_BATCH_SIZE]
+        size = quote_batch_size(batch_size)
+        for start in range(0, len(unique), size):
+            chunk = unique[start : start + size]
             keys: dict[str, str] = {}
             for symbol in chunk:
                 key = await self._key_for(symbol)
@@ -370,6 +376,7 @@ class ZerodhaKiteAdapter:
         ):
             return _nfo_instruments_cache
 
+        await wait_for_budget("zerodha", "GET", "/instruments/NFO")
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url, transport=self._transport, timeout=self._timeout
@@ -400,6 +407,7 @@ class ZerodhaKiteAdapter:
             and (now - _nse_token_cache_at) < _NSE_INSTRUMENTS_CACHE_TTL_SECONDS
         ):
             return _nse_token_cache
+        await wait_for_budget("zerodha", "GET", "/instruments/NSE")
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url, transport=self._transport, timeout=self._timeout

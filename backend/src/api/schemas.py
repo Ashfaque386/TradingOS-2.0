@@ -1,9 +1,18 @@
 import uuid
 from datetime import date as date_type
 from datetime import datetime as datetime_type
+from datetime import time as time_type
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from src.core.roles import Role
 from src.engine.backtest.signals import BuiltinStrategy as EngineBuiltinStrategy
@@ -1597,9 +1606,22 @@ class HolidayEntryResponse(BaseModel):
     on_weekend: bool
 
 
+class SpecialSessionEntryResponse(BaseModel):
+    date: str
+    weekday: str
+    opens: str  # HH:MM, IST
+    closes: str  # HH:MM, IST
+    name: str
+    # The day is otherwise a holiday or a weekend (Muhurat trading on Diwali ...).
+    on_closed_day: bool
+
+
 class HolidaysResponse(BaseModel):
     year: int
     holidays: list[HolidayEntryResponse]
+    # Sessions outside the regular hours, entered in Settings from NSE's circulars. Only the
+    # Screener's session clock honours them; the trading layer's market hours do not.
+    special_sessions: list[SpecialSessionEntryResponse] = []
     # False: the calendar file lists nothing for this year, so its movable holidays (Holi, Eid,
     # Diwali ...) are being treated as trading days. `warning` says so in words.
     calendar_file_covers_year: bool
@@ -2175,6 +2197,72 @@ class NseHolidayChangeResponse(BaseModel):
     name: str
 
 
+class FoUnderlyingResponse(BaseModel):
+    symbol: str
+    kind: str  # index | stock
+    name: str
+    lot_size: int | None
+    lot_month: str | None  # the contract month the lot size is for, e.g. "DEC-26"
+    sector: str | None  # None: unclassified (the sector file does not list it), or an index
+    sector_source: str | None
+    sector_as_of: str | None
+    first_seen: str
+    last_seen: str
+
+
+class FoCrossCheckResponse(BaseModel):
+    source: str
+    agrees: bool
+    missing_there: list[str]
+    only_there: list[str]
+
+
+class FoUniverseResponse(BaseModel):
+    loaded: bool
+    # Said when nothing is loaded, or what is loaded is not current: in words, never a guess.
+    notice: str | None
+    fetch: str  # on | off: whether the app downloads the files itself
+    list_source: str | None
+    list_as_of: str | None
+    list_error: str | None  # the newest run failed after the last good one: why
+    sectors_source: str | None
+    sectors_as_of: str | None
+    sectors_error: str | None
+    indices: int
+    stocks: int
+    unclassified: list[str]
+    cross_check: FoCrossCheckResponse | None
+    underlyings: list[FoUnderlyingResponse]
+
+
+class FoUniverseFileRequest(BaseModel):
+    # The file's text: NSE's fo_mktlots.csv, or NSE Indices' constituents CSV.
+    content: str = Field(max_length=2 * 1024 * 1024)
+
+
+class FoUniverseChangeResponse(BaseModel):
+    indices: int
+    stocks: int
+    added: list[str]
+    dropped: list[str]
+    unclassified: list[str]
+    problems: list[str]
+
+
+class AddNseSpecialSessionRequest(BaseModel):
+    date: date_type
+    opens: time_type
+    closes: time_type
+    name: str = Field(max_length=200)
+
+
+class NseSpecialSessionChangeResponse(BaseModel):
+    date: str
+    opens: str
+    closes: str
+    name: str
+
+
 class BrokerRecordingResponse(BaseModel):
     name: str
     session: str  # open | closed
@@ -2320,3 +2408,235 @@ class AddMacroEventRequest(BaseModel):
     day: date_type
     kind: Literal["rbi_policy", "cpi", "iip", "gdp", "other"]
     title: str = Field(min_length=3, max_length=160)
+
+
+# ---- the minute Screener (src.orchestration.screener_minute; analytics, not advice) ----
+
+
+class ScreenerStatusResponse(BaseModel):
+    # off | no_broker | token_expired | closed | starting | preparing | running | idle
+    state: str
+    detail: str  # in words, for the page: why nothing is computed, or what is being done
+    broker: str | None
+    session: str | None  # "regular", or a special session's name, while one is in progress
+    universe: int  # F&O stocks screened today
+    last_sweep_at: str | None
+    last_minute_at: str | None
+    baselines_ready: bool  # daily ATR and reference levels loaded for today
+    stale: int  # stocks whose quote stopped updating, left off the boards
+    partial_data: bool  # more than 20% of the universe stale
+    disclaimer: str
+
+
+class ScreenerBoardRowResponse(BaseModel):
+    rank: int
+    previous_rank: int | None  # None: not on this board a minute before
+    symbol: str
+    sector: str | None  # None: unclassified (never guessed)
+    score: int
+    last_price: float
+    components: dict[str, float | None]
+    missing: list[str]  # components that could not be computed, by name
+    efficiency_ratio: float | None
+    rvol: float | None
+
+
+class ScreenerSessionResponse(BaseModel):
+    kind: str
+    name: str | None
+    closes: str
+
+
+class ScreenerBoardResponse(BaseModel):
+    status: ScreenerStatusResponse
+    # False: nothing was ever screened (empty boards), or the board is a past session's.
+    live: bool
+    as_of: str | None
+    day: str | None
+    session: ScreenerSessionResponse | None
+    final: bool  # the session's last board, rebuilt from the official candles after the close
+    universe: int
+    stale: int
+    partial_data: bool
+    baselines_ready: bool
+    bullish: list[ScreenerBoardRowResponse]
+    bearish: list[ScreenerBoardRowResponse]
+    off_board: dict[str, str]  # symbol -> why it is on neither board
+    disclaimer: str
+
+
+class ScreenerOverviewPointResponse(BaseModel):
+    symbol: str
+    sector: str | None
+    x: float | None  # the day's move in daily ATRs
+    y: int | None  # direction times score
+    rvol: float | None
+    change: int
+
+
+class ScreenerBreadthResponse(BaseModel):
+    advancers: int
+    decliners: int
+    unchanged: int
+
+
+class ScreenerSectorRowResponse(BaseModel):
+    sector: str
+    members: int
+    median_move: float | None  # None: fewer than 3 members with data
+    advancers_share: float | None
+    mean_strength: float | None
+
+
+class ScreenerOverviewResponse(BaseModel):
+    status: ScreenerStatusResponse
+    live: bool
+    as_of: str | None
+    day: str | None
+    points: list[ScreenerOverviewPointResponse]
+    breadth: ScreenerBreadthResponse
+    sectors: list[ScreenerSectorRowResponse]
+    leading: list[str]
+    lagging: list[str]
+    disclaimer: str
+
+
+class ScreenerScoreResponse(BaseModel):
+    state: str
+    score: int | None
+    direction: int
+    reason: str
+    components: dict[str, float | None]
+    missing: list[str]
+    efficiency_ratio: float | None
+    rvol: float | None
+
+
+class ScreenerOrderBlockResponse(BaseModel):
+    direction: int
+    status: str  # fresh | tested | mitigated
+    top: float
+    bottom: float
+    event_kind: str
+    has_fvg: bool
+    prior_session: bool
+    formed_at: str | None
+    candle_at: str | None
+    tested_at: str | None
+    mitigated_at: str | None
+
+
+class ScreenerStructureResponse(BaseModel):
+    kind: str
+    direction: int
+    at: str | None
+    level: float
+
+
+class ScreenerLiquidityResponse(BaseModel):
+    kind: str
+    side: str
+    level: float
+    bottom: float
+    top: float
+    status: str
+    known_at: str | None
+    event_at: str | None
+
+
+class ScreenerPriceLevelResponse(BaseModel):
+    price: float
+    reasons: list[str]
+
+
+class ScreenerSymbolResponse(BaseModel):
+    status: ScreenerStatusResponse
+    source: str  # "live", or the stored session's day
+    symbol: str
+    as_of: str | None
+    last_price: float
+    vwap: float | None
+    atr_1m: float | None
+    score: ScreenerScoreResponse
+    # [time, open, high, low, close, volume, oi]: today's minute bars (official candles where the
+    # broker has them, sampled quotes otherwise)
+    bars: list[list[Any]]
+    order_blocks: list[ScreenerOrderBlockResponse]
+    structure: list[ScreenerStructureResponse]
+    liquidity: list[ScreenerLiquidityResponse]
+    support: list[ScreenerPriceLevelResponse]
+    resistance: list[ScreenerPriceLevelResponse]
+    disclaimer: str
+
+
+class JournalEntryRequest(BaseModel):
+    """A trade written down in Screener > Journal. Times carry their offset (an IST time is
+    sent as +05:30); an exit is both its time and its price, or neither while the trade is open.
+    Used to add an entry and to replace one."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    side: Literal["long", "short"]
+    quantity: int = Field(gt=0, le=10_000_000)
+    entered_at: AwareDatetime
+    entry_price: float = Field(gt=0, le=10_000_000)
+    exited_at: AwareDatetime | None = None
+    exit_price: float | None = Field(default=None, gt=0, le=10_000_000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default="", max_length=4000)
+
+    @field_validator("symbol")
+    @classmethod
+    def _upper_symbol(cls, symbol: str) -> str:
+        return symbol.strip().upper()
+
+
+class JournalBoardContextResponse(BaseModel):
+    """Where the stock stood on the Screener's board at the entry time: a copy, kept with the
+    entry. `where` is bullish, bearish, off (on neither board, `reason` says why) or absent (not
+    screened on that board)."""
+
+    as_of: str | None
+    day: str | None
+    final: bool
+    where: Literal["bullish", "bearish", "off", "absent"]
+    rank: int | None
+    score: float | None
+    reason: str | None
+
+
+class JournalEntryResponse(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    side: str
+    quantity: int
+    entered_at: datetime_type
+    entry_price: float
+    exited_at: datetime_type | None
+    exit_price: float | None
+    # (exit - entry) x quantity, signed for the side; gross of charges. None while open.
+    gross_pnl: float | None
+    tags: list[str]
+    notes: str
+    screener_context: JournalBoardContextResponse | None
+    screener_context_note: str | None
+    created_by: str
+    updated_by: str
+    created_at: datetime_type
+    updated_at: datetime_type
+
+
+class ScreenerWatchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    added_by: str
+    added_at: datetime_type
+
+
+class AddScreenerWatchRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+
+    @field_validator("symbol")
+    @classmethod
+    def _upper_symbol(cls, symbol: str) -> str:
+        return symbol.strip().upper()

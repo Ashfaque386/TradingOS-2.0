@@ -23,6 +23,24 @@ export function Markdown({ source, firstHeading = 2, className = '' }: { source:
       {blocks.map((block, i) => {
         if (block.kind === 'rule') return <hr key={i} />
         if (block.kind === 'paragraph') return <p key={i}><Inlines inline={block.inline} /></p>
+        if (block.kind === 'table') {
+          // Scrolls sideways inside itself on a narrow screen, so it is focusable and named (WCAG 2.1.1).
+          const name = `Table: ${block.header.map((cell) => cell.map((part) => part.text).join('')).join(', ')}`
+          return (
+            <div key={i} className="md-table" role="region" aria-label={name} tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>{block.header.map((cell, j) => <th key={j} scope="col"><Inlines inline={cell} /></th>)}</tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, r) => (
+                    <tr key={r}>{row.map((cell, j) => <td key={j}><Inlines inline={cell} /></td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
         if (block.kind === 'heading') {
           const tag = `h${Math.min(block.level + firstHeading - 1, 6)}`
           return createElement(tag, { key: i }, <Inlines inline={block.inline} />)

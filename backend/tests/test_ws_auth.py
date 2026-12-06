@@ -353,6 +353,6 @@ async def test_every_websocket_route_hands_the_redis_client_to_the_authenticator
 
     source = inspect.getsource(websockets)
     calls = source.count("authenticate_websocket(")
-    assert calls == 6
+    assert calls == 7
     assert source.count("authenticate_websocket(websocket, db, redis)") == calls
     assert "?token" not in source

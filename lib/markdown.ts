@@ -2,7 +2,8 @@
 // writes (headings, bullet lists, **bold**), and any note that follows the same conventions. It turns
 // text into plain blocks, and the component draws those as elements, so nothing is ever put in a page
 // as HTML and a line of commentary cannot inject anything. What it does not know (links, images,
-// tables, HTML) stays as the text it was written as, readable but not active.
+// HTML) stays as the text it was written as, readable but not active. Pipe tables (a header row, a
+// `|---|` row, then body rows) become table blocks, cell text read like any other line.
 
 export type Inline = { kind: 'text' | 'bold' | 'italic' | 'code'; text: string }
 
@@ -11,6 +12,7 @@ export type MdBlock =
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
   | { kind: 'paragraph'; inline: Inline[] }
   | { kind: 'rule' }
+  | { kind: 'table'; header: Inline[][]; rows: Inline[][][] }
 
 // **bold**, `code`, *italic*. Underscores are left alone: they are in names (max_drawdown_pct), not emphasis.
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/
@@ -31,6 +33,31 @@ const HEADING = /^(#{1,6})\s+(.*\S)\s*$/
 const BULLET = /^\s*[-*+]\s+(.*)$/
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_DIVIDER = /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/
+
+/** A table row's cells. A `|` inside a `code span` or written `\|` is text, not a divider. */
+export function tableCells(line: string): string[] {
+  const body = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  const cells: string[] = []
+  let cell = ''
+  let inCode = false
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]
+    if (ch === '\\' && body[i + 1] === '|') {
+      cell += '|'
+      i++
+    } else if (ch === '`') {
+      inCode = !inCode
+      cell += ch
+    } else if (ch === '|' && !inCode) {
+      cells.push(cell.trim())
+      cell = ''
+    } else cell += ch
+  }
+  cells.push(cell.trim())
+  return cells
+}
 
 export function parseMarkdown(source: string): MdBlock[] {
   const blocks: MdBlock[] = []
@@ -50,7 +77,23 @@ export function parseMarkdown(source: string): MdBlock[] {
     flushList()
   }
 
-  for (const line of source.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at]
+    if (TABLE_ROW.test(line) && TABLE_DIVIDER.test(lines[at + 1] ?? '')) {
+      flush()
+      const header = tableCells(line)
+      const rows: Inline[][][] = []
+      at += 2
+      while (at < lines.length && TABLE_ROW.test(lines[at])) {
+        const cells = tableCells(lines[at])
+        rows.push(header.map((_, i) => parseInline(cells[i] ?? '')))
+        at++
+      }
+      at--
+      blocks.push({ kind: 'table', header: header.map(parseInline), rows })
+      continue
+    }
     if (line.trim() === '') {
       flush()
       continue
