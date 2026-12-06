@@ -316,6 +316,47 @@ async def test_the_job_refreshes_while_it_is_on(db_session_factory, monkeypatch)
     assert outcome is not None and outcome.listed == 13
 
 
+async def test_the_job_cross_checks_with_kite_while_its_session_is_valid_and_upstox_is_absent(
+    db_session_factory, monkeypatch
+):
+    # Phase g3 (D3): Upstox's public file when Upstox is connected (unchanged); otherwise Kite's
+    # NFO dump, named as such, and only while the Kite session is valid.
+    from src.orchestration import fo_universe_job as job
+
+    monkeypatch.setattr(get_settings(), "fo_universe_fetch", "on")
+    monkeypatch.setattr(job, "upstox_cross_check_source", lambda: None)
+    monkeypatch.setattr(job, "kite_cross_check_source", lambda: _broker(*INDICES, *STOCKS))
+    outcome = await run_fo_universe_job(db_session_factory, sources=FakeSources())
+    assert outcome is not None and outcome.cross is not None
+    assert outcome.cross.source == job.KITE_CROSS_CHECK_SOURCE and outcome.cross.agrees
+
+    monkeypatch.setattr(job, "kite_cross_check_source", lambda: None)  # no valid Kite session
+    outcome = await run_fo_universe_job(db_session_factory, sources=FakeSources())
+    assert outcome is not None and outcome.cross is None
+
+
+def test_the_kite_cross_check_needs_a_valid_kite_session(monkeypatch):
+    from src.brokers.base import BrokerCredentials
+    from src.orchestration import fo_universe_job as job
+
+    class Store:
+        def __init__(self, credentials):
+            self.credentials = credentials
+
+        def get_credentials(self, broker):
+            return self.credentials if broker == "zerodha" else None
+
+    monkeypatch.setattr(job, "get_secrets_store", lambda: Store(None))
+    assert job.kite_cross_check_source() is None
+    never = BrokerCredentials(api_key="k")  # a key, never logged in
+    monkeypatch.setattr(job, "get_secrets_store", lambda: Store(never))
+    assert job.kite_cross_check_source() is None
+    valid = BrokerCredentials(api_key="k", access_token="t")
+    assert valid.token_status == "valid"
+    monkeypatch.setattr(job, "get_secrets_store", lambda: Store(valid))
+    assert job.kite_cross_check_source() is not None
+
+
 # ---- the routes ----
 
 

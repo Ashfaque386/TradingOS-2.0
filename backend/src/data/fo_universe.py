@@ -443,6 +443,7 @@ async def refresh_universe(
     *,
     sources: UniverseSources,
     cross_check_source: CrossCheckSource | None,
+    cross_check_name: str = CROSS_CHECK_SOURCE,
     today: date,
     now: datetime | None = None,
 ) -> RefreshOutcome:
@@ -482,7 +483,7 @@ async def refresh_universe(
         if cross_check_source is not None:
             try:
                 outcome.cross = cross_check(
-                    listed, await cross_check_source(), source=CROSS_CHECK_SOURCE
+                    listed, await cross_check_source(), source=cross_check_name
                 )
             except Exception as exc:  # noqa: BLE001 - a cross-check that cannot run is said, not fatal
                 logger.warning("fo_universe.cross_check_failed", error=str(exc))

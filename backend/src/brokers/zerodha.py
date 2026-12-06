@@ -82,6 +82,7 @@ from src.brokers.base import (
     futures_symbol,
     option_symbol,
     parse_candle,
+    parse_futures_symbol,
     parse_option_symbol,
     quote_batch_size,
     quote_from_row,
@@ -438,7 +439,35 @@ class ZerodhaKiteAdapter:
         _nse_token_cache_at = now
         return tokens
 
+    async def _futures_token(self, underlying: str, year: int, month: int) -> str | None:
+        """The NFO dump's instrument_token for `underlying`'s future expiring in that month (the
+        historical-data endpoint is asked for a future by it); None when the dump lists none."""
+        for row in await self._get_nfo_instruments():
+            if row.get("instrument_type") != "FUT" or (row.get("name") or "").upper() != underlying:
+                continue
+            try:
+                expiry = date.fromisoformat(row["expiry"])
+            except (KeyError, ValueError):
+                continue
+            if (expiry.year, expiry.month) == (year, month) and row.get("instrument_token"):
+                return str(row["instrument_token"])
+        return None
+
+    async def futures_underlyings(self) -> set[str]:
+        """Every underlying the NFO dump lists a monthly future for (the F&O universe's
+        cross-check, src.data.fo_universe, while a Kite session is valid)."""
+        return {
+            (row.get("name") or "").upper()
+            for row in await self._get_nfo_instruments()
+            if row.get("instrument_type") == "FUT" and row.get("name")
+        }
+
     async def _instrument_token(self, symbol: str) -> str:
+        if (future := parse_futures_symbol(symbol)) is not None:
+            token = await self._futures_token(*future)
+            if token is None:
+                raise InstrumentNotFoundError("zerodha", symbol)
+            return token
         tokens = await self._nse_tokens()
         wanted = symbol.strip().upper()
         # An exchange-qualified name ("NSE:INFY") is accepted; the exchange part is dropped.

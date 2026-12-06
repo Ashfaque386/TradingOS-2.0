@@ -120,6 +120,9 @@ g2). T3 needed no code: `9c63e20` (2026-12-05) had already fixed it.
 
 ### Phase g3 — complete inputs from day one (D2, D3) · about 3 days
 
+**Done 2026-12-06** (details in `docs/orderblock-analysis.md`, phase g3). The OI half is exact but
+covers only the days since the last expiry; the days before it wait on expired-contract data (O5).
+
 - **Scope:** NFO futures token lookup in the Kite adapter (read-only, through the shared limiter).
   Backfill 20 sessions of cash-stock minute volume and current-month futures minute OI when a
   day is prepared and the store has fewer than 20. Each backfilled session is marked as such in

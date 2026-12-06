@@ -783,6 +783,35 @@ The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
   since phase (e) it is every level but Screener alerts, and the text now says so.
 - **D4:** not built; it needs NSE downloads, decision O4.
 
+### Phase g3 — complete inputs from day one (done, 2026-12-06)
+
+- **D2, the backfill** (`MinuteScreener.backfill_history`, run after the daily baselines by
+  `prepare_history`): for each of the last 21 trading days (NSE calendar) with no session file, the
+  official 1-minute cash candles of every stock, five days a call per stock, kept as a session file
+  marked `backfilled`; then the day's volume and OI baselines are worked out again. 21, not 20: the
+  OI baseline's median needs 20 day-to-day changes. A day with no candles is not written; a stored
+  session is never overwritten; if every history call of a group fails (no historical-data access)
+  it stops and tries again on the next prepared day.
+- **The OI half** is near + next month at each day's close, as `futures_oi` adds them live, from the
+  broker's daily futures candles. It is exact only for days after the last expiry: before it the then
+  near month has expired, and expired contracts are not in the broker's instrument list (O5). Those
+  days are told apart without a calendar rule: NSE lists the third month the day after an expiry, so
+  a day on which today's third month has a candle is after the last expiry (a far month with no
+  trade that day only makes the backfill keep fewer days, never a wrong one). Days before it have no
+  OI, and the baseline fills in as sessions are kept.
+- **Kite futures history:** the Kite adapter resolves `futures_symbol(...)` names to their NFO
+  instrument tokens for the historical-data endpoint (Upstox already did), read-only, through the
+  shared limiter.
+- **D3:** the F&O universe is cross-checked against Upstox's file when Upstox is connected (as
+  before), otherwise against Kite's NFO dump while a Kite session is valid; the result names which
+  (`Kite NFO instrument dump`).
+- **Tests:** `tests/test_screener_backfill.py`: the missing days written and marked, a stored one
+  untouched, a second run makes no broker call; OI only after the last expiry and equal to near +
+  next; with a mocked broker the first prepared day scores on 5 of 5 inputs; no history leaves the
+  inputs missing and stops the backfill; through the real Kite adapter, a future's history asked for
+  by its NFO token and the whole backfill within 3 history calls a second (fake clock).
+  `tests/test_fo_universe.py`: the Kite cross-check is used and named, only with a valid session.
+
 ---
 
 ## 7. Unverified items and known limits

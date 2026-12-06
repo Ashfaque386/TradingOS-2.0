@@ -77,10 +77,13 @@ stack, 2026-12-06: switched on, a Sunday, no broker: "Market closed".)
 
 ### At 09:30 and 09:35
 
-- Both boards fill (up to 20 each). Expect "Not computed: OI, volume" on every row for the first 20
-  sessions: those two components need 20 kept sessions of history
-  (`RVOL_SESSIONS`, `OI_SESSIONS`), and the board says so rather than guess. The other three
-  components (momentum, price action, volatility) are scored from today and the daily candles.
+- Both boards fill (up to 20 each). Volume and OI need 20 and 21 kept sessions of history. On the
+  first day the Screener backfills them from the broker's minute candles after the daily baselines
+  (a few minutes at Kite's 3 history calls a second; the backend logs `screener.backfilled` with the
+  days written). Until it finishes, and for OI on the days before the last expiry (expired contracts
+  are not in the broker's list), the rows say "Not computed: OI" or "volume" rather than guess.
+  Note in **Record** when volume and when OI first appear. The other three components (momentum,
+  price action, volatility) are scored from today and the daily candles.
 - Open the **Order Block Chart** for the top bullish and top bearish stock. Compare the candles with
   your broker's 1-minute chart: open, high, low and close of three or four candles, and the volume.
 - Choppy stocks (efficiency ratio under 0.30) and stocks with no clear direction are off both boards
@@ -127,6 +130,7 @@ None of these touches the paper or live trading engines, the kill switches or an
 | State Live by 09:15 | | | |
 | First board written | | | delay after 09:16:05 |
 | Scores from 09:30 | | | |
+| History backfill: days written (`screener.backfilled`), when volume and OI appear | | | |
 | Candles match the broker's chart (4 candles, 2 stocks) | | | |
 | Stale or partial-data notices | | | how many, when |
 | Alerts received and within the rules | | | |

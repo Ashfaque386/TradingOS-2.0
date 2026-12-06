@@ -23,7 +23,7 @@ labelled as such); preparing; and, per stock, warming up, stale, or missing comp
 import asyncio
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -40,6 +40,7 @@ from src.brokers.base import (
     FuturesContract,
 )
 from src.core.config import get_settings
+from src.data.nse_calendar import is_nse_trading_day
 from src.data.session_clock import SessionWindow, session_at, sessions_on
 from src.engine.screener.analyze import Baselines, SymbolAnalysis, analyze
 from src.engine.screener.bar_builder import (
@@ -52,6 +53,8 @@ from src.engine.screener.bar_builder import (
 )
 from src.engine.screener.bars import Bar
 from src.engine.screener.baselines import (
+    OI_SESSIONS,
+    RVOL_SESSIONS,
     DailyBar,
     daily_atr,
     oi_baseline,
@@ -73,6 +76,12 @@ DISCLAIMER = (
     "before acting."
 )
 DAILY_HISTORY_DAYS = 45  # calendar days of daily candles: 15+ trading days for the daily ATR
+# History backfill (docs/screener-method.md section 6): the sessions the volume and OI baselines
+# need, from the broker's official candles, when the store does not have them yet.
+# 20 sessions for the volume curve, 21 for the OI baseline's 20 day-to-day changes.
+BACKFILL_SESSIONS = max(RVOL_SESSIONS, OI_SESSIONS + 1)
+BACKFILL_LOOKBACK_DAYS = 45  # calendar days searched for those sessions
+BACKFILL_DAYS_PER_CALL = 5  # minute candles fetched per stock per call (memory stays bounded)
 STORED_SESSIONS = 25  # sessions of minute bars and closing OI kept for the baselines
 
 
@@ -182,12 +191,14 @@ class ScreenerStore:
         baselines: dict[str, Baselines] | None = None,
         *,
         recovered: bool = False,
+        backfilled: bool = False,
     ) -> None:
         path = self._session_path(day)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "day": day.isoformat(),
             "recovered": recovered,
+            "backfilled": backfilled,
             "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
             "closing_oi": closing_oi,
             "blocks": {s: [asdict(b) for b in rows] for s, rows in blocks.items()},
@@ -415,6 +426,123 @@ class MinuteScreener:
             except Exception as exc:  # a stock without history keeps its missing components
                 logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
         self.status.baselines_ready = True
+
+    def backfill_days(self, day: date) -> list[date]:
+        """The trading days, oldest first, among the last `BACKFILL_SESSIONS` before `day` that
+        have no session file. Holidays are skipped by the NSE calendar; a day the broker turns out
+        to have no candles for is simply not written."""
+        recent: list[date] = []
+        cursor = day - timedelta(days=1)
+        while len(recent) < BACKFILL_SESSIONS and cursor >= day - timedelta(
+            days=BACKFILL_LOOKBACK_DAYS
+        ):
+            if is_nse_trading_day(cursor):
+                recent.append(cursor)
+            cursor -= timedelta(days=1)
+        return sorted(d for d in recent if not self.store.has_session(d))
+
+    async def _backfill_oi(
+        self, reader: QuoteReader, day: date, days: list[date]
+    ) -> dict[date, dict[str, float]]:
+        """Each stock's closing futures OI (near plus next month, as `futures_oi` adds them live)
+        on those of `days` that come after the last expiry. Before it, the then near month has
+        expired and is no longer in the broker's instrument list, so those days get none: nothing
+        is put in its place. A day is after the last expiry when today's third month has a candle
+        on it (NSE lists that month the day after an expiry)."""
+        out: dict[date, dict[str, float]] = {}
+        start, end = days[0], days[-1]
+        for member in self.members:
+            try:
+                contracts = await reader.get_futures_contracts(member.symbol)
+                months = sorted((c for c in contracts if c.expiry >= day), key=lambda c: c.expiry)
+                if len(months) < 3:
+                    continue
+                far = await reader.get_historical_candles(months[2].symbol, "day", start, end)
+                listed = [c.timestamp.astimezone(IST).date() for c in far]
+                if not listed:
+                    continue
+                since = min(listed)
+                legs = []
+                for contract in months[:2]:
+                    candles = await reader.get_historical_candles(
+                        contract.symbol, "day", since, end
+                    )
+                    legs.append(
+                        {
+                            c.timestamp.astimezone(IST).date(): float(c.open_interest)
+                            for c in candles
+                            if c.open_interest
+                        }
+                    )
+                for d in set(legs[0]) & set(legs[1]):
+                    if d in days:
+                        out.setdefault(d, {})[member.symbol] = legs[0][d] + legs[1][d]
+            except Exception as exc:  # one stock's futures history must not stop the rest
+                logger.warning("screener.backfill_oi_failed", symbol=member.symbol, error=str(exc))
+        return out
+
+    async def backfill_history(self, reader: QuoteReader, day: date) -> int:
+        """Writes a session file, marked `backfilled`, for each of the last 21 trading days the
+        store lacks: every stock's official 1-minute cash candles (for the volume baseline) and,
+        where it can be known exactly, the closing futures OI. Never overwrites a session file.
+        Returns the number of days written. Read-only at the broker, through its rate limiter."""
+        days = self.backfill_days(day)
+        if not days or not self.members:
+            return 0
+        oi = await self._backfill_oi(reader, day, days)
+        written = 0
+        for i in range(0, len(days), BACKFILL_DAYS_PER_CALL):
+            group = days[i : i + BACKFILL_DAYS_PER_CALL]
+            bars: dict[date, dict[str, list[Bar]]] = {d: {} for d in group}
+            failed = 0
+            for member in self.members:
+                try:
+                    candles = await reader.get_historical_candles(
+                        member.symbol, "minute", group[0], group[-1]
+                    )
+                except Exception as exc:  # a stock without history keeps its missing components
+                    failed += 1
+                    logger.warning("screener.backfill_failed", symbol=member.symbol, error=str(exc))
+                    continue
+                for d in group:
+                    rows = bars_from_candles(
+                        [c for c in candles if c.timestamp.astimezone(IST).date() == d], d
+                    )
+                    if rows:
+                        bars[d][member.symbol] = rows
+            for d in group:
+                if bars[d] and not self.store.has_session(d):
+                    self.store.save_session(d, bars[d], oi.get(d, {}), {}, None, backfilled=True)
+                    written += 1
+            if failed == len(self.members):
+                # No history at all (no historical-data access, a broker outage): stop rather than
+                # spend the rest of the rate budget on calls that fail. The next day tries again.
+                logger.warning("screener.backfill_stopped", reason="every history call failed")
+                break
+        if written:
+            history = self.store.sessions_before(day)
+            for member in self.members:
+                state = self.symbols.get(member.symbol)
+                if state is None:
+                    continue
+                stored = self._stored_baselines(member.symbol, day, history)
+                state.baselines = replace(
+                    state.baselines,
+                    volume_curve=stored.volume_curve,
+                    oi_prev_close=stored.oi_prev_close,
+                    oi_median_abs_change=stored.oi_median_abs_change,
+                )
+        logger.info("screener.backfilled", days=written, of=len(days))
+        return written
+
+    async def prepare_history(self, reader: QuoteReader, day: date, now: datetime) -> None:
+        """The day's background set-up: the daily baselines first (scores need them from 09:30),
+        then any missing history."""
+        await self.load_daily_baselines(reader, day, now)
+        try:
+            await self.backfill_history(reader, day)
+        except Exception as exc:  # never stops the board; tried again on the next prepared day
+            logger.warning("screener.backfill_aborted", error=str(exc))
 
     # -- every 5 seconds --
 
@@ -709,7 +837,7 @@ async def run_sweep(
                     return
                 screener.start_day(day, members)
                 screener._baseline_task = asyncio.create_task(
-                    screener.load_daily_baselines(reader, day, now)
+                    screener.prepare_history(reader, day, now)
                 )
     screener.status.session = window.name or window.kind
     screener.status.state, screener.status.detail = "running", ""
