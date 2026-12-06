@@ -349,6 +349,28 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=120,
     ),
     OperatingValue(
+        "screener_handoff",
+        "engine",
+        "Hand Screener setups to the strategy agents",
+        "After the day's final board, the top setups of each board become strategy objectives, "
+        "once per stock a day. Each strategy is generated and sandbox-tested like any other, and "
+        "needs the usual backtests, approvals and gates before paper or live trading. Nothing is "
+        "traded by this.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
+        "screener_handoff_top_n",
+        "engine",
+        "Screener hand-off: setups per board",
+        "How many of each board's top stocks are handed off (a setup with a missing score input "
+        "is skipped). Each one is a strategy-generation run.",
+        "integer",
+        unit="stocks",
+        minimum=1,
+        maximum=5,
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",

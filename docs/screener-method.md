@@ -152,3 +152,20 @@ fill in after 20 sessions.
 
 All of these are starting priors, to be calibrated by the validation plan in
 `docs/orderblock-analysis.md` 2.12, not fitted values.
+
+## 8. Hand-off to the strategy agents (optional)
+
+Off unless the operating value `screener_handoff` is on (Settings > Operating values). After the
+day's **final** board, and only if it was built from full data:
+
+- The top **N** of each board (`screener_handoff_top_n`, default 2, at most 5) are handed off. A
+  row with a missing score input is skipped.
+- Once per stock a day: a stock already handed off that day, or taken by the daily Screener (07:30)
+  that day, is skipped.
+- Each one becomes a strategy objective for the same strategy pipeline the daily Screener uses. The
+  objective states the board, rank, score and score inputs; the strategy is generated, validated
+  and sandbox-tested like any other, created by `system:screener-handoff` and audited.
+
+Nothing more happens on its own. Paper trading needs the usual promotion and approval; live trading
+needs the go-live gate, the approvals and the master switch; and every order still passes the
+safety layer. The hand-off never places an order.

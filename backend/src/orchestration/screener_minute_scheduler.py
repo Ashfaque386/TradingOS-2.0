@@ -11,6 +11,10 @@ After each minute's board the `scanner` alerts are worked out and sent
 (src.orchestration.screener_alerts): a stock entering a board's top N, a watched stock's price
 reaching an order block. A failure there is logged and never stops the board.
 
+After the day's final board, and only if the operator turned on `screener_handoff`, the top
+setups go to the strategy agents (src.orchestration.screener_handoff): strategies in Ideation,
+nothing traded. A failure there is logged and never stops the close.
+
 Separate from the daily Screener job (07:30, screener_scheduler.py), which is unchanged.
 """
 
@@ -26,6 +30,7 @@ from src.brokers.base import BrokerCredentials
 from src.engine.screener.bar_builder import IST
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration.screener_alerts import run_alerts
+from src.orchestration.screener_handoff import run_handoff
 from src.orchestration.screener_minute import (
     QuoteReader,
     get_minute_screener,
@@ -83,12 +88,21 @@ async def minute_job(
         logger.warning("screener.alerts_failed", error=str(exc))
 
 
-async def close_job(redis: Any) -> None:
+async def close_job(
+    redis: Any, session_factory: async_sessionmaker[AsyncSession] | None = None
+) -> None:
     """Once the day's last session (regular hours, or a special session after them) has closed."""
     try:
-        await run_close(redis, reader_factory)
+        final = await run_close(redis, reader_factory)
     except Exception as exc:  # tried again at the next firing; the session's bars stay in memory
         logger.warning("screener.close_failed", error=str(exc))
+        return
+    if final is None or session_factory is None:
+        return
+    try:
+        await run_handoff(final, session_factory)
+    except Exception as exc:  # the final board is kept and published; the hand-off is optional
+        logger.warning("screener.handoff_failed", error=str(exc))
 
 
 def start_screener_minute_scheduler(
@@ -113,7 +127,7 @@ def start_screener_minute_scheduler(
     scheduler.add_job(
         with_job_correlation_id(CLOSE_JOB_ID, close_job),
         CronTrigger(minute="*/5", timezone=IST),
-        args=[redis],
+        args=[redis, session_factory],
         id=CLOSE_JOB_ID,
         **common,
     )

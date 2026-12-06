@@ -409,7 +409,7 @@ Effort: S ≤ 1 day, M 2–4 days, L ≥ 1 week. Risk is delivery/correctness ri
 | 17 | Validation harness (2.12) | None | Replay + IC + event studies, report doc | M | Med (results may be negative) | Build with (c), report after (d) |
 | 18 | Trading journal | Orders/fills ledgers exist; no manual journal | Journal entries with tags, link to the board snapshot at entry, P&L calendar | M | Low | Done (e) |
 | 19 | Scanner alerts | Notification fan-out exists | New `scanner` alert level (backend + Settings), dedupe and hourly cap | S–M | Low | Done (e) |
-| 20 | Hand-off to strategy agents | Daily screener → LLM pipeline | Optional: top setups as objectives to the existing pipeline, paper only, import-closure test | M | Med | Optional (f) |
+| 20 | Hand-off to strategy agents | Daily screener → LLM pipeline | Optional: top setups as objectives to the existing pipeline, paper only, import-closure test | M | Med | Done (f), off by default |
 | 21 | Learning videos, blog | — | Out of scope; the Method page and docs cover the need | — | — | Skip |
 | 22 | Community, testimonials, pricing, checkout, Google/WhatsApp login, device limits | — | Not meaningful for a self-hosted single-operator system | — | — | Skip |
 | 23 | Light/dark switch | Palettes exist | New tokens defined for every palette; a switch is separate work | S | Low | Later |
@@ -685,13 +685,49 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
 - **Rollback:** additive migration; disable the level (untick "Screener alerts" on each channel),
   or switch `screener_minute` off.
 
-### Phase (f) — optional hand-off to strategy agents
+### Phase (f) — optional hand-off to strategy agents (done)
 - **Scope:** an operator-enabled job that turns the top setups into objectives for the existing
   `run_strategy_pipeline` (the same path the daily screener uses, `screener.py:125-176`), paper
   only. Everything after that is gated exactly as today (approvals, go-live gate, master switch,
   safety layer).
-- **Tests:** dedupe per symbol/day; import-closure test still green; no live path reachable.
-- **Rollback:** switch off.
+- **Built** (`backend/src/orchestration/screener_handoff.py`, no new table, no new route):
+  - Two operating values: `screener_handoff` (on/off, **off** by default) and
+    `screener_handoff_top_n` (2, at most 5, per board).
+  - The minute Screener's close job, after it publishes the day's final board, calls
+    `run_handoff`. A board that is not final, or was built from partial data, hands off nothing.
+  - The setups are the top N of each board, bullish first. A row with a missing score input is
+    skipped (its rank rests on less than the full score).
+  - Dedupe per stock per day, in the database: a strategy named `Screener hand-off: SYMBOL (day)`,
+    or the daily Screener's `Screener candidate: SYMBOL (day)` (now `screener.candidate_name`),
+    means the stock is skipped. A stock on both boards goes once.
+  - Each setup calls `run_strategy_pipeline` with an objective that states the board, rank, score,
+    score inputs and last price, says the board is analytics and not advice, and says the strategy
+    is backtested, reviewed and approved like any other before paper trading. Created by
+    `system:screener-handoff`; one audit row each (`screener_handoff.strategy_created`, with the
+    board, rank, score, the board's time and the version's validation and sandbox results).
+  - One stock's pipeline failure (an LLM outage) is logged, recorded as skipped and audited
+    (`screener_handoff.failed`, with the strategy's id if the pipeline had already saved it); the
+    rest go on.
+    A failure of the whole hand-off is logged by the close job and never stops the final board.
+  - The pipeline takes a strategy as far as it takes any: Ideation, Coding, then Backtesting once
+    its code passes validation and the sandbox. The hand-off moves nothing further; paper needs
+    the usual promotion and approval, live the go-live gate, approvals and master switch.
+  - The daily 07:30 job is unchanged (open question 5 still stands).
+- **Tests:** `tests/test_screener_handoff.py`: off by default; only a full final board; top N per
+  board in rank order; missing inputs skipped; dedupe per symbol/day (again the same day, a stock
+  on both boards, the daily Screener's strategy, the next day); one failure does not stop the rest;
+  audited; the close job calls it and survives its failure. No live path: the module never names
+  an order method, `promote_to_paper_trading`, `approve_strategy_for_live_eligibility`,
+  `conditional_transition`, `ApprovalGate` or `StrategyStatus`; with every broker adapter's order
+  methods replaced by ones that fail the test, a run leaves no order, trade, live intent, live or
+  paper position, paper fill, subscription, daily signal or approval request, and no strategy past
+  Backtesting. `tests/test_screener_import_closure.py`: the hand-off and the scheduler that calls
+  it load none of the order and safety modules; through the strategy pipeline they load two pure
+  gate evaluators (`go_live_gate`, `correlation_constraint`) and nothing else under
+  `src.engine.risk`; the board, alerts, journal and routes still do not load the pipeline at all.
+  Browser: the Method page's new section 8 and the two values in Settings.
+- **Rollback:** switch off (`screener_handoff` to off). Strategies already made stay, like any
+  other, and can be deprecated in Strategies.
 
 ---
 

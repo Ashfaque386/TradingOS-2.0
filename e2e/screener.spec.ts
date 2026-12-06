@@ -176,6 +176,9 @@ test('the method page is the method document, tables and all', async ({ page }) 
   await expect(page.getByRole('heading', { level: 2, name: 'Screener method: every formula and constant' })).toBeVisible()
   await expect(page.getByRole('region', { name: /^Table: Input, Where from, Code/ }).getByRole('table')).toBeVisible()
   await expect(page.getByRole('region', { name: /^Table: Name, Value, Meaning/ })).toContainText('SWING_K')
+  // Phase (f): the optional hand-off, off by default, and what it never does.
+  await expect(page.getByRole('heading', { level: 3, name: '8. Hand-off to the strategy agents (optional)' })).toBeVisible()
+  await expect(page.getByText('The hand-off never places an order.')).toBeVisible()
 })
 
 test('the journal: add a trade linked to the board, close it, see it on the calendar, remove it', async ({ page }) => {

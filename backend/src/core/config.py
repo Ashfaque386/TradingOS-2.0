@@ -200,6 +200,12 @@ class Settings(BaseSettings):
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5
     screener_alert_hourly_cap: int = 12
+    # Screener hand-off (src/orchestration/screener_handoff.py, phase (f)): after the final board,
+    # the top N of each board become strategy objectives (the pipeline takes them at most to
+    # Backtesting; every later gate unchanged).
+    # Off by default; its rollback is switching it off. Operating values.
+    screener_handoff: Literal["on", "off"] = "off"
+    screener_handoff_top_n: int = 2
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"

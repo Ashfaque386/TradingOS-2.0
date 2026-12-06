@@ -71,6 +71,12 @@ test('another role reads the values but cannot change them', async ({ page }) =>
 
   await expect(values(page)).toContainText('Read-only — SystemAdministrator role required to change these.')
   await expect(values(page).getByTestId('opv-paper_trading_product')).toContainText('Delivery (CNC)')
+  // The Screener hand-off to the strategy agents (phase (f)) is off until an administrator turns it on.
+  const handoff = values(page).getByTestId('opv-screener_handoff')
+  await expect(handoff).toContainText('Hand Screener setups to the strategy agents')
+  await expect(handoff).toContainText('Off')
+  await expect(handoff).toContainText('Nothing is traded by this.')
+  await expect(values(page).getByTestId('opv-screener_handoff_top_n')).toContainText('2 stocks')
   await expect(values(page).getByRole('button', { name: /^Change / })).toHaveCount(0)
 })
 

@@ -8,6 +8,10 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
 - The journal and the scanner alerts (phase (e)) are held to the same: they load none of those
   modules and never name an order method.
 - The service's own source never names an order method, and the reader it holds has none.
+- The hand-off to the strategy agents (phase (f)) and the scheduler that calls it load the strategy
+  pipeline, which loads two pure gate evaluators (the go-live readiness gate and the correlation
+  constraint: functions that can only say no). Nothing else under src.engine.risk, and none of the
+  order or safety modules.
 """
 
 import ast
@@ -21,6 +25,7 @@ import pytest
 
 from src.orchestration import (
     screener_alerts,
+    screener_handoff,
     screener_journal,
     screener_minute,
     screener_minute_scheduler,
@@ -46,6 +51,15 @@ SAFETY_PREFIXES = ("src.engine.risk",)
 # every adapter, reads included. It refuses calls to a failing broker; it stops no order.
 ALLOWED_UNDER_SAFETY_PREFIXES = {"src.engine.risk", "src.engine.risk.circuit_breaker"}
 ORDER_METHODS = {"place_order", "modify_order", "cancel_order"}
+# Loaded by the strategy pipeline (src.orchestration.strategies) for the hand-off: pure evaluators.
+PIPELINE_GATE_EVALUATORS = {
+    "src.engine.risk.go_live_gate",
+    "src.engine.risk.correlation_constraint",
+}
+LOADS_THE_STRATEGY_PIPELINE = {
+    "src.orchestration.screener_handoff",
+    "src.orchestration.screener_minute_scheduler",
+}
 
 
 def _loaded_src_modules(*imports: str) -> set[str]:
@@ -96,6 +110,7 @@ def test_the_pure_screener_engine_loads_no_broker_and_no_orchestration():
         "src.orchestration.screener_minute_scheduler",
         "src.orchestration.screener_alerts",
         "src.orchestration.screener_journal",
+        "src.orchestration.screener_handoff",
         "src.api.routes.screener",
         "src.api.routes.screener_journal",
     ],
@@ -104,11 +119,34 @@ def test_the_minute_screener_loads_no_order_or_safety_module(module):
     loaded = _loaded_src_modules(module)
     assert not loaded & set(SAFETY_AND_ORDER_MODULES)
     risk = {m for m in loaded if m.startswith(SAFETY_PREFIXES)}
-    assert risk <= ALLOWED_UNDER_SAFETY_PREFIXES
+    allowed = set(ALLOWED_UNDER_SAFETY_PREFIXES)
+    if module in LOADS_THE_STRATEGY_PIPELINE:
+        allowed |= PIPELINE_GATE_EVALUATORS
+    assert risk <= allowed
+
+
+def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
+    """The allowance above is for them alone: the board, alerts, journal and routes stay without
+    it."""
+    for module in (
+        "src.orchestration.screener_minute",
+        "src.orchestration.screener_alerts",
+        "src.orchestration.screener_journal",
+        "src.api.routes.screener",
+        "src.api.routes.screener_journal",
+    ):
+        assert "src.orchestration.strategies" not in _loaded_src_modules(module), module
 
 
 @pytest.mark.parametrize(
-    "module", [screener_minute, screener_minute_scheduler, screener_alerts, screener_journal]
+    "module",
+    [
+        screener_minute,
+        screener_minute_scheduler,
+        screener_alerts,
+        screener_journal,
+        screener_handoff,
+    ],
 )
 def test_the_service_never_names_an_order_method(module):
     tree = ast.parse(inspect.getsource(module))
