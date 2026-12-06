@@ -164,7 +164,7 @@ async def test_the_minute_job_sends_alerts_after_the_board_and_survives_their_fa
     async def fake_run_minute(redis):
         return board
 
-    async def fake_run_alerts(snapshot, analyses, session_factory):
+    async def fake_run_alerts(snapshot, analyses, session_factory, **_kwargs):
         seen.append(snapshot)
         raise RuntimeError("channel store broke")
 
@@ -172,3 +172,87 @@ async def test_the_minute_job_sends_alerts_after_the_board_and_survives_their_fa
     monkeypatch.setattr(jobs, "run_alerts", fake_run_alerts)
     await jobs.minute_job(object(), db_session_factory)  # does not raise
     assert seen == [board]
+
+
+class MemoryRedis:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.ttl: dict[str, int | None] = {}
+
+    async def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self.values[key], self.ttl[key] = value, ex
+
+
+async def test_a_restart_neither_repeats_an_alert_nor_resets_the_cap(
+    monkeypatch, db_session_factory
+):
+    from src.core.config import get_settings
+    from src.orchestration import screener_alerts as alerts
+
+    sent_out: list[str] = []
+
+    async def fake_notify(level, *, title, body, details):
+        sent_out.append(title)
+
+    monkeypatch.setattr(alerts, "notify", fake_notify)
+    monkeypatch.setattr(get_settings(), "screener_alert_top_n", 2)
+    monkeypatch.setattr(get_settings(), "screener_alert_hourly_cap", 12)
+    redis, clock = MemoryRedis(), Clock()
+
+    first = ScreenerAlerter(clock=clock)
+    await alerts.run_alerts(
+        _board(1, ["A", "B"]), {}, db_session_factory, alerter=first, redis=redis
+    )
+    sent = await alerts.run_alerts(
+        _board(2, ["C", "A"]), {}, db_session_factory, alerter=first, redis=redis
+    )
+    assert [a.symbol for a in sent] == ["C"]
+    key = alerts.MEMORY_KEY.format(day=DAY.isoformat())
+    assert redis.ttl[key] == alerts.MEMORY_TTL_SECONDS
+
+    # The process restarts: a new alerter primes on its first board, as on the day's first.
+    clock.now += timedelta(minutes=5)
+    second = ScreenerAlerter(clock=clock)
+    assert (
+        await alerts.run_alerts(
+            _board(7, ["A", "B"]), {}, db_session_factory, alerter=second, redis=redis
+        )
+        == []
+    )
+    # C comes back into the top 2: already sent today, so not again; D is new.
+    again = await alerts.run_alerts(
+        _board(8, ["C", "D"]), {}, db_session_factory, alerter=second, redis=redis
+    )
+    assert [a.symbol for a in again] == ["D"]
+    assert sent_out == ["C entered the bullish top 2", "D entered the bullish top 2"]
+    # the hourly window carried over: two sent within the hour
+    assert len(second.sent_at) == 2
+
+
+async def test_without_redis_or_with_it_failing_the_alerts_still_go(
+    db_session_factory, monkeypatch
+):
+    from src.orchestration import screener_alerts as alerts
+
+    class Broken:
+        async def get(self, key):
+            raise ConnectionError("redis away")
+
+        async def set(self, key, value, ex=None):
+            raise ConnectionError("redis away")
+
+    async def fake_notify(level, *, title, body, details):
+        return None
+
+    monkeypatch.setattr(alerts, "notify", fake_notify)
+    alerter = ScreenerAlerter(clock=Clock())
+    await alerts.run_alerts(
+        _board(1, ["A"]), {}, db_session_factory, alerter=alerter, redis=Broken()
+    )
+    sent = await alerts.run_alerts(
+        _board(2, ["B", "A"]), {}, db_session_factory, alerter=alerter, redis=Broken()
+    )
+    assert [a.symbol for a in sent] == ["B"]

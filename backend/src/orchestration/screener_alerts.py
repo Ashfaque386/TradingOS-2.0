@@ -20,10 +20,16 @@ Rules, so a channel is told what is new and is not flooded:
   reliable.
 
 Every alert says it is analytics, not investment advice, and that nothing was traded. Nothing here
-places, reads or changes an order (tests/test_screener_import_closure.py); the memory is this
-process's own.
+places, reads or changes an order (tests/test_screener_import_closure.py).
+
+What was sent today and when (the dedupe keys and the hourly window) is also kept in Redis
+(`screener:alerts:YYYY-MM-DD`, two days), so a restart neither repeats an alert nor resets the
+cap. The rest of the memory (the last board's tops, the blocks seen) is the process's own: a
+restart primes it again, as on the day's first board. Without Redis the process memory still
+works on its own.
 """
 
+import json
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -46,6 +52,8 @@ logger = structlog.get_logger(__name__)
 
 NOT_ADVICE = "Screener analytics, not investment advice. Nothing was traded."
 HOUR = timedelta(hours=1)
+MEMORY_KEY = "screener:alerts:{day}"
+MEMORY_TTL_SECONDS = 2 * 24 * 3600
 Side = Literal["bullish", "bearish"]
 SIDES: tuple[Side, ...] = ("bullish", "bearish")
 
@@ -97,6 +105,7 @@ class ScreenerAlerter:
     sent_keys: set[tuple[Any, ...]] = field(default_factory=set)
     sent_at: deque[datetime] = field(default_factory=deque)
     suppressed: int = 0
+    restored_day: date | None = None  # the day whose kept memory was read (once a day)
 
     def _new_day(self, day: date | None) -> None:
         if day != self.day:
@@ -176,6 +185,23 @@ class ScreenerAlerter:
                 )
         return alerts
 
+    def dump(self) -> str:
+        """What was sent today and when, for Redis."""
+        return json.dumps(
+            {
+                "sent_keys": [list(key) for key in sorted(self.sent_keys, key=repr)],
+                "sent_at": [moment.isoformat() for moment in self.sent_at],
+            }
+        )
+
+    def restore(self, raw: str) -> None:
+        """Adds what an earlier process sent today: those keys are not sent again, and those
+        times count toward the hourly cap."""
+        data = json.loads(raw)
+        self.sent_keys |= {tuple(key) for key in data.get("sent_keys", [])}
+        earlier = [datetime.fromisoformat(moment) for moment in data.get("sent_at", [])]
+        self.sent_at = deque(sorted({*earlier, *self.sent_at}))
+
     def admit(self, alerts: list[ScannerAlert], cap: int) -> list[ScannerAlert]:
         """Drops what was already sent today and what is over the hourly cap. The alert that
         reaches the cap says that more will not be sent this hour."""
@@ -228,6 +254,7 @@ async def run_alerts(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     alerter: ScreenerAlerter | None = None,
+    redis: Any = None,
 ) -> list[ScannerAlert]:
     """After a minute's board: works out the alerts, then sends each to the `scanner` channels.
     Returns what was sent. A channel's failure is the dispatcher's to log; it stops nothing."""
@@ -236,7 +263,21 @@ async def run_alerts(
     watched = await watched_symbols(session_factory)
     # Watched stocks' blocks come first: the operator asked for those by name.
     found = alerter.candidates(snapshot, analyses, watched, settings.screener_alert_top_n)
+    key = MEMORY_KEY.format(day=alerter.day.isoformat()) if alerter.day else None
+    if redis is not None and key and alerter.restored_day != alerter.day:
+        alerter.restored_day = alerter.day
+        try:
+            raw = await redis.get(key)
+            if raw:
+                alerter.restore(raw)
+        except Exception as exc:  # the process memory still dedupes on its own
+            logger.warning("screener_alerts.memory_unreadable", error=str(exc))
     sent = alerter.admit(found, settings.screener_alert_hourly_cap)
+    if redis is not None and key and sent:
+        try:
+            await redis.set(key, alerter.dump(), ex=MEMORY_TTL_SECONDS)
+        except Exception as exc:  # the next process may repeat these; the cap still holds here
+            logger.warning("screener_alerts.memory_not_kept", error=str(exc))
     for alert in sent:
         await notify(
             AlertLevel.SCANNER,

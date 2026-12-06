@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import func, select
 
+from src.agents.llm_router import LlmProvider
 from src.core.config import get_settings
 from src.models.approval_request import ApprovalRequest
 from src.models.audit_log import AuditLog
@@ -34,6 +35,7 @@ from src.orchestration.screener_handoff import (
     FAILED_ACTION,
     HANDOFF_ACTION,
     HANDOFF_ACTOR,
+    NO_LLM,
     handoff_name,
     objective_for,
     pick_setups,
@@ -90,6 +92,11 @@ BOARD = _final(
 def handoff_on(monkeypatch):
     monkeypatch.setattr(get_settings(), "screener_handoff", "on")
     monkeypatch.setattr(get_settings(), "screener_handoff_top_n", 2)
+    # A provider counts as configured; the calls themselves still end in the pipeline's offline
+    # fallback (no key in tests), which is what the tests below need.
+    monkeypatch.setattr(
+        screener_handoff, "configured_llm_providers", lambda: [LlmProvider.ANTHROPIC]
+    )
 
 
 async def _strategies(session_factory) -> list[Strategy]:
@@ -194,6 +201,28 @@ async def test_dedupe_one_handoff_per_stock_per_day(handoff_on, db_session_facto
         _final([_row(1, "RELIANCE")], day=date(2026, 12, 7)), db_session_factory
     )
     assert next_day.created == [handoff_name("RELIANCE", "2026-12-07")]
+
+
+async def test_with_no_llm_provider_nothing_is_handed_off(
+    handoff_on, monkeypatch, db_session_factory
+):
+    monkeypatch.setattr(screener_handoff, "configured_llm_providers", lambda: [])
+    result = await run_handoff(BOARD, db_session_factory)
+    assert result.reason == NO_LLM and result.created == [] and result.skipped == []
+    assert await _strategies(db_session_factory) == []
+
+
+async def test_renaming_or_deleting_a_handoff_strategy_does_not_allow_a_repeat(
+    handoff_on, db_session_factory
+):
+    first = await run_handoff(_final([_row(1, "RELIANCE")]), db_session_factory)
+    assert len(first.created) == 1
+    async with db_session_factory() as db:
+        strategy = (await db.scalars(select(Strategy))).one()
+        strategy.name = "my own name"
+        await db.commit()
+    again = await run_handoff(_final([_row(1, "RELIANCE")]), db_session_factory)
+    assert again.created == [] and again.skipped == [("RELIANCE", "already handed off today")]
 
 
 async def test_a_stock_the_daily_screener_already_took_today_is_skipped(
@@ -305,7 +334,7 @@ async def test_the_close_job_hands_off_the_final_board_and_survives_a_failure(
     finals: list[dict | None] = [BOARD]
     handed: list[Any] = []
 
-    async def fake_close(redis, reader_factory):
+    async def fake_close(redis, reader_factory, **_kwargs):
         return finals[0]
 
     async def fake_handoff(snapshot, session_factory):

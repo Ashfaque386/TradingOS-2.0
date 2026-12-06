@@ -285,6 +285,133 @@ async def test_after_the_close_the_official_candles_make_the_final_board_and_are
     assert baselines.volume_curve == ()  # one session is not twenty
 
 
+# ---- a restart after the close ----
+
+AFTER_CLOSE = datetime.combine(DAY, time(15, 45), tzinfo=IST)
+
+
+async def _restarted(
+    tmp_path, monkeypatch, db_session_factory
+) -> tuple[MinuteScreener, FakeReader]:
+    """A fresh process after the close: nothing in memory, the official candles available."""
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    await _list(db_session_factory, *SECTORS.items())
+    reader = FakeReader(_sessions())
+    reader.official = {s: bars for s, bars in _sessions().items()}
+    reader.now = AFTER_CLOSE
+    return MinuteScreener(ScreenerStore(tmp_path / "restarted")), reader
+
+
+async def test_a_restart_after_the_close_recovers_the_final_board_once(
+    tmp_path, monkeypatch, db_session_factory
+):
+    screener, reader = await _restarted(tmp_path, monkeypatch, db_session_factory)
+    redis = FakeRedis()
+    final = await run_close(
+        redis,
+        lambda: reader,
+        screener=screener,
+        now=AFTER_CLOSE,
+        session_factory=db_session_factory,
+    )
+    assert final is not None and final["final"] is True and final["recovered"] is True
+    assert json.loads(redis.values[sm.REDIS_LATEST_KEY])["recovered"] is True
+    assert screener.status.state == "closed"
+    kept = screener.store.last_session()
+    assert kept is not None and kept["day"] == DAY.isoformat() and kept["recovered"] is True
+    # closing OI from one quote call; the halted stock had no quote, so it has none (not a guess)
+    assert set(kept["closing_oi"]) == {"UPCO", "DOWNCO", "CHOPCO"}
+
+    # the same board an uninterrupted day gives from the same official candles
+    whole = MinuteScreener(ScreenerStore(tmp_path / "whole"))
+    await _replay(whole, FakeReader(_sessions()), 70)
+    official = FakeReader(_sessions())
+    official.official = {s: bars for s, bars in _sessions().items()}
+    expected = await run_close(FakeRedis(), lambda: official, screener=whole, now=AFTER_CLOSE)
+    assert expected is not None
+    for side in ("bullish", "bearish"):
+        assert [(r["symbol"], r["score"]) for r in final[side]] == [
+            (r["symbol"], r["score"]) for r in expected[side]
+        ]
+    assert final["as_of"] == expected["as_of"]
+
+    # once: the kept session file means there is nothing left to do, even in another process
+    again = MinuteScreener(screener.store)
+    assert (
+        await run_close(
+            redis, _never, screener=again, now=AFTER_CLOSE, session_factory=db_session_factory
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("case", ["switched off", "before the close", "no session", "no broker"])
+async def test_nothing_is_recovered_without_a_closed_session_the_switch_and_a_broker(
+    tmp_path, monkeypatch, db_session_factory, case
+):
+    screener, _reader = await _restarted(tmp_path, monkeypatch, db_session_factory)
+    now = AFTER_CLOSE
+    if case == "switched off":
+        monkeypatch.setattr(get_settings(), "screener_minute", "off")
+    elif case == "before the close":
+        now = datetime.combine(DAY, time(15, 0), tzinfo=IST)
+    elif case == "no session":
+        now = datetime.combine(SATURDAY, time(16, 0), tzinfo=IST)
+    else:
+        monkeypatch.setattr(
+            "src.brokers.factory.configured_broker_fingerprint", _configured(EXPIRED)
+        )
+    assert (
+        await run_close(
+            FakeRedis(), _never, screener=screener, now=now, session_factory=db_session_factory
+        )
+        is None
+    )
+    assert screener.day is None and not screener.store.has_session(DAY)
+
+
+def test_old_snapshot_files_are_pruned_and_kept_sessions_never_are(tmp_path):
+    store = ScreenerStore(tmp_path)
+    days = [date(2026, 8, 31), date(2026, 9, 1), date(2026, 12, 4)]
+    for day in days:
+        store.append_snapshot(
+            day, {"as_of": datetime.combine(day, time(15, 30), tzinfo=IST).isoformat()}
+        )
+        store.save_session(day, {"UPCO": []}, {}, {})
+    stray = tmp_path / "snapshots" / "2026" / "08" / "notes.ndjson"
+    stray.write_text("", encoding="utf-8")  # not a day's file: left alone
+
+    assert store.prune_snapshots(date(2026, 9, 1)) == 1
+    assert not (tmp_path / "snapshots" / "2026" / "08" / "31.ndjson").exists()
+    assert stray.exists()
+    assert store.snapshot_at(datetime.combine(days[1], time(23), tzinfo=IST)) is not None
+    assert [s["day"] for s in store.sessions_before(date(2027, 1, 1))] == [
+        d.isoformat() for d in days
+    ]
+    stray.unlink()
+    assert store.prune_snapshots(date(2027, 1, 1)) == 2
+    assert not (tmp_path / "snapshots").exists() or not any((tmp_path / "snapshots").iterdir())
+    assert store.last_session() is not None
+
+
+async def test_the_nightly_prune_keeps_the_operating_values_days(tmp_path, monkeypatch):
+    from src.orchestration import screener_minute_scheduler as jobs
+
+    store = ScreenerStore(tmp_path)
+    for day in (date(2026, 11, 26), date(2026, 11, 27), date(2026, 12, 4)):
+        store.append_snapshot(
+            day, {"as_of": datetime.combine(day, time(15, 30), tzinfo=IST).isoformat()}
+        )
+    reset_minute_screener(MinuteScreener(store))
+    monkeypatch.setattr(get_settings(), "screener_snapshot_keep_days", 7)
+    try:
+        assert await jobs.prune_job(datetime.combine(DAY, time(18, 20), tzinfo=IST)) == 1
+        assert store.snapshot_at(datetime.combine(date(2026, 11, 27), time(23), tzinfo=IST))
+    finally:
+        reset_minute_screener(None)
+
+
 async def test_the_session_file_round_trips_its_bars(tmp_path):
     store = ScreenerStore(tmp_path)
     bars = session([1, -1, 1])
@@ -548,7 +675,7 @@ async def test_the_minute_job_publishes_and_keeps_each_board(tmp_path):
 # ---- the scheduler ----
 
 
-async def test_the_scheduler_registers_its_three_jobs_and_shuts_down(db_session_factory):
+async def test_the_scheduler_registers_its_four_jobs_and_shuts_down(db_session_factory):
     from src.orchestration import screener_minute_scheduler as jobs
 
     scheduler = jobs.start_screener_minute_scheduler(db_session_factory, redis=FakeRedis())
@@ -557,6 +684,7 @@ async def test_the_scheduler_registers_its_three_jobs_and_shuts_down(db_session_
             jobs.SWEEP_JOB_ID,
             jobs.MINUTE_JOB_ID,
             jobs.CLOSE_JOB_ID,
+            jobs.PRUNE_JOB_ID,
         }
         assert all(job.max_instances == 1 and job.coalesce for job in scheduler.get_jobs())
     finally:

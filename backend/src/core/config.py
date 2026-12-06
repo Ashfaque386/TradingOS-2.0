@@ -206,6 +206,10 @@ class Settings(BaseSettings):
     # Off by default; its rollback is switching it off. Operating values.
     screener_handoff: Literal["on", "off"] = "off"
     screener_handoff_top_n: int = 2
+    # Days of the minute Screener's per-minute snapshot files kept (src/orchestration/
+    # screener_minute_scheduler.py prunes older ones nightly; kept sessions are never pruned and
+    # are in the lake backup). An operating value.
+    screener_snapshot_keep_days: int = 90
     # Nightly Qdrant snapshots (agent memory), kept beside the database backups.
     qdrant_snapshot_keep_count: int = 7
     postgres_replication_url: str = "postgresql://postgres@/postgres?host=/var/run/postgresql"

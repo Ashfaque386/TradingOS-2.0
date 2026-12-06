@@ -355,7 +355,8 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "After the day's final board, the top setups of each board become strategy objectives, "
         "once per stock a day. Each strategy is generated and sandbox-tested like any other, and "
         "needs the usual backtests, approvals and gates before paper or live trading. Nothing is "
-        "traded by this.",
+        "traded by this. Needs an LLM provider (Settings > LLM Providers): without one nothing is "
+        "handed off.",
         "choice",
         choices=("on", "off"),
     ),
@@ -369,6 +370,18 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         unit="stocks",
         minimum=1,
         maximum=5,
+    ),
+    OperatingValue(
+        "screener_snapshot_keep_days",
+        "engine",
+        "Screener boards kept",
+        "Each minute's board is kept as a file for this many days, then removed nightly. The "
+        "sessions the scores are built from are always kept, and journal entries keep their own "
+        "copy of the board.",
+        "integer",
+        unit="days",
+        minimum=7,
+        maximum=3650,
     ),
     OperatingValue(
         "risk_free_rate",

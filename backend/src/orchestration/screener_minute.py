@@ -151,6 +151,28 @@ class ScreenerStore:
     def _snapshot_path(self, day: date) -> Path:
         return self.root / "snapshots" / f"{day:%Y}" / f"{day:%m}" / f"{day:%d}.ndjson"
 
+    def prune_snapshots(self, before: date) -> int:
+        """Removes the snapshot files of days before `before` (and folders left empty). The kept
+        sessions are never touched: the baselines come from them. Returns the files removed."""
+        removed = 0
+        for path in sorted((self.root / "snapshots").glob("*/*/*.ndjson")):
+            try:
+                day = date(int(path.parent.parent.name), int(path.parent.name), int(path.stem))
+            except ValueError:
+                continue  # not one of ours
+            if day < before:
+                path.unlink()
+                removed += 1
+        for folder in sorted((self.root / "snapshots").glob("*/*"), reverse=True) + sorted(
+            (self.root / "snapshots").glob("*"), reverse=True
+        ):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+        return removed
+
+    def has_session(self, day: date) -> bool:
+        return self._session_path(day).is_file()
+
     def save_session(
         self,
         day: date,
@@ -158,11 +180,14 @@ class ScreenerStore:
         closing_oi: dict[str, float],
         blocks: dict[str, list[OrderBlock]],
         baselines: dict[str, Baselines] | None = None,
+        *,
+        recovered: bool = False,
     ) -> None:
         path = self._session_path(day)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "day": day.isoformat(),
+            "recovered": recovered,
             "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
             "closing_oi": closing_oi,
             "blocks": {s: [asdict(b) for b in rows] for s, rows in blocks.items()},
@@ -537,11 +562,14 @@ class MinuteScreener:
     # -- after the close --
 
     async def close_session(
-        self, reader: QuoteReader, day: date, closed_at: datetime
+        self, reader: QuoteReader, day: date, closed_at: datetime, *, recovered: bool = False
     ) -> dict[str, Any]:
         """After the close: the official minute candles replace the sampled bars, the final board
         is built from them (and is what the board shows until the next session), and the session
-        is kept for the next sessions' baselines. Returns the final snapshot."""
+        is kept for the next sessions' baselines. Returns the final snapshot.
+
+        `recovered`: the process restarted after the close, so the board and the session are
+        built from the official candles alone (run_close); both say so."""
         for member in self.members:
             state = self.symbols[member.symbol]
             try:
@@ -558,6 +586,8 @@ class MinuteScreener:
             market_until=max(last) + timedelta(minutes=1) if last else None,
         )
         final["final"] = True
+        if recovered:
+            final["recovered"] = True
         self.store.append_snapshot(day, final)
 
         bars: dict[str, list[Bar]] = {}
@@ -575,7 +605,7 @@ class MinuteScreener:
             blocks[member.symbol] = [b for b in analysis.blocks if b.mitigated_at is None]
             if state.oi_now:
                 closing_oi[member.symbol] = state.oi_now
-        self.store.save_session(day, bars, closing_oi, blocks, baselines)
+        self.store.save_session(day, bars, closing_oi, blocks, baselines, recovered=recovered)
         self._closed_day = day
         logger.info("screener.session_kept", day=day.isoformat(), symbols=len(bars))
         return final
@@ -720,14 +750,18 @@ async def run_close(
     *,
     screener: MinuteScreener | None = None,
     now: datetime | None = None,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> dict[str, Any] | None:
     """After the day's last session: reconcile, publish the final board and keep the session,
-    once."""
+    once. If this process never screened today (it restarted after the close), the day is
+    recovered from the official candles instead (`recover_close`)."""
     screener = screener or get_minute_screener()
     now = now or datetime.now(UTC)
     day = screener.day
     if day is None or screener._closed_day == day:
-        return None
+        if session_factory is None or day == now.astimezone(IST).date():
+            return None
+        return await recover_close(redis, reader_factory, session_factory, screener, now)
     windows = sessions_on(day)
     if not windows:
         return None
@@ -740,6 +774,46 @@ async def run_close(
     final = await screener.close_session(reader, day, closed_at)
     await publish_snapshot(redis, final)
     screener.status.state, screener.status.detail = "closed", closed_detail(day)
+    return final
+
+
+async def recover_close(
+    redis: Any,
+    reader_factory: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    screener: MinuteScreener,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """The process restarted after today's close, so today's final board was never built and the
+    session never kept: the next sessions' baselines would miss it, and so would the hand-off.
+    With the switch on and a usable broker, the day is set up again (universe, daily baselines,
+    closing futures OI from one quote call) and closed from the official candles alone. Marked
+    `recovered`. Only today, and only once: a kept session file means there is nothing to do."""
+    if get_settings().screener_minute != "on":
+        return None
+    day = now.astimezone(IST).date()
+    windows = sessions_on(day)
+    if not windows or screener.store.has_session(day):
+        return None
+    closed_at = datetime.combine(day, windows[-1].closes, tzinfo=IST)
+    if now < closed_at or broker_readiness().state != "ready":
+        return None
+    reader = reader_factory()
+    if reader is None:
+        return None
+    async with session_factory() as db:
+        members = await screener.load_universe(db, reader, day)
+    if not members:
+        return None
+    screener.start_day(day, members)
+    await screener.load_daily_baselines(reader, day, now)
+    quotes = await reader.get_quotes(screener.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
+    for member in members:
+        screener.symbols[member.symbol].oi_now = futures_oi(member, quotes)
+    final = await screener.close_session(reader, day, closed_at, recovered=True)
+    await publish_snapshot(redis, final)
+    screener.status.state, screener.status.detail = "closed", closed_detail(day)
+    logger.info("screener.close_recovered", day=day.isoformat(), symbols=len(members))
     return final
 
 

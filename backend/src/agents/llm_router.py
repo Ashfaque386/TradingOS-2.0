@@ -717,6 +717,44 @@ def active_llm_provider() -> str | None:
     return order[0].value if order else None
 
 
+# Hosted providers need a key; the others (Ollama, a custom server) a base URL. Every provider
+# also needs a model: the caller's, or for "auto" a default (resolve_model).
+_KEYED_PROVIDERS = {
+    LlmProvider.ANTHROPIC,
+    LlmProvider.OPENAI,
+    LlmProvider.GEMINI,
+    LlmProvider.DEEPSEEK,
+    LlmProvider.HUGGINGFACE,
+}
+
+
+def configured_llm_providers(
+    clients: dict[LlmProvider, LlmProviderClient] | None = None,
+    defaults: dict[LlmProvider, str] | None = None,
+    order: list[LlmProvider] | None = None,
+) -> list[LlmProvider]:
+    """The providers, in the router's fallback order, that have what an "auto" call needs: a key
+    (hosted) or a base URL (Ollama, custom), and a model. Says nothing about whether one answers;
+    an empty list means every call would end in the deterministic fallback."""
+    clients = clients if clients is not None else default_clients()
+    defaults = defaults if defaults is not None else stored_default_models()
+    order = order if order is not None else get_llm_router().fallback_order()
+    found: list[LlmProvider] = []
+    for provider in order:
+        client = clients.get(provider)
+        if client is None:
+            continue
+        field = "api_key" if provider in _KEYED_PROVIDERS else "base_url"
+        if not getattr(client, field, None):
+            continue
+        try:
+            resolve_model(provider, AUTO_MODEL, defaults)
+        except LlmProviderError:
+            continue
+        found.append(provider)
+    return found
+
+
 def _iso_or_none(epoch_seconds: float | None) -> str | None:
     if epoch_seconds is None:
         return None

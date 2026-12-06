@@ -6,6 +6,11 @@ mismatch -- a bit-flipped or truncated file fails on checksum, a file
 whose Parquet footer got corrupted fails to even open (caught, not raised)
 and is reported the same way, not silently skipped.
 
+The minute Screener's kept sessions (`screener/sessions/*.json`, the 20-session history its OI
+and volume baselines come from) are backed up the same way; their "row count" is the number of
+stocks in the file. Its per-minute snapshot files are not: they are a pruned record of boards
+already shown (`screener_snapshot_keep_days`), and the journal keeps its own copy of the board.
+
 `catalog.duckdb` is deliberately NOT backed up: it holds only the two view
 definitions, entirely regenerable from the Parquet files themselves via
 `src.data.lake.refresh_catalog_views`, so backing it up would mean
@@ -55,8 +60,22 @@ def _sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+SCREENER_SESSIONS_GLOB = "screener/sessions/*.json"
+
+
+def _backed_up_files(root: Path) -> list[Path]:
+    return lake.all_parquet_files(root) + sorted(root.glob(SCREENER_SESSIONS_GLOB))
+
+
+def _row_count(path: Path) -> int:
+    """Parquet rows, or the stocks in a Screener session file."""
+    if path.suffix == ".json":
+        return len(json.loads(path.read_text(encoding="utf-8"))["bars"])
+    return lake.row_count(path)
+
+
 def create_backup(root: Path, backup_root: Path) -> BackupManifest:
-    files = lake.all_parquet_files(root)
+    files = _backed_up_files(root)
     backup_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     backup_dir = backup_root / backup_id
 
@@ -70,7 +89,7 @@ def create_backup(root: Path, backup_root: Path) -> BackupManifest:
             FileManifestEntry(
                 relative_path=str(relative),
                 sha256=_sha256_of(dest),
-                row_count=lake.row_count(dest),
+                row_count=_row_count(dest),
                 size_bytes=dest.stat().st_size,
             )
         )
@@ -165,7 +184,7 @@ def validate_backup(backup_dir: Path) -> ValidationResult:
             continue
 
         try:
-            actual_rows = lake.row_count(path)
+            actual_rows = _row_count(path)
         except Exception as exc:  # noqa: BLE001 - a corrupted Parquet footer must be reported, not raised
             problems.append(f"{entry['relative_path']}: unreadable ({exc})")
             continue

@@ -6,6 +6,7 @@ os.environ.setdefault(
     "DATABASE_URL", "postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test"
 )
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-do-not-use-in-production")
+
 # Saving a notification channel rewrites the Alertmanager configuration beside the webhook token
 # (src/notifications/alertmanager_config.py). Its default path is relative to backend/, so a test
 # run would leave files in the checkout; they go to a scratch folder instead.
@@ -20,6 +21,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import src.core.db as db_module
@@ -33,6 +35,24 @@ from src.models import Base
 from src.models.user import User
 from tests.ist_midnight import now_utc as ist_now_utc
 from tests.ist_midnight import seconds_to_wait
+
+
+def database_is_for_tests(url: str) -> bool:
+    """The suite drops and recreates every table (db_session_factory): it runs only against a
+    database whose name says it is for tests, never the dev or live one by mistake."""
+    return "test" in (make_url(url).database or "")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    url = os.environ["DATABASE_URL"]
+    if not database_is_for_tests(url):
+        pytest.exit(
+            "Refusing to run the backend tests: DATABASE_URL names the database "
+            f"'{make_url(url).database}', and the tests drop every table in the database they "
+            "use. Point DATABASE_URL at a test database (CI uses tradingos_test), or unset it to "
+            "use that default.",
+            returncode=4,
+        )
 
 
 @pytest_asyncio.fixture

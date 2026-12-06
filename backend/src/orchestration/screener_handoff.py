@@ -9,8 +9,10 @@ final board (src.orchestration.screener_minute_scheduler.close_job):
   partial data, or one that is not the day's final board, hands off nothing.
 - A setup with a missing score input (a row's `missing`) is not handed off: its rank rests on less
   than the full score.
-- Dedupe per stock per day: a stock that already has a hand-off strategy for the day, or one made
-  by the daily Screener for the same day, is skipped.
+- Dedupe per stock per day: a stock with a hand-off audit row for the day (append-only, so a
+  renamed or deleted strategy does not count as gone), a hand-off strategy for the day, or one
+  made by the daily Screener for the same day, is skipped.
+- No LLM provider configured, no hand-off: every strategy would get the same placeholder code.
 - Each setup becomes one strategy, created by `system:screener-handoff` and audited
   (`screener_handoff.strategy_created`). The pipeline takes it as far as it takes any strategy:
   Ideation, then Coding, then Backtesting once its code passes validation and the sandbox.
@@ -33,10 +35,12 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.agents.llm_router import configured_llm_providers
 from src.audit.service import write_audit_entry
 from src.core.config import get_settings
 from src.engine.sandbox.factory import SandboxRuntime
 from src.engine.sandbox.process_runtime import RestrictedProcessSandboxRuntime
+from src.models.audit_log import AuditLog
 from src.models.strategy import Strategy
 from src.orchestration.screener import candidate_name
 from src.orchestration.strategies import run_strategy_pipeline
@@ -46,6 +50,10 @@ logger = structlog.get_logger(__name__)
 HANDOFF_ACTOR = "system:screener-handoff"
 HANDOFF_ACTION = "screener_handoff.strategy_created"
 FAILED_ACTION = "screener_handoff.failed"
+NO_LLM = (
+    "no LLM provider is configured (Settings > LLM Providers): every strategy would get the "
+    "same placeholder code"
+)
 Side = Literal["bullish", "bearish"]
 SIDES: tuple[Side, ...] = ("bullish", "bearish")
 
@@ -133,6 +141,20 @@ def objective_for(setup: Setup, day: str) -> str:
 
 
 async def _already_handed_off(db: AsyncSession, symbol: str, day: str) -> str | None:
+    """Dedupe per stock per day. The audit rows are the record: append-only, so renaming or
+    deleting a strategy cannot make a stock eligible again. The names catch the daily Screener's
+    strategy too (it writes no such row)."""
+    audited = await db.scalar(
+        select(AuditLog.id)
+        .where(
+            AuditLog.action == HANDOFF_ACTION,
+            AuditLog.details["symbol"].as_string() == symbol,
+            AuditLog.details["day"].as_string() == day,
+        )
+        .limit(1)
+    )
+    if audited is not None:
+        return "already handed off today"
     names = {handoff_name(symbol, day): "already handed off today"}
     names[candidate_name(symbol, day)] = "the daily Screener made one for it today"
     found = await db.scalars(select(Strategy.name).where(Strategy.name.in_(names)))
@@ -185,6 +207,9 @@ async def run_handoff(
     if why_not is not None or snapshot is None or day is None:
         logger.info("screener_handoff.nothing", reason=why_not, day=day)
         return HandoffResult(day=day, reason=why_not)
+    if not configured_llm_providers():
+        logger.warning("screener_handoff.no_llm_provider", day=day)
+        return HandoffResult(day=day, reason=NO_LLM)
 
     result = HandoffResult(day=day)
     seen: set[str] = set()

@@ -729,6 +729,35 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
 - **Rollback:** switch off (`screener_handoff` to off). Strategies already made stay, like any
   other, and can be deprecated in Strategies.
 
+### Phase g1 — reliability and data safety (done, 2026-12-06)
+
+The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
+
+- **R6:** `backend/tests/conftest.py` stops the run (`pytest_configure`, exit code 4) unless the
+  database named in `DATABASE_URL` contains `test`, before any table is dropped.
+- **R1:** `run_close` (`screener_minute.py`), given the database, recovers a close lost to a
+  restart: when the last session has ended, today had sessions, and no session file exists,
+  `recover_close` loads that day's universe and baselines, takes one quote batch for the closing
+  futures OI and runs `close_session` from the official candles. The board and session file are
+  marked `recovered`. The close job then runs the hand-off on it as usual.
+- **R2:** `ScreenerStore.prune_snapshots`, run nightly at 18:20 IST by the minute scheduler, keeps
+  `screener_snapshot_keep_days` (90) days of snapshot files; session files are never pruned. The
+  data-lake backup (`src/data/backup.py`) copies and checks `screener/sessions/*.json` (row count:
+  stocks with bars).
+- **R3:** the alerter keeps what it sent today (dedupe keys and the hourly window) in Redis,
+  `screener:alerts:YYYY-MM-DD`, two days. A restarted process reads it once a day, so it neither
+  repeats an alert nor resets the cap. A Redis failure is logged; the process memory still works.
+- **R4:** the hand-off dedupe first looks for a `screener_handoff.strategy_created` audit row for
+  the stock and day, so renaming or deleting the strategy doesn't allow a repeat.
+- **R5:** `configured_llm_providers()` (`llm_router.py`) lists the providers in the fallback
+  order that have a key (or a URL, for local ones) and a model. With none, the hand-off creates
+  nothing and logs why; the operating value's help says so.
+- **Tests:** `test_conftest_database_guard.py`; recovery equals an uninterrupted run's board, once
+  only, and not without a session, the switch, the close or a broker; pruning and the nightly job;
+  the backup manifest; alerts after a restart and with Redis failing; a renamed or deleted
+  hand-off strategy; no provider.
+- **Rollback:** set `screener_snapshot_keep_days` high; the rest is additive.
+
 ---
 
 ## 7. Unverified items and known limits

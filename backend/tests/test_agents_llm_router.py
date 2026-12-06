@@ -324,3 +324,31 @@ async def test_llm_provider_health_vitals_reports_an_unused_provider_as_honestly
             "served_as_fallback": False,
         }
     ]
+
+
+def test_configured_providers_are_those_with_a_key_or_url_and_a_model():
+    from src.agents.llm_router import (
+        AnthropicClient,
+        CustomProviderClient,
+        OllamaClient,
+        OpenAiCompatibleClient,
+        configured_llm_providers,
+    )
+
+    clients = {
+        LlmProvider.ANTHROPIC: AnthropicClient(api_key=None),
+        LlmProvider.OPENAI: OpenAiCompatibleClient(
+            api_key="k", base_url="u", provider_name="openai"
+        ),
+        LlmProvider.OLLAMA: OllamaClient(base_url="http://localhost:11434"),
+        LlmProvider.CUSTOM: CustomProviderClient(base_url="", api_key=None),
+    }
+    order = [LlmProvider.ANTHROPIC, LlmProvider.OLLAMA, LlmProvider.OPENAI, LlmProvider.CUSTOM]
+    # no key, no URL, or (Ollama) no default model: not configured
+    assert configured_llm_providers(clients, {}, order) == [LlmProvider.OPENAI]
+    with_model = {LlmProvider.OLLAMA: "llama3"}
+    assert configured_llm_providers(clients, with_model, order) == [
+        LlmProvider.OLLAMA,
+        LlmProvider.OPENAI,
+    ]
+    assert configured_llm_providers({}, {}, order) == []

@@ -76,7 +76,10 @@ test('another role reads the values but cannot change them', async ({ page }) =>
   await expect(handoff).toContainText('Hand Screener setups to the strategy agents')
   await expect(handoff).toContainText('Off')
   await expect(handoff).toContainText('Nothing is traded by this.')
+  await expect(handoff).toContainText('Needs an LLM provider (Settings > LLM Providers)')
   await expect(values(page).getByTestId('opv-screener_handoff_top_n')).toContainText('2 stocks')
+  // Screener snapshot retention (phase g1): 90 days unless an administrator changes it.
+  await expect(values(page).getByTestId('opv-screener_snapshot_keep_days')).toContainText('90 days')
   await expect(values(page).getByRole('button', { name: /^Change / })).toHaveCount(0)
 })
 

@@ -85,6 +85,8 @@ commits, reported and approved like (a)–(f).
 
 ### Phase g1 — reliability and data safety (R1–R6) · about 4 days
 
+**Done 2026-12-06** (details in `docs/orderblock-analysis.md`, phase g1).
+
 - **Scope:** R6 first (the test guard), then R1 (recovery after a close-time restart), R2
   (retention and backup), R3 (alert memory in Redis), R4 (hand-off dedupe on audit rows), R5
   (no hand-off without an LLM provider).

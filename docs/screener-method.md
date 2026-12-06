@@ -111,6 +111,8 @@ fill in after 20 sessions.
 | Every 5 s in a session | Sweep (quotes → bars) |
 | Minute close + 5 s | Analyse every stock (on a worker thread), rank, write the snapshot to Redis (`screener:latest`) and append it to `data_lake/screener/snapshots/YYYY/MM/DD.ndjson` |
 | After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines) |
+| A restart after the close | The next close-job firing finds the day's session not kept, loads that day's universe and baselines, takes one quote for the closing futures OI, and builds the same final board from the official candles. It is marked `recovered`, and is built once. It needs the switch on and a connected broker; a day with no session (a holiday) has nothing to recover. |
+| 18:20 IST nightly | Delete snapshot files older than `screener_snapshot_keep_days` (default **90**, Settings > Operating values). Session files are never deleted, and the nightly data-lake backup copies and checks them. |
 
 - **Stale.** A stock whose newest bar is more than **2** minutes older than the market's is left
   off. On the final board, "the market's" means the universe's own last minute.
@@ -160,8 +162,10 @@ day's **final** board, and only if it was built from full data:
 
 - The top **N** of each board (`screener_handoff_top_n`, default 2, at most 5) are handed off. A
   row with a missing score input is skipped.
-- Once per stock a day: a stock already handed off that day, or taken by the daily Screener (07:30)
-  that day, is skipped.
+- Once per stock a day: a stock already handed off that day (by its audit row, which can't be
+  edited, or by the strategy's name), or taken by the daily Screener (07:30) that day, is skipped.
+- It needs an LLM provider (Settings > LLM Providers). Without one nothing is handed off and the
+  reason is logged, rather than give every stock the same placeholder strategy.
 - Each one becomes a strategy objective for the same strategy pipeline the daily Screener uses. The
   objective states the board, rank, score and score inputs; the strategy is generated, validated
   and sandbox-tested like any other, created by `system:screener-handoff` and audited.

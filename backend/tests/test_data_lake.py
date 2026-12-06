@@ -110,6 +110,29 @@ def test_backup_validation_catches_deliberately_corrupted_file(lake_root: Path):
     assert manifest.files[0].relative_path in validation.problems[0]
 
 
+def test_the_screeners_kept_sessions_are_backed_up_and_checked_but_not_its_snapshots(
+    lake_root: Path,
+):
+    """The minute Screener's baselines come from its kept sessions: they are in the backup, with
+    the number of stocks as their row count. The per-minute snapshots are pruned, not backed up."""
+    from src.orchestration.screener_minute import ScreenerStore
+
+    store = ScreenerStore(lake_root / "screener")
+    store.save_session(date(2026, 12, 4), {"UPCO": [], "DOWNCO": []}, {}, {})
+    store.append_snapshot(date(2026, 12, 4), {"as_of": "x"})
+    backup_root = Path(tempfile.mkdtemp())
+
+    manifest = backup_module.create_backup(lake_root, backup_root)
+    [entry] = manifest.files
+    assert entry.relative_path == "screener/sessions/2026-12-04.json" and entry.row_count == 2
+    assert backup_module.validate_backup(backup_root / manifest.backup_id).valid
+
+    copied = backup_root / manifest.backup_id / entry.relative_path
+    copied.write_text('{"bars": {}}', encoding="utf-8")  # a truncated copy
+    result = backup_module.validate_backup(backup_root / manifest.backup_id)
+    assert not result.valid and "checksum mismatch" in result.problems[0]
+
+
 def test_backup_validation_reports_missing_manifest(tmp_path: Path):
     result = backup_module.validate_backup(tmp_path / "nonexistent-backup")
     assert result.valid is False

@@ -15,9 +15,13 @@ After the day's final board, and only if the operator turned on `screener_handof
 setups go to the strategy agents (src.orchestration.screener_handoff): strategies in Ideation,
 nothing traded. A failure there is logged and never stops the close.
 
+Nightly at 18:20 IST, the per-minute snapshot files older than `screener_snapshot_keep_days`
+are removed; the kept sessions (the baselines' history) never are, and are in the lake backup.
+
 Separate from the daily Screener job (07:30, screener_scheduler.py), which is unchanged.
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -27,6 +31,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.brokers.base import BrokerCredentials
+from src.core.config import get_settings
 from src.engine.screener.bar_builder import IST
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration.screener_alerts import run_alerts
@@ -46,6 +51,8 @@ MINUTE_JOB_SECOND = 5
 SWEEP_JOB_ID = "screener_minute_sweep"
 MINUTE_JOB_ID = "screener_minute_board"
 CLOSE_JOB_ID = "screener_minute_close"
+PRUNE_JOB_ID = "screener_snapshot_prune"
+PRUNE_HOUR_IST, PRUNE_MINUTE_IST = 18, 20
 
 
 class _CachedReader:
@@ -83,7 +90,7 @@ async def minute_job(
     if snapshot is None or session_factory is None:
         return
     try:
-        await run_alerts(snapshot, get_minute_screener().analyses, session_factory)
+        await run_alerts(snapshot, get_minute_screener().analyses, session_factory, redis=redis)
     except Exception as exc:  # an alert is a side channel: the board is already published
         logger.warning("screener.alerts_failed", error=str(exc))
 
@@ -93,7 +100,7 @@ async def close_job(
 ) -> None:
     """Once the day's last session (regular hours, or a special session after them) has closed."""
     try:
-        final = await run_close(redis, reader_factory)
+        final = await run_close(redis, reader_factory, session_factory=session_factory)
     except Exception as exc:  # tried again at the next firing; the session's bars stay in memory
         logger.warning("screener.close_failed", error=str(exc))
         return
@@ -103,6 +110,19 @@ async def close_job(
         await run_handoff(final, session_factory)
     except Exception as exc:  # the final board is kept and published; the hand-off is optional
         logger.warning("screener.handoff_failed", error=str(exc))
+
+
+async def prune_job(now: datetime | None = None) -> int:
+    """Nightly: the per-minute snapshot files older than `screener_snapshot_keep_days`."""
+    keep = get_settings().screener_snapshot_keep_days
+    today = (now or datetime.now(UTC)).astimezone(IST).date()
+    try:
+        removed = get_minute_screener().store.prune_snapshots(today - timedelta(days=keep))
+    except OSError as exc:  # tried again tomorrow; a full disk is the engine alerts' to report
+        logger.warning("screener.prune_failed", error=str(exc))
+        return 0
+    logger.info("screener.snapshots_pruned", removed=removed, keep_days=keep)
+    return removed
 
 
 def start_screener_minute_scheduler(
@@ -129,6 +149,12 @@ def start_screener_minute_scheduler(
         CronTrigger(minute="*/5", timezone=IST),
         args=[redis, session_factory],
         id=CLOSE_JOB_ID,
+        **common,
+    )
+    scheduler.add_job(
+        with_job_correlation_id(PRUNE_JOB_ID, prune_job),
+        CronTrigger(hour=PRUNE_HOUR_IST, minute=PRUNE_MINUTE_IST, timezone=IST),
+        id=PRUNE_JOB_ID,
         **common,
     )
     scheduler.start()
