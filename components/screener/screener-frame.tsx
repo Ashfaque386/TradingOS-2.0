@@ -60,13 +60,3 @@ export function ScreenerDisclaimer() {
     </aside>
   )
 }
-
-/** What a view says until the minute screener behind it exists: no made-up rows, no sample prices. */
-export function ScreenerNotBuilt({ children }: { children: React.ReactNode }) {
-  return (
-    <section className="screener-empty" aria-label="Not available yet">
-      <p className="eyebrow">NOT AVAILABLE YET</p>
-      <div className="screener-empty-body">{children}</div>
-    </section>
-  )
-}

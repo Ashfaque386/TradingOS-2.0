@@ -1,14 +1,12 @@
-import { ScreenerNotBuilt } from '@/components/screener/screener-frame'
+import { Markdown } from '@/components/ui/markdown'
+import method from '@/lib/screener-method.generated.json'
 
-export default function ScreenerMethodPage() {
+// docs/screener-method.md, copied into the frontend's own sources by scripts/export-screener-method.mjs
+// (the frontend image is built without docs/); e2e/screener-logic.spec.ts fails when they differ.
+export default function MethodPage() {
   return (
-    <ScreenerNotBuilt>
-      <p>
-        This page will explain every formula the Screener uses once it is built: how order blocks,
-        liquidity levels, support and resistance are found, how the strength score is worked out, when a
-        stock is left off the board and why, and the brokers&apos; limits on how fresh the data can be.
-      </p>
-      <p>The design is written up in the repository, in docs/orderblock-analysis.md.</p>
-    </ScreenerNotBuilt>
+    <section className="screener-card" aria-label="Method">
+      <Markdown source={method.markdown} className="screener-doc" firstHeading={2} />
+    </section>
   )
 }

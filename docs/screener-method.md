@@ -10,6 +10,9 @@ implements it. Each formula is our own. The design and its reasons are in
 been so far today. It does not predict prices, and nothing here places, changes or cancels an
 order (`backend/tests/test_screener_import_closure.py`).
 
+The Screener's Method page shows this document. The frontend is built without `docs/`, so after
+editing it run `node scripts/export-screener-method.mjs` (a logic spec fails until you do).
+
 **Never made up.** A value that cannot be computed is `null` with its reason, never `0` and never a
 guess. With no broker connected, an expired token, or the market closed, the Screener says so in
 words and computes nothing new.

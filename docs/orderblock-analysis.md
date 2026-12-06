@@ -581,7 +581,7 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
 - **Rollback:** scheduler behind `SCANNER_ENABLED` (default off until the operator turns it on in
   Settings > Operating values); removing it leaves the rest untouched.
 
-### Phase (d) — Liquidity Board, Order Block chart, Market Overview
+### Phase (d) — Liquidity Board, Order Block chart, Market Overview (done)
 - **Scope:** three pages using `lib/api.ts` + `useWebSocketChannel`: the two boards (rank, change,
   score with component bars, reasons, last-updated time); the chart page (candlesticks, OB boxes
   drawn from their formation time, liquidity lines, support/resistance with reasons, symbol search,
@@ -592,6 +592,46 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
 - **Acceptance:** each page usable on a phone; every number traceable to the API; disclaimer on
   every page.
 - **Rollback:** pages are additive; remove the nav entries.
+- **Built (2026-12-06):** the four views replace the "not available yet" placeholders.
+  - *Liquidity Board* (`app/(console)/screener/page.tsx`): the status line (state, session, the
+    board's time, when the page last checked, whether `/ws/screener` is connected), the notices the
+    state calls for, the bullish and bearish tables (rank, stock linked to its chart, score, rank
+    change since the minute before, the five component bars with the missing ones named, last price,
+    sector), and "Find a stock": any screened stock's rank or the reason it is on neither board,
+    with the reasons counted.
+  - *Order Block Chart* (`components/screener/order-block-chart.tsx`): the stock from `?symbol=`
+    (read with `useSearchParams` inside `<Suspense>`), a symbol box with the board's stocks as
+    suggestions, previous/next in board order; the score and its inputs; an in-house SVG of the
+    minute candles with order-block zones, liquidity lines (dashed once swept or broken) and support
+    and resistance; anything outside the bars' own price range listed in words instead of
+    stretching the chart; and four tables (blocks, liquidity, levels with reasons, structure), which
+    are also the chart's text alternative.
+  - *Market Overview*: breadth, the scatter (move in daily ATRs across, signed strength up, dot size
+    by relative volume; stocks with no move or no score counted as "not plotted", never put at 0),
+    the ten furthest from the middle as links, and the sector table.
+  - *Method*: `docs/screener-method.md` itself. The frontend image is built without `docs/`, so
+    `scripts/export-screener-method.mjs` copies it into `lib/screener-method.generated.json`, and a
+    logic spec fails when the copy differs. `lib/markdown.ts` gained pipe tables for it.
+  - Updates: each page fetches its REST response and fetches again when `/ws/screener` reports a new
+    minute, the final board or a changed status, and once a minute as a fallback. The REST response
+    stays the only thing shown, because only it says whether the board is live.
+  - Empty states, all from the status and the board: switched off, no broker, broker session expired
+    (with the 06:00 IST expiry), market closed or a holiday (the server's words) with the last final
+    board labelled "not live", a board left over from an interrupted session, waiting for the first
+    minute, warming up before 09:30, daily history still loading, stale quotes, partial data.
+- **Departures:** a block's zone is drawn from its *candle* (where the zone is), falling back to the
+  break that formed it, not from the formation time; a block carried from the previous session
+  starts at the left edge. The scatter's dots are not links (two hundred tab stops); the list under
+  it is. No chart library: `recharts` is already a dependency, but it has no candlestick or zone
+  primitive, so the in-house SVG stayed (no new third-party code, so no `THIRD_PARTY_NOTICES` change).
+- **Tests:** `e2e/screener-views-logic.spec.ts` (33 cases: notices per state, rank change, component
+  bars, search, board order, formatting in IST, the WebSocket "is this news" rule, chart and scatter
+  geometry, Markdown tables, the method copy). `e2e/screener.spec.ts` (12) against the real backend:
+  `backend/scripts/seed_e2e_screener.py` runs the service's own `close_session` on six made-up stocks
+  (`E2E…`, fixed formulas, test database only, `TRADINGOS_E2E_SEED=1`), so the final board is ranked
+  by the real detectors and reported `live: false`; the spec removes it afterwards (its `--remove`
+  deletes only files holding nothing but fixture stocks, `backend/tests/test_seed_e2e_screener.py`).
+  The phone spec checks no view scrolls sideways at 390 px.
 
 ### Phase (e) — journal and alerts
 - **Scope:** `journal_entries` (operator-entered, audited) linked to the scanner snapshot of entry

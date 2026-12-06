@@ -197,6 +197,11 @@ Then, from the repo root:
 npx playwright test
 ```
 
+`backend/scripts/seed_e2e_screener.py` is called by `screener.spec.ts` (with `TRADINGOS_E2E_SEED=1`):
+it lists six made-up `E2E…` stocks and runs the Screener's own after-the-close code on formula
+candles, leaving a past session's final board (not live) in the test database and lake, and removes
+all of it again after the file. Fixture data, never market data.
+
 `backend/scripts/seed_e2e_live_intent.py` is called by `live-autonomy.spec.ts`
 itself (via `e2e/utils.ts`'s `runSeedScript`), not something you run by
 hand -- it seeds a fresh LiveEligible strategy per test; the spec itself

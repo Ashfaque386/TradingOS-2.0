@@ -1,12 +1,12 @@
-import { ScreenerNotBuilt } from '@/components/screener/screener-frame'
+import { Suspense } from 'react'
+import { OrderBlockChartView } from '@/components/screener/order-block-chart'
 
+// The stock comes from the address (?symbol=), read on the client; Suspense lets the rest of the
+// page render first (Next.js: useSearchParams in a statically rendered route).
 export default function OrderBlockChartPage() {
   return (
-    <ScreenerNotBuilt>
-      <p>
-        The chart is not built yet. It will draw one stock&apos;s minute candles from the connected broker,
-        with its order blocks, liquidity levels, support and resistance marked where they formed.
-      </p>
-    </ScreenerNotBuilt>
+    <Suspense fallback={<p role="status" className="screener-muted text-sm">Loading the chart…</p>}>
+      <OrderBlockChartView />
+    </Suspense>
   )
 }

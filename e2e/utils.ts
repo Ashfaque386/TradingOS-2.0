@@ -85,10 +85,10 @@ const SCRIPT_ENV = {
  * through the UI alone would mean re-testing an earlier flow as a
  * prerequisite for every later spec file -- see each script's own
  * docstring for the exact orchestration calls it mirrors. */
-export function runSeedScript(scriptName: string, args: string[] = []): string {
+export function runSeedScript(scriptName: string, args: string[] = [], env: Record<string, string> = {}): string {
   return execFileSync(PYTHON, [`scripts/${scriptName}`, ...args], {
     cwd: BACKEND_DIR,
-    env: SCRIPT_ENV,
+    env: { ...SCRIPT_ENV, ...env },
     encoding: 'utf-8',
   })
 }
