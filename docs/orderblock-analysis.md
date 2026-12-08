@@ -812,7 +812,23 @@ The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
   by its NFO token and the whole backfill within 3 history calls a second (fake clock).
   `tests/test_fo_universe.py`: the Kite cross-check is used and named, only with a valid session.
 
-### Phase g4 — the validation harness (code done, 2026-12-06; the run waits for sessions)
+### Phase g4 — the validation harness (code done, 2026-12-06; first run and V2, 2026-12-08)
+
+- **The first run (2026-12-08):** on the operator's Docker stack, `validate_screener download
+  --sessions 60` (Zerodha, read-only, about 21 minutes) and then `replay` over that store; the
+  report is copied unchanged into `docs/screener-validation.md`. 60 sessions (2026-09-08 to
+  2026-12-07), 218 stocks, 917,289 stock-minutes, 27,421 of them ranked. Total score: mean IC 0.001
+  (15 min, t 0.10) and 0.007 (30 min, t 0.47), the sign changing by month; direction right 50.3%
+  and 51.1%. No component significant (volume closest, IC about 0.03, t about 1.6, 40 days); OI not
+  measured. Chop gate: the spread grows with the threshold; the first 40 sessions chose 0.20 (0.3
+  keeps 4.7%, under the 5% rule), and on the last 20 0.3 did better (0.006 against 0.002 at 15
+  minutes, 0.012 against 0.005 at 30). Order blocks, first test: 69.5% against 67.6% (random
+  minute) and 62.7% (random zone, same minute); sweeps 58.4% against 57.4%. Caveats: no costs; the
+  event intervals assume independent events; the universe is today's F&O list applied to every
+  past session (survivorship).
+- **V2, decided 2026-12-08 by the operator:** keep the weights and the 0.3 gate; fit nothing to a
+  result with no measurable signal. Repeat the run once about 40 live sessions with minute OI are
+  kept. Recorded on the method page, section 10.
 
 - **V1, the measurements** (`src/engine/screener/validation.py`, pure): forward returns at 15 and
   30 minutes in daily ATRs, signed by the score's direction; per-minute Spearman rank IC for the

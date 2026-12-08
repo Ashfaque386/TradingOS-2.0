@@ -226,3 +226,17 @@ close can differ slightly). The OI input is measured only on sessions whose bars
 futures OI (kept from phase g4 on); elsewhere the score runs without it, as it does live.
 Weights and thresholds were set before any of this data, so the ICs are out of sample for them;
 changing them is a separate, documented decision.
+
+**First run (2026-12-08; 60 downloaded sessions, 2026-09-08 to 2026-12-07, 218 stocks).** The
+total score showed **no measurable ranking power**: mean IC 0.001 at 15 minutes (t 0.10) and 0.007
+at 30 (t 0.47), with the sign changing from month to month; its direction was right 50.3% and 51.1%
+of the time. No component was significant; volume came closest (IC about 0.03, t about 1.6, over
+40 days). The OI input was not measured (no downloaded session carries minute OI). In the chop
+gate, the follow-through spread grows with the threshold, and on the last 20 sessions 0.3 beat the
+0.20 the first 40 chose (0.20 was the highest threshold the 5% rule allowed). First tests of an
+order block reached their target 69.5% of the time, against 67.6% for the same race from a random
+minute and 62.7% from a random zone at the same minute; sweeps 58.4% against 57.4%. These are price
+moves before costs, and the intervals treat overlapping events as independent, so they are too
+narrow. **Decision (V2):** the weights and the 0.3 gate stay as they are; nothing is fitted to a
+result with no measurable signal. The run is repeated once about 40 live sessions with minute OI are
+kept. The full report is `docs/screener-validation.md`.
