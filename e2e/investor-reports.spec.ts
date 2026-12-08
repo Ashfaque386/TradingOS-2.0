@@ -21,10 +21,22 @@ function respond(route: Route, body: unknown, status = 200) {
   })
 }
 
-// A Monday-to-Sunday week of its own, long past, chosen at random so a rerun against the same database
-// does not find the report an earlier run wrote.
+// A Monday-to-Sunday week of its own, long past. Each run takes a random block of 8 weeks and each use
+// the next week in it, so two tests of one run never share a week (each drawing its own at random from
+// 400 did, about one run in seventy), and a rerun against the same database is unlikely to land on a
+// block an earlier run wrote: 300 blocks from 1960-01-04, a Monday, ending before 2006, clear of the
+// fixed 2019 week below and the recent weeks the scheduler writes.
+// A block that is used up (--repeat-each) is followed by another random one.
+const WEEKS_PER_BLOCK = 8
+const randomBlock = () => Math.floor(Math.random() * 300)
+let block = randomBlock()
+let weeksTaken = 0
 function freshWeek(): { start: string; end: string } {
-  const start = addDays('2010-01-04', Math.floor(Math.random() * 400) * 7)
+  if (weeksTaken === WEEKS_PER_BLOCK) {
+    block = randomBlock()
+    weeksTaken = 0
+  }
+  const start = addDays('1960-01-04', (block * WEEKS_PER_BLOCK + weeksTaken++) * 7)
   return { start, end: addDays(start, 6) }
 }
 
@@ -129,7 +141,7 @@ test('the report open is in the address, so a reload opens the same one', async 
   await login(page, E2E_USERS.pm)
   await page.goto('/investor-reports')
   const first = freshWeek()
-  const second = { start: addDays(first.start, 7), end: addDays(first.end, 7) }
+  const second = freshWeek()
   const heading = (week: { start: string; end: string }) => page.getByRole('heading', { name: `Investor Report: ${week.start} to ${week.end} (weekly)` })
 
   await page.getByLabel('Period start').fill(first.start)
