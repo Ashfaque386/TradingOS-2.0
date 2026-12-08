@@ -10,7 +10,7 @@ dependencies = [
     # docs/phase20-old-vs-new-comparison.md item 28, by bumping FastAPI to
     # the version whose own pin resolves a fixed starlette.
     "fastapi>=0.141,<0.166",
-    "uvicorn[standard]>=0.32,<0.55",
+    "uvicorn[standard]>=0.32,<0.56",
     # [asyncio] is the extra that installs greenlet, which the async engine needs. SQLAlchemy 2.0
     # brought it unasked; 2.1 does not, so a bump to 2.1 failed every import of the async engine.
     "sqlalchemy[asyncio]>=2.0.36,<2.2",
