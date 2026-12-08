@@ -134,7 +134,7 @@ tomli_w==1.2.0
 tqdm==4.70.1
 truststore==0.10.5
 types-passlib==1.7.7.20260211
-types-protobuf==7.35.1.20260906
+types-protobuf==7.35.1.20261122
 types-psutil==6.1.0.20241221
 types-pytz==2026.6.0.20261031
 typing-inspection==0.4.5
