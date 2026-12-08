@@ -2425,6 +2425,11 @@ class ScreenerStatusResponse(BaseModel):
     baselines_ready: bool  # daily ATR and reference levels loaded for today
     stale: int  # stocks whose quote stopped updating, left off the boards
     partial_data: bool  # more than 20% of the universe stale
+    # How prices are read now: "polling" (quotes every 5 s) or "streaming" (Kite's WebSocket);
+    # `feed_detail` says why it is polling when streaming was chosen ("" otherwise).
+    feed: str = "polling"
+    feed_detail: str = ""
+    last_tick_at: str | None = None
     disclaimer: str
 
 

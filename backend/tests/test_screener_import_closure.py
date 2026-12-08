@@ -9,6 +9,9 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
   modules and never name an order method.
 - The service's own source never names an order method, and the reader it holds has none.
 - The validation harness (phase g4) is held to the same as the board.
+- The streaming feed (phase g6) is a read-only market-data socket: its client and its codec
+  load no other src module (no adapter, so no order method, and no safety module), and never
+  name an order method.
 - The hand-off to the strategy agents (phase (f)) and the scheduler that calls it load the strategy
   pipeline, which loads two pure gate evaluators (the go-live readiness gate and the correlation
   constraint: functions that can only say no). Nothing else under src.engine.risk, and none of the
@@ -24,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from src.brokers import kite_stream, kite_ticker
 from src.orchestration import (
     screener_alerts,
     screener_handoff,
@@ -32,7 +36,7 @@ from src.orchestration import (
     screener_minute_scheduler,
     screener_validation,
 )
-from src.orchestration.screener_minute import QuoteReader
+from src.orchestration.screener_minute import QuoteReader, StreamTokenReader
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENGINE_FORBIDDEN_PREFIXES = ("src.brokers", "src.orchestration")
@@ -151,6 +155,8 @@ def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
         screener_journal,
         screener_handoff,
         screener_validation,
+        kite_stream,
+        kite_ticker,
     ],
 )
 def test_the_service_never_names_an_order_method(module):
@@ -163,3 +169,17 @@ def test_the_service_never_names_an_order_method(module):
 def test_the_reader_the_service_holds_has_no_order_method():
     methods = {name for name, _ in inspect.getmembers(QuoteReader) if not name.startswith("_")}
     assert methods == {"get_quotes", "get_historical_candles", "get_futures_contracts"}
+
+
+def test_the_stream_client_and_codec_load_no_other_src_module():
+    """The WebSocket client holds an API key and a token, not an adapter: nothing it loads can
+    place an order or reach the safety layer."""
+    loaded = _loaded_src_modules("src.brokers.kite_stream", "src.brokers.kite_ticker")
+    assert loaded == {"src.brokers", "src.brokers.kite_stream", "src.brokers.kite_ticker"}
+
+
+def test_the_stream_token_reader_has_one_read_method():
+    methods = {
+        name for name, _ in inspect.getmembers(StreamTokenReader) if not name.startswith("_")
+    }
+    assert methods == {"stream_tokens"}

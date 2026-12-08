@@ -171,6 +171,13 @@ Details are in `docs/orderblock-analysis.md`, phase g5.
 
 ### Phase g6 — streaming bars (D1) · 1–2 weeks, only if g4 shows sampling error matters
 
+**Started 2026-12-08 on your word; code done, the live check open.** g4 could not measure sampling
+error (its sessions were downloaded candles), so every close now records it (`bar_check`). The
+streaming feed, its fallback and a recorder for the live check are built and tested offline; what
+Kite actually sends (tick frequency, futures OI: O5) waits on one recorded session
+(`docs/runbooks/screener-first-session.md`, section 6). Details are in
+`docs/orderblock-analysis.md`, phase g6.
+
 - **Scope:** a Kite WebSocket client (full mode) feeding the bar builder, behind
   `screener_feed: polling | streaming` (default polling), with automatic fallback to polling on
   disconnect, and the same status words. Upstox later.

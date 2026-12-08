@@ -58,6 +58,14 @@ Screener > Liquidity Board shows the state at the top (the same as `GET /api/v1/
 Nothing is computed in any state but **Live**; the page then says why in words and shows no made-up
 price.
 
+While **Live**, the line also says where prices come from: **Prices: quotes every 5 s** (the default,
+`screener_feed` = `polling`) or **Prices: live stream (Zerodha)** (`streaming`, phase g6). With
+`streaming` chosen and the stream not delivering, the board keeps running on the 5-second poll and
+an info notice, "Reading quotes every 5 seconds", says why: the stream is connecting, reconnecting
+after a drop, was refused by Zerodha (reconnect the broker), or has sent nothing for over 10 s; with
+Upstox connected it says streaming reads Zerodha's feed only. Leave the feed on `polling` for the
+first session; section 6 is the stream's own check.
+
 **Before 09:15 the line says "Market closed" even with no broker or an expired login**: the session
 clock is checked first, the broker only from the session's start. So check Settings > Brokers yourself
 before the open (connected today), rather than trusting "Market closed" at 09:00. (Seen on the local
@@ -124,6 +132,42 @@ files. Neither needs anything from you.
 
 None of these touches the paper or live trading engines, the kill switches or any risk limit.
 
+## 6. The live stream check (phase g6, optional, Zerodha only)
+
+The streaming feed is built and tested offline against Kite's published packet layout, but three
+things about it have no published answer and need one recorded session: how often a stock's tick
+comes, whether a future's full-mode tick carries its open interest (O5), and whether a stale access
+token is refused at the handshake. Do this on a day after the first session went well.
+
+1. **Record during market hours** (inside the backend container, from `backend/`), for 30 minutes,
+   with Zerodha connected today:
+
+       python -m scripts.record_kite_stream record /app/data_lake/kite-rec.jsonl --minutes 30 INFY RELIANCE SBIN HDFCBANK TCS
+
+   It subscribes to the five stocks and their near and next month futures and writes every message
+   as it arrived (the file never holds the API key or the token). The summary it prints ends with
+   the stream's `state`, `ticks` and `last_error`: `ticks` above 0 and no `last_error` is a pass.
+   An expired session shows `refused` (that settles the handshake question too).
+2. **After 15:35, report on it:**
+
+       python -m scripts.record_kite_stream report /app/data_lake/kite-rec.jsonl --official --out /app/data_lake/kite-rec.report.json
+
+   - `stream.futures_oi_in_full_mode`: **true** settles O5 (the stream can feed the OI gate);
+     **false** means the poll must stay for OI.
+   - `stream.stocks.<SYMBOL>.median_gap_seconds`: how often ticks come (under 1 s is close to every
+     trade; about 1 s or more is a snapshot feed).
+   - `bars.all`: the share of minutes whose high and low the stream caught exactly, and the mean
+     and largest gap to the official candle, in percent of the price. Compare with the
+     `bar_check` of a polled session (the session file's `final.bar_check`).
+3. **Keep the evidence.** Copy `kite-rec.jsonl`, `kite-rec.official.json` and
+   `kite-rec.report.json` out of the container and send them back: committed under
+   `backend/tests/fixtures/kite_stream/`, they make `tests/test_kite_stream_recorded.py` replay the
+   real bytes on every CI run.
+4. **Only then, try the feed.** Settings > Operating values > `screener_feed`: **streaming**. The
+   status line should say "live stream (Zerodha)" within a few seconds of the next sweep; switch back
+   to **polling** at any time, and the stream closes at once. After the close, the session file's
+   `final.bar_check.samples` shows how many samples each feed gave.
+
 ## Record
 
 | Check | Time (IST) | Result | Notes |
@@ -138,6 +182,7 @@ None of these touches the paper or live trading engines, the kill switches or an
 | Alerts received and within the rules | | | |
 | Final board and session file after 15:30 | | | |
 | Anything that looked wrong | | | |
+| Stream check (section 6): ticks, `futures_oi_in_full_mode`, median tick gap, `bars.all` | | | |
 
 Put the findings into `docs/screener-gaps-plan-2026-12-06.md` (O2) and, for anything wrong, a new row
 in its inventory.

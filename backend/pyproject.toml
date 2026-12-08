@@ -71,6 +71,9 @@ dependencies = [
     # (Zerodha Kite Connect, Upstox) -- moved out of dev-only now that
     # it's exercised by non-test code, not just FastAPI's TestClient.
     "httpx>=0.27,<0.30",
+    # Phase g6 of the Screener gaps plan: Kite's market-data WebSocket (src/brokers/kite_stream.py).
+    # Already installed through uvicorn[standard]; named here because the code now imports it.
+    "websockets>=15,<18",
     # Phase 8 (Build Spec §3, §20): the encrypted local secrets store for
     # broker credentials. src/security/secrets_store.py imports
     # cryptography.fernet directly, so it is a direct dependency, not

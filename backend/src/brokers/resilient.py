@@ -128,5 +128,14 @@ class ResilientBrokerAdapter:
     async def has_instrument(self, symbol: str) -> bool:
         return await self._breaker.call(lambda: self._adapter.has_instrument(symbol))
 
+    async def stream_tokens(self, symbols: Sequence[str]) -> dict[str, int]:
+        """The market-data WebSocket's instrument tokens (Zerodha only: another broker raises
+        NotImplementedError, and the Screener keeps polling)."""
+        method = getattr(self._adapter, "stream_tokens", None)
+        if method is None:
+            raise NotImplementedError(f"{self._adapter.broker_name} has no streaming feed here")
+        tokens: dict[str, int] = await self._breaker.call(lambda: method(symbols))
+        return tokens
+
     async def search_symbols(self, query: str, limit: int = 10) -> list[SymbolHit]:
         return await self._breaker.call(lambda: self._adapter.search_symbols(query, limit))

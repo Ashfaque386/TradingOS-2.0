@@ -23,14 +23,23 @@ words and computes nothing new.
 |---|---|---|
 | Universe | Listed F&O **stocks** from Settings > F&O universe (NSE's `fo_mktlots.csv`), with each stock's sector from NSE Indices (unclassified stays `null`). Indices are not screened. | `src/data/fo_universe.py`, `screener_minute.load_universe` |
 | Futures for OI | Each stock's two nearest unexpired monthly futures, from the broker's instrument master | `get_futures_contracts` |
-| Quotes | One batch read of every stock and its two futures every **5 s** during a session, in calls of up to **500** instruments, through the shared broker rate limiter | `screener_minute.sweep`, `src/brokers/rate_limit.py` |
-| Minute bars | Built from the quotes. **Open** = the minute's first sample, **close** = its last, **high/low** = the highest and lowest *sampled* price (12 samples a minute, so they can understate the true range). **Volume** = the change in the broker's cumulative day volume across the minute (exact). | `src/engine/screener/bar_builder.py` |
+| Quotes (feed `polling`, the default) | One batch read of every stock and its two futures every **5 s** during a session, in calls of up to **500** instruments, through the shared broker rate limiter | `screener_minute.sweep`, `src/brokers/rate_limit.py` |
+| Quotes (feed `streaming`, Zerodha only) | Kite's market-data WebSocket in `full` mode, subscribed to every stock and its two futures (Kite allows 3,000 instruments a connection). Each stock tick is one sample, timed when it arrived; a future's tick updates its OI. Whenever the stream is not delivering (connecting, dropped, refused, or silent for over **10 s**), the 5-second poll runs instead, and the status line says why. | `src/brokers/kite_stream.py`, `kite_ticker.py`, `screener_minute.ensure_feed`, `on_ticks` |
+| Minute bars | Built from the samples. **Open** = the minute's first sample, **close** = its last, **high/low** = the highest and lowest *sampled* price (polling: 12 samples a minute, so they can understate the true range; streaming: every tick Kite sends, whose frequency is not published and is measured by the live check below). **Volume** = the change in the broker's cumulative day volume across the minute (exact). | `src/engine/screener/bar_builder.py` |
 | Official candles | The broker's 1-minute candles. They backfill the session when the Screener starts after the open, and replace the sampled bars after the close. Where both exist for a minute, the official candle wins. | `bars_from_candles`, `merge_session` |
 | Daily candles | The last 45 calendar days, for the daily ATR and the reference levels | `load_daily_baselines` |
 
 No sample means no bar. A halted stock or a missed sweep leaves a gap, never a flat bar. The
-minute the bar builder starts in is never emitted, because its open is unknown. A quote whose
-exchange timestamp is more than 2 minutes old is not taken as a new sample.
+minute the bar builder starts in is never emitted, because its open is unknown. A quote or tick
+whose exchange timestamp is more than 2 minutes old is not taken as a new sample.
+
+**How close the bars came (`bar_check`).** At every close, before the official candles replace the
+sampled bars, the two are compared minute by minute and the result is kept in the session file
+(`final.bar_check`) with the number of samples each feed gave: the share of minutes whose high and
+low were caught exactly (within half a paisa), and the mean and largest gap, as a percent of the
+official close, by which the official high was above the sampled one or the official low below it.
+A sampled extreme beyond the official one counts as not exact with a gap of zero. It measures the
+feed; it changes no bar and no score.
 
 ## 2. Building blocks
 
@@ -108,7 +117,7 @@ fill in after 20 sessions.
 
 | When | What |
 |---|---|
-| Every 5 s in a session | Sweep (quotes → bars) |
+| Every 5 s in a session | Sweep (quotes → bars), or with the feed `streaming` and the stream delivering, a check that it still is (the ticks build the bars as they arrive) |
 | Minute close + 5 s | Analyse every stock (on a worker thread), rank, write the snapshot to Redis (`screener:latest`) and append it to `data_lake/screener/snapshots/YYYY/MM/DD.ndjson` |
 | After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines). Each sampled minute's bar keeps the futures OI (near + next) last read in it, so the session can be replayed with the OI the score saw (section 10). |
 | The first sweep of a day, after the daily baselines | **History backfill.** For each of the last **21** trading days with no kept session, fetch every stock's official 1-minute cash candles from the broker and keep them as that day's session, marked `backfilled` (the volume baseline needs 20 sessions, the OI baseline 21). The closing futures OI (near + next month) is kept only for days after the last expiry, known by today's third month having traded that day: before it the then near month has expired and is no longer in the broker's list, so those days have no OI and nothing is put in its place. Read-only, at the broker's history rate (Kite 3 a second), never over a kept session; a broker with no history leaves the inputs missing. |
@@ -152,6 +161,10 @@ fill in after 20 sessions.
 | `STALE_AFTER_MINUTES` | 2 | Stale cut-off |
 | `PARTIAL_DATA_SHARE` | 0.20 | Share stale that flags the board |
 | Sweep / batch | 5 s / 500 | Quote cadence and instruments per call |
+| `screener_feed` | `polling` | Price feed, Settings > Operating values; `streaming` reads Kite's WebSocket (Zerodha only) |
+| `STREAM_QUIET_SECONDS` | 10 | A stream silent this long is treated as down and the poll takes over |
+| `STREAM_RETRY_SECONDS` | 60 | Wait before trying again when the stream could not start |
+| `PRICE_TOLERANCE` | 0.005 | Half a paisa: two prices this close are the same in `bar_check` |
 
 All of these are starting priors, to be calibrated by the validation plan in
 `docs/orderblock-analysis.md` 2.12, not fitted values.

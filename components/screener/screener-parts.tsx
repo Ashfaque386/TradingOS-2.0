@@ -1,7 +1,7 @@
 'use client'
 
 import type { ScreenerStatus } from '@/lib/api'
-import { type ComponentBar, type ScreenerNotice, STATE_LABEL, formatIstTime, rankChange } from '@/lib/screener-board'
+import { type ComponentBar, type ScreenerNotice, STATE_LABEL, feedLabel, formatIstTime, rankChange } from '@/lib/screener-board'
 import type { WsStatus } from '@/lib/ws'
 
 /** One line: the state, the session, how old the data is, and whether updates are arriving. */
@@ -25,6 +25,7 @@ export function ScreenerStatusLine({
       {status.session && <span>Session: {status.session === 'regular' ? 'regular' : status.session}</span>}
       <span>Board as of {asOf ? formatIstTime(asOf) : 'never'}</span>
       {status.universe > 0 && <span>{status.universe} stocks screened</span>}
+      {status.state === 'running' && <span data-testid="screener-feed">Prices: {feedLabel(status)}</span>}
       <span>Checked {checkedAt ? formatIstTime(checkedAt.toISOString()) : '—'}</span>
       <span>Live updates: {channel === 'open' ? 'connected' : channel === 'connecting' ? 'connecting' : 'reconnecting (checked every minute)'}</span>
     </div>

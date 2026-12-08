@@ -2437,6 +2437,11 @@ export type ScreenerStatus = {
   stale: number
   // More than 20% of the universe stale
   partial_data: boolean
+  // How prices are read now: quotes every 5 s, or Zerodha's live stream
+  feed: 'polling' | 'streaming'
+  // Why it is polling when streaming was chosen; empty otherwise
+  feed_detail: string
+  last_tick_at: string | null
   disclaimer: string
 }
 export type ScreenerBoardRow = {

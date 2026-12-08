@@ -22,7 +22,7 @@ labelled as such); preparing; and, per stock, warming up, stale, or missing comp
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -39,14 +39,18 @@ from src.brokers.base import (
     CandleInterval,
     FuturesContract,
 )
+from src.brokers.kite_stream import KiteStream
+from src.brokers.kite_ticker import KiteTick
 from src.core.config import get_settings
 from src.data.nse_calendar import is_nse_trading_day
 from src.data.session_clock import SessionWindow, session_at, sessions_on
 from src.engine.screener.analyze import Baselines, SymbolAnalysis, analyze
 from src.engine.screener.bar_builder import (
     IST,
+    BarAgreement,
     MinuteBarBuilder,
     QuoteSample,
+    agreement,
     bars_from_candles,
     merge_session,
     minute_start,
@@ -83,6 +87,18 @@ BACKFILL_SESSIONS = max(RVOL_SESSIONS, OI_SESSIONS + 1)
 BACKFILL_LOOKBACK_DAYS = 45  # calendar days searched for those sessions
 BACKFILL_DAYS_PER_CALL = 5  # minute candles fetched per stock per call (memory stays bounded)
 STORED_SESSIONS = 25  # sessions of minute bars and closing OI kept for the baselines
+# The stream is trusted while a tick has arrived within this many seconds (two polling cycles);
+# otherwise the 5-second poll runs. In session the F&O universe ticks many times a second.
+STREAM_QUIET_SECONDS = 10.0
+# After the stream could not be set up (instrument tokens unavailable), when to try again.
+STREAM_RETRY_SECONDS = 60.0
+POLLING_DETAIL = "Quotes are read every 5 seconds."
+
+
+class StreamTokenReader(Protocol):
+    """A reader that can name the market-data stream's instrument tokens (Zerodha's)."""
+
+    async def stream_tokens(self, symbols: Sequence[str]) -> dict[str, int]: ...
 
 
 class QuoteReader(Protocol):
@@ -318,6 +334,11 @@ class ScreenerStatus:
     baselines_ready: bool = False
     stale: int = 0
     partial_data: bool = False
+    # How prices are being read now: "polling" (quotes every 5 s) or "streaming" (Kite's
+    # WebSocket). `feed_detail` says why it is polling when the operator chose streaming.
+    feed: str = "polling"
+    feed_detail: str = ""
+    last_tick_at: str | None = None
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -337,6 +358,16 @@ class MinuteScreener:
         self._prepare_lock = asyncio.Lock()
         self._closed_day: date | None = None
         self._baseline_task: asyncio.Task[None] | None = None
+        # The market-data stream (phase g6), when the operator chose it.
+        self.stream: KiteStream | None = None
+        self.stream_factory: Callable[..., KiteStream] = KiteStream
+        self._stream_key: tuple[Any, ...] | None = None
+        self._stream_retry_at: datetime | None = None
+        self._stream_index: dict[int, tuple[str, str | None]] = {}  # token -> (stock, future)
+        self._future_oi: dict[str, float] = {}
+        self._by_symbol: dict[str, Member] = {}
+        # Samples fed to the bar builders today, by feed (the close compares their bars).
+        self.samples: dict[str, int] = {"polling": 0, "streaming": 0}
 
     # -- the day's set-up --
 
@@ -364,6 +395,9 @@ class MinuteScreener:
         self.day = day
         self.members = members
         self.symbols = {m.symbol: _SymbolState() for m in members}
+        self._by_symbol = {m.symbol: m for m in members}
+        self._future_oi = {}
+        self.samples = {"polling": 0, "streaming": 0}
         self.analyses = {}
         self.boards = None
         self.status.universe = len(members)
@@ -581,7 +615,149 @@ class MinuteScreener:
                     QuoteSample(now, quote.last_price, quote.day_volume, state.oi_now)
                 )
                 state.last_sample_at = now
+                self.samples["polling"] += 1
         self.status.last_sweep_at = _iso(now)
+
+    # -- the market-data stream (phase g6) --
+
+    def _set_feed(self, feed: str, detail: str) -> None:
+        self.status.feed, self.status.feed_detail = feed, detail
+
+    def _oi_from_stream(self, member: Member) -> float | None:
+        """`futures_oi` from the stream's latest OI per future: near plus next month, None
+        unless every one of the stock's futures has a positive OI."""
+        if not member.futures:
+            return None
+        total = 0.0
+        for symbol in member.futures:
+            oi = self._future_oi.get(symbol)
+            if not oi or oi <= 0:
+                return None
+            total += oi
+        return total
+
+    def on_ticks(self, ticks: Sequence[KiteTick], received_at: datetime) -> None:
+        """The stream's ticks, on the event loop: a future's tick updates its OI, a stock's tick
+        is one sample for its bar builder, timed when it arrived (as a polled quote is timed
+        when it was asked for). A tick the exchange stamped minutes ago is not a sample, as in
+        the poll."""
+        stale_before = received_at - timedelta(minutes=STALE_AFTER_MINUTES)
+        stocks: list[tuple[str, KiteTick]] = []
+        oi_changed: set[str] = set()
+        for tick in ticks:
+            entry = self._stream_index.get(tick.token)
+            if entry is None:
+                continue
+            stock, future = entry
+            if future is None:
+                stocks.append((stock, tick))
+            elif tick.oi:
+                self._future_oi[future] = float(tick.oi)
+                oi_changed.add(stock)
+        for stock in oi_changed:
+            state, member = self.symbols.get(stock), self._by_symbol.get(stock)
+            if state is not None and member is not None:
+                state.oi_now = self._oi_from_stream(member)
+        for stock, tick in stocks:
+            state = self.symbols.get(stock)
+            if state is None or (
+                tick.exchange_time is not None and tick.exchange_time < stale_before
+            ):
+                continue
+            volume = float(tick.volume) if tick.volume is not None else None
+            state.builder.add(QuoteSample(received_at, tick.last_price, volume, state.oi_now))
+            state.last_sample_at = received_at
+            self.samples["streaming"] += 1
+        self.status.last_tick_at = _iso(received_at)
+
+    async def stop_stream(self) -> None:
+        stream, self.stream = self.stream, None
+        self._stream_key = None
+        if stream is not None:
+            await stream.stop()
+            logger.info("screener.stream_stopped")
+
+    async def ensure_feed(self, reader: QuoteReader, now: datetime) -> bool:
+        """Starts, keeps or stops the stream as the operating value says. Returns whether the
+        5-second poll should run: always with `polling`, and with `streaming` whenever the stream
+        is not delivering (connecting, reconnecting, refused, or quiet)."""
+        if get_settings().screener_feed != "streaming":
+            await self.stop_stream()
+            self._set_feed("polling", "")
+            return True
+        configured = _first_broker()
+        if configured is None or configured[0] != "zerodha" or self.day is None:
+            await self.stop_stream()
+            self._set_feed(
+                "polling",
+                "Streaming reads Zerodha's feed only; the connected broker is read every 5 "
+                "seconds.",
+            )
+            return True
+        credentials = configured[1]
+        key = (self.day, credentials.api_key, credentials.access_token)
+        if self._stream_key != key:
+            await self.stop_stream()
+            if self._stream_retry_at is not None and now < self._stream_retry_at:
+                return True
+            if not await self._start_stream(reader, credentials, key, now):
+                return True
+        stream = self.stream
+        if stream is None:
+            return True
+        if stream.healthy(now, STREAM_QUIET_SECONDS):
+            self._set_feed("streaming", "")
+            return False
+        state = stream.status.state
+        why = {
+            "connecting": "is connecting",
+            "reconnecting": "is reconnecting after a drop",
+            "refused": "was refused by Zerodha (reconnect the broker in Settings > Brokers)",
+            "stopped": "is stopped",
+        }.get(state, "has delivered nothing for a while")
+        if state == "streaming":
+            why = f"has delivered nothing for over {STREAM_QUIET_SECONDS:.0f} seconds"
+        self._set_feed("polling", f"The live stream {why}. {POLLING_DETAIL}")
+        return True
+
+    async def _start_stream(
+        self, reader: QuoteReader, credentials: Any, key: tuple[Any, ...], now: datetime
+    ) -> bool:
+        tokens_of = getattr(reader, "stream_tokens", None)
+        try:
+            if tokens_of is None:
+                raise NotImplementedError("the broker reader names no stream tokens")
+            tokens: dict[str, int] = await tokens_of(self.instruments())
+        except Exception as exc:  # polling carries on; try again in a minute
+            self._stream_retry_at = now + timedelta(seconds=STREAM_RETRY_SECONDS)
+            self._set_feed("polling", f"The live stream could not start ({exc}). {POLLING_DETAIL}")
+            logger.warning("screener.stream_unavailable", error=str(exc))
+            return False
+        index: dict[int, tuple[str, str | None]] = {}
+        for member in self.members:
+            if member.symbol in tokens:
+                index[tokens[member.symbol]] = (member.symbol, None)
+            for future in member.futures:
+                if future in tokens:
+                    index[tokens[future]] = (member.symbol, future)
+        if not index:
+            self._stream_retry_at = now + timedelta(seconds=STREAM_RETRY_SECONDS)
+            self._set_feed(
+                "polling", f"No instrument of the universe has a stream token. {POLLING_DETAIL}"
+            )
+            return False
+        self._stream_index = index
+        self._stream_retry_at = None
+        self.stream = self.stream_factory(
+            api_key=credentials.api_key,
+            access_token=credentials.access_token,
+            tokens=list(index),
+            on_ticks=self.on_ticks,
+        )
+        self.stream.start()
+        self._stream_key = key
+        logger.info("screener.stream_started", instruments=len(index))
+        return True
 
     # -- every minute --
 
@@ -712,11 +888,14 @@ class MinuteScreener:
 
         `recovered`: the process restarted after the close, so the board and the session are
         built from the official candles alone (run_close); both say so."""
+        check = BarAgreement()
         for member in self.members:
             state = self.symbols[member.symbol]
             try:
                 candles = await reader.get_historical_candles(member.symbol, "minute", day, day)
-                state.official = merge_session(bars_from_candles(candles, day), state.official)
+                official = bars_from_candles(candles, day)
+                check = check + agreement(state.builder.bars, official)
+                state.official = merge_session(official, state.official)
             except Exception as exc:  # the sampled bars stand where no candle came back
                 logger.warning("screener.reconcile_failed", symbol=member.symbol, error=str(exc))
         # Stale against the universe's own last minute, not the clock: a stock that stopped
@@ -730,6 +909,10 @@ class MinuteScreener:
         final["final"] = True
         if recovered:
             final["recovered"] = True
+        # How the in-session bars compared with the official candles, by the feeds that built
+        # them (docs/screener-method.md section 2): the evidence on sampling error.
+        final["bar_check"] = {"samples": dict(self.samples), **check.summary()}
+        logger.info("screener.bar_check", day=day.isoformat(), **final["bar_check"])
         self.store.append_snapshot(day, final)
 
         bars: dict[str, list[Bar]] = {}
@@ -779,6 +962,14 @@ class Readiness:
     broker: str | None = None
 
 
+def _first_broker() -> tuple[str, Any] | None:
+    """The broker the Screener reads (the first configured), with its stored credentials."""
+    from src.brokers.factory import configured_broker_fingerprint  # the secrets store, lazily
+
+    configured = configured_broker_fingerprint() or ()
+    return configured[0] if configured else None
+
+
 def broker_readiness() -> Readiness:
     """Whether a broker can be read: the Screener never computes without one."""
     from src.brokers.factory import configured_broker_fingerprint  # the secrets store, lazily
@@ -815,22 +1006,27 @@ async def run_sweep(
     screener: MinuteScreener | None = None,
     now: datetime | None = None,
 ) -> None:
-    """The 5-second job. Does nothing outside a session or while switched off."""
+    """The 5-second job. Does nothing outside a session or while switched off (and the stream,
+    if one is open, is closed)."""
     screener = screener or get_minute_screener()
     now = now or datetime.now(UTC)
     if get_settings().screener_minute != "on":
+        await screener.stop_stream()
         screener.status.state, screener.status.detail = "off", ScreenerStatus().detail
         return
     window = session_at(now)
     if window is None:
+        await screener.stop_stream()
         return
     ready = broker_readiness()
     screener.status.broker = ready.broker
     if ready.state != "ready":
+        await screener.stop_stream()
         screener.status.state, screener.status.detail = ready.state, ready.detail
         return
     reader = reader_factory()
     if reader is None:
+        await screener.stop_stream()
         screener.status.state = "no_broker"
         return
     day = now.astimezone(IST).date()
@@ -855,7 +1051,8 @@ async def run_sweep(
                 )
     screener.status.session = window.name or window.kind
     screener.status.state, screener.status.detail = "running", ""
-    await screener.sweep(reader, now)
+    if await screener.ensure_feed(reader, now):
+        await screener.sweep(reader, now)
 
 
 REDIS_LATEST_KEY = "screener:latest"
@@ -910,6 +1107,7 @@ async def run_close(
     closed_at = datetime.combine(day, windows[-1].closes, tzinfo=IST)
     if now < closed_at:
         return None
+    await screener.stop_stream()
     reader = reader_factory()
     if reader is None:
         return None

@@ -327,6 +327,18 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         choices=("on", "off"),
     ),
     OperatingValue(
+        "screener_feed",
+        "engine",
+        "Minute Screener price feed",
+        "polling: ask the broker for quotes every 5 seconds. streaming: read Zerodha's live "
+        "market-data stream, so each minute's high and low come from each update Zerodha sends "
+        "rather than twelve samples; whenever the stream is not delivering, quotes are read every "
+        "5 seconds "
+        "instead. Zerodha only; with Upstox it stays polling. Read-only market data.",
+        "choice",
+        choices=("polling", "streaming"),
+    ),
+    OperatingValue(
         "screener_alert_top_n",
         "engine",
         "Screener alert: top N",

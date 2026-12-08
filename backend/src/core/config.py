@@ -196,6 +196,10 @@ class Settings(BaseSettings):
     # turns it on in Settings > Operating values (docs/orderblock-analysis.md, phase (c) rollback).
     # Analytics only: it never places an order.
     screener_minute: Literal["on", "off"] = "off"
+    # How the minute Screener reads prices (phase g6): `polling` asks for quotes every 5 s;
+    # `streaming` reads Kite's market-data WebSocket (Zerodha only) and polls whenever the stream
+    # is not delivering. An operating value; its rollback is setting it back to polling.
+    screener_feed: Literal["polling", "streaming"] = "polling"
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

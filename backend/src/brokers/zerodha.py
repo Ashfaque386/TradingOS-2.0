@@ -485,6 +485,18 @@ class ZerodhaKiteAdapter:
             return False
         return True
 
+    async def stream_tokens(self, symbols: Sequence[str]) -> dict[str, int]:
+        """Our symbol -> Kite's instrument token, for the market-data WebSocket
+        (src.brokers.kite_stream). From the same instrument dumps the historical-data calls use;
+        a symbol Kite does not list is left out, never given a token."""
+        tokens: dict[str, int] = {}
+        for symbol in symbols:
+            try:
+                tokens[symbol] = int(await self._instrument_token(symbol))
+            except (InstrumentNotFoundError, ValueError):
+                continue
+        return tokens
+
     async def search_symbols(self, query: str, limit: int = 10) -> list[SymbolHit]:
         tokens = await self._nse_tokens()
         hits = [SymbolHit(symbol, "equity") for symbol in _nse_equity_symbols]

@@ -193,6 +193,79 @@ def merge_session(official: Sequence[Bar], sampled: Sequence[Bar]) -> list[Bar]:
     return [by_minute[k] for k in sorted(by_minute)]
 
 
+PRICE_TOLERANCE = 0.005  # half a paisa: two prices this close are the same price
+
+
+@dataclass(frozen=True, slots=True)
+class BarAgreement:
+    """How the in-session bars compared with the official candles that replaced them, over the
+    minutes both have. The gaps are the official extreme beyond the in-session one, as a percent
+    of the official close: how much of the minute's range the feed missed."""
+
+    minutes: int = 0
+    high_exact: int = 0
+    low_exact: int = 0
+    high_gap_pct_sum: float = 0.0
+    low_gap_pct_sum: float = 0.0
+    high_gap_pct_max: float = 0.0
+    low_gap_pct_max: float = 0.0
+
+    def __add__(self, other: "BarAgreement") -> "BarAgreement":
+        return BarAgreement(
+            self.minutes + other.minutes,
+            self.high_exact + other.high_exact,
+            self.low_exact + other.low_exact,
+            self.high_gap_pct_sum + other.high_gap_pct_sum,
+            self.low_gap_pct_sum + other.low_gap_pct_sum,
+            max(self.high_gap_pct_max, other.high_gap_pct_max),
+            max(self.low_gap_pct_max, other.low_gap_pct_max),
+        )
+
+    def summary(self) -> dict[str, float | int | None]:
+        """Shares and mean gaps, rounded; None where no minute was compared."""
+        n = self.minutes
+
+        def share(count: int) -> float | None:
+            return round(count / n, 4) if n else None
+
+        def mean(total: float) -> float | None:
+            return round(total / n, 4) if n else None
+
+        return {
+            "minutes": n,
+            "high_exact_share": share(self.high_exact),
+            "low_exact_share": share(self.low_exact),
+            "high_gap_pct_mean": mean(self.high_gap_pct_sum),
+            "low_gap_pct_mean": mean(self.low_gap_pct_sum),
+            "high_gap_pct_max": round(self.high_gap_pct_max, 4) if n else None,
+            "low_gap_pct_max": round(self.low_gap_pct_max, 4) if n else None,
+        }
+
+
+def agreement(sampled: Sequence[Bar], official: Sequence[Bar]) -> BarAgreement:
+    """Compare in-session bars with the official candles of the same minutes. A gap is never
+    negative: an in-session extreme beyond the official one (a price the candle does not show)
+    counts as not exact with a gap of zero, and is visible as a lower exact share."""
+    by_minute = {b.ts: b for b in official}
+    result = BarAgreement()
+    for bar in sampled:
+        candle = by_minute.get(bar.ts)
+        if candle is None or candle.close <= 0:
+            continue
+        high_gap = max(0.0, candle.high - bar.high) / candle.close * 100
+        low_gap = max(0.0, bar.low - candle.low) / candle.close * 100
+        result = result + BarAgreement(
+            1,
+            int(abs(candle.high - bar.high) <= PRICE_TOLERANCE),
+            int(abs(candle.low - bar.low) <= PRICE_TOLERANCE),
+            high_gap,
+            low_gap,
+            high_gap,
+            low_gap,
+        )
+    return result
+
+
 def session_bounds(day: date) -> tuple[datetime, datetime]:
     opening = datetime.combine(day, SESSION_OPEN, tzinfo=IST)
     return opening, opening + timedelta(minutes=SESSION_MINUTES)

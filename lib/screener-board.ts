@@ -18,6 +18,11 @@ export const STATE_LABEL: Record<ScreenerState, string> = {
   idle: 'Idle',
 }
 
+/** How prices are being read, in a few words, for the status line. */
+export function feedLabel(status: Pick<ScreenerStatus, 'feed'>): string {
+  return status.feed === 'streaming' ? 'live stream (Zerodha)' : 'quotes every 5 s'
+}
+
 export type NoticeTone = 'info' | 'warning' | 'error'
 export type ScreenerNotice = { id: string; tone: NoticeTone; title: string; body: string }
 
@@ -55,6 +60,10 @@ export function boardNotices(board: BoardFacts): ScreenerNotice[] {
             body: 'Not live: this is the last board written before the Screener stopped. Nothing newer has been computed.',
           },
     )
+  }
+
+  if (status.state === 'running' && status.feed_detail) {
+    notices.push({ id: 'feed', tone: 'info', title: 'Reading quotes every 5 seconds', body: status.feed_detail })
   }
 
   if (!screened && status.state === 'running') {

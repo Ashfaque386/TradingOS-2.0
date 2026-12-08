@@ -929,6 +929,65 @@ setups hand off as short futures or defined-risk put spreads (P2).
       and a bearish objective, it records legs and reaches no order, subscription, signal or
       approval, and the strategy stops at Backtesting at the latest.
 
+
+### Phase g6 — streaming bars (D1; code done 2026-12-08, the live check open)
+
+Started on the operator's word ("start g6") before g4 could answer whether sampling error matters:
+the g4 sessions were downloaded official candles, which have no 5-second sampling to measure. So
+the phase also adds that measurement to every close (`bar_check`, below), for both feeds.
+
+- **Codec** (`src/brokers/kite_ticker.py`, pure). Kite's binary frames as Zerodha publishes them
+  (kite.trade WebSocket docs and Zerodha's MIT-licensed `pykiteconnect` `ticker.py`, both read
+  2026-12-08): big-endian, a packet count then length-prefixed packets; ltp (8 bytes), quote (44),
+  full (184, with five levels of depth each side) and the two index sizes (28, 32); prices in paise
+  except currencies (÷10⁷) and segments 6 and 12 (÷10⁴); a heartbeat is a message under 2 bytes.
+  An unknown packet size is skipped and counted, a frame whose lengths do not add up is refused
+  whole. JSON text messages are read for errors; order postbacks are dropped unread. An encoder
+  (the same layout) builds the test frames.
+- **Client** (`src/brokers/kite_stream.py`). One connection to `wss://ws.kite.trade`, subscribe then
+  `full` mode for at most 3,000 tokens; pings every 2.5 s and drops after 5 s without a pong (the
+  same as `pykiteconnect`); reconnects after 1, 2, 4 … 60 s, back to 1 s once data came; a handshake
+  refused with 401 or 403 stops it as `refused` (retrying cannot fix an expired token). The token is
+  in the URL, as Kite requires: errors are logged with both credentials masked, and the websockets
+  library's logger is kept above debug, where it prints the request line. It imports no adapter, so
+  it has no order method (import-closure tests). An optional frame hook gives a recorder each
+  message's bytes.
+- **The Screener** (`src/orchestration/screener_minute.py`). `screener_feed` (Settings > Operating
+  values, `polling` by default) picks the feed. With `streaming`, a Zerodha broker and a day under
+  way, `ensure_feed` opens a stream for every stock and its two futures (tokens from the adapter's
+  instrument master, `stream_tokens`) and keeps it for the day, opening a new one for a new day or
+  a new login. A stock's tick is one sample for the same bar builder the poll feeds, timed when it
+  arrived; a future's tick updates the near + next month OI. While the stream is healthy (streaming,
+  and a tick within 10 s) the sweep skips the poll; otherwise the poll runs as before and the status
+  says why in words (`feed`, `feed_detail`, `last_tick_at`; the board shows "Prices: …" and an info
+  notice). Upstox, no tokens, or a stream that could not start: polling, with the reason; a failed
+  start is retried after a minute. The stream is closed when the Screener stops for any reason and
+  before the close job runs.
+- **`bar_check`** (`agreement` in `src/engine/screener/bar_builder.py`). At each close, before the
+  official candles replace the sampled bars, the two are compared per minute: the share of highs and
+  lows caught exactly (within half a paisa) and the mean and largest gap, in percent of the official
+  close. It is kept in the session file with the sample count of each feed, and logged. It changes
+  no bar and no score; it is the evidence D1 asked for, from every session from now on.
+- **The live check** (`scripts/record_kite_stream.py`, logic in `src/data/kite_stream_recording.py`).
+  Records the stream for chosen stocks and their futures to a JSON-lines file (each message's
+  arrival time and bytes; never a credential), then reports tick gaps per instrument, whether the
+  futures' ticks carried OI (O5), and, with the official candles fetched after the close and kept
+  beside it, the `bar_check` measures for the recording. Replay builds bars the way the Screener
+  does, and a test holds the two to the same bars from the same frames. Runbook:
+  `docs/runbooks/screener-first-session.md`, section 6.
+- **Tests:** `tests/test_kite_ticker.py` (layout, divisors, heartbeats, malformed frames),
+  `tests/test_kite_stream.py` (against a real local WebSocket server: subscribe in full mode,
+  reconnect and resubscribe, refusal, masking, the frame hook), `tests/test_screener_feed.py`
+  (polling by default, fallback in every not-delivering state, a new day or login, Upstox,
+  identical bars from ticks and polls, a spike only the stream sees, OI from futures ticks, stale
+  ticks, the close's `bar_check`), `tests/test_kite_stream_recording.py`, the import-closure tests,
+  and `tests/test_kite_stream_recorded.py`, which replays real recordings once one is committed
+  and is skipped, saying so, until then.
+- **Not verified (needs one recorded session, Zerodha connected):** how often Kite sends a tick
+  (every trade or snapshots); whether full-mode futures ticks carry OI (O5); whether a stale token
+  is refused at the handshake with 401/403 or later with a text error. Every test frame is built
+  from the published layout, not recorded. Upstox streaming is not built.
+
 ---
 
 ## 7. Unverified items and known limits
@@ -937,11 +996,13 @@ setups hand off as short futures or defined-risk put spreads (P2).
 - PKScreener and smartmoneyconcepts GitHub activity figures (fetched by a sub-agent from GitHub
   pages; not re-read by me).
 - TradingView script licences (pages need JavaScript).
-- Whether Kite's WebSocket full-mode packet includes OI for futures (the docs page was read but the
-  field table was not checked line by line) and whether Upstox's expired-instrument data is
-  available on the operator's plan.
+- Whether Kite's WebSocket full-mode packet carries OI for futures (O5): the layout has an OI field
+  at bytes 48–51 (read line by line for phase g6), but whether the exchange fills it for futures
+  needs a recorded session (phase g6's live check). Whether Upstox's expired-instrument data is
+  available on the operator's plan is still open.
 - Quote-sampled bars understate true minute highs/lows; detectors are tuned on official candles
-  and checked on sampled bars in validation.
+  and checked on sampled bars in validation. Since phase g6 every close measures by how much
+  (`bar_check`), and the streaming feed may narrow it once the live check passes.
 - niftyindices.com and nsearchives.nseindia.com terms for scheduled downloads were not reviewed;
   the app already downloads from NSE archives (bhavcopy, filings, `docs/CLAUDE.md`), but see
   question 3.

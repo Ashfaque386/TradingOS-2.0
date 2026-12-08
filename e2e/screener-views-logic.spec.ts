@@ -7,6 +7,7 @@ import {
   boardNotices,
   boardOrder,
   componentBars,
+  feedLabel,
   findStocks,
   formatAgo,
   formatDay,
@@ -37,6 +38,9 @@ function status(over: Partial<ScreenerStatus> = {}): ScreenerStatus {
     baselines_ready: true,
     stale: 0,
     partial_data: false,
+    feed: 'polling',
+    feed_detail: '',
+    last_tick_at: null,
     disclaimer: 'Analytics, not investment advice.',
     ...over,
   }
@@ -129,6 +133,23 @@ test.describe('the notices a board calls for', () => {
     expect(partial[0].body).toContain('41 of 200 stocks')
     expect(boardNotices(board({ stale: 3 }))[0].title).toBe('3 stocks have a stale quote')
     expect(boardNotices(board({ stale: 1 }))[0].title).toBe('1 stock has a stale quote')
+  })
+
+  test('streaming chosen but polling: one info notice in the server’s words; streaming or plain polling: none', () => {
+    const detail = 'The live stream is reconnecting after a drop. Quotes are read every 5 seconds.'
+    expect(boardNotices(board({ status: status({ feed: 'polling', feed_detail: detail }) }))).toEqual([
+      { id: 'feed', tone: 'info', title: 'Reading quotes every 5 seconds', body: detail },
+    ])
+    expect(boardNotices(board({ status: status({ feed: 'streaming' }) }))).toEqual([])
+    expect(boardNotices(board({ status: status({ feed: 'polling' }) }))).toEqual([])
+    // Not running: the state notice alone, never a feed notice on a closed market.
+    const closed = board({ status: status({ state: 'closed', detail: 'Market closed.', feed_detail: detail }), live: false, final: true })
+    expect(ids(closed)).toEqual(['state-closed', 'final'])
+  })
+
+  test('the feed in words, for the status line', () => {
+    expect(feedLabel({ feed: 'streaming' })).toBe('live stream (Zerodha)')
+    expect(feedLabel({ feed: 'polling' })).toBe('quotes every 5 s')
   })
 })
 

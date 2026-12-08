@@ -8,8 +8,10 @@ import pytest
 from src.brokers.base import Candle
 from src.engine.screener.bar_builder import (
     SESSION_MINUTES,
+    BarAgreement,
     MinuteBarBuilder,
     QuoteSample,
+    agreement,
     bars_from_candles,
     merge_session,
     session_minute,
@@ -224,3 +226,42 @@ def test_the_oi_baseline_needs_twenty_changes():
 def statistics_median_of_alternating() -> float:
     # alternating 1000 and 1100: changes of +10% and -9.09...%; ten of each among the last 20
     return (0.1 + 100 / 1100) / 2
+
+
+# ---- how in-session bars compared with the official candles (phase g6) ----
+
+
+def _hl(i: int, high: float, low: float, close: float = 100.0) -> Bar:
+    return Bar(minute(i), close, high, low, close, 1.0, None)
+
+
+def test_agreement_counts_exact_extremes_and_the_range_the_feed_missed():
+    official = [_hl(1, 101.0, 99.0), _hl(2, 102.0, 98.0), _hl(3, 100.5, 99.5)]
+    sampled = [
+        _hl(1, 101.0, 99.0),  # exact both
+        _hl(2, 101.5, 98.0),  # high missed by 0.5 (0.5% of 100)
+        _hl(3, 100.7, 99.8),  # high beyond the candle: not exact, no gap; low missed by 0.3
+        _hl(4, 105.0, 95.0),  # no candle for this minute: not compared
+    ]
+    check = agreement(sampled, official)
+    assert (check.minutes, check.high_exact, check.low_exact) == (3, 1, 2)
+    assert check.high_gap_pct_sum == pytest.approx(0.5)
+    assert check.low_gap_pct_sum == pytest.approx(0.3)
+    assert check.summary() == {
+        "minutes": 3,
+        "high_exact_share": 0.3333,
+        "low_exact_share": 0.6667,
+        "high_gap_pct_mean": 0.1667,
+        "low_gap_pct_mean": 0.1,
+        "high_gap_pct_max": 0.5,
+        "low_gap_pct_max": 0.3,
+    }
+
+
+def test_agreement_adds_across_stocks_and_says_nothing_with_no_minutes():
+    one = agreement([_hl(1, 101.0, 99.0)], [_hl(1, 101.0, 99.0)])
+    two = agreement([_hl(1, 100.0, 99.0)], [_hl(1, 101.0, 99.0)])
+    both = one + two
+    assert (both.minutes, both.high_exact, both.high_gap_pct_max) == (2, 1, pytest.approx(1.0))
+    assert BarAgreement().summary()["high_exact_share"] is None
+    assert agreement([], [_hl(1, 101.0, 99.0)]).minutes == 0
