@@ -1,9 +1,11 @@
 """Upstox's quote answer, recorded as the broker sent it, so the field carrying the exchange's own
 timestamp can be settled from real payloads (gap G17).
 
-`brokers.base._exchange_time` reads nothing for Upstox: its documented fields disagree, and guessing
-is how a stale price gets acted on. Two recordings settle it: one with the market open and one after
-the close (a stamp from a previous day is the case the age guard exists for). They used to need
+`brokers.base._exchange_time` read nothing for Upstox until real answers settled which field is the
+exchange's (its documented fields disagreed, and guessing is how a stale price gets acted on).
+Two recordings settled it (`last_trade_time`, 2026-12-08; tests/fixtures/upstox_quotes): one with
+the market open and one after the close (a stamp from a previous day is the case the age guard
+exists for). They used to need
 someone at the keyboard at the right times (`scripts/record_broker_quote.py`); now the app makes
 them itself, at about 10:30 and 15:50 IST on trading days while Upstox is connected, until it has
 one of each. They hold the instrument key, the request path and the response body, never a token,

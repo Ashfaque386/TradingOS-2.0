@@ -1135,7 +1135,7 @@ class PaperLastTick(BaseModel):
     age_seconds: float
     source: str
     # When the exchange stamped this price and how old that stamp is now: null where the broker
-    # sends none (Upstox's is not yet verified), which is "not known", not "fresh".
+    # sends none (a field missing or unreadable), which is "not known", not "fresh".
     exchange_time: datetime_type | None = None
     exchange_age_seconds: float | None = None
     # The exchange's circuit limits for the day from the same quote; null when it carried none.

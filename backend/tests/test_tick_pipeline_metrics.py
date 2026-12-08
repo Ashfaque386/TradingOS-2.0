@@ -61,13 +61,17 @@ def test_an_unreadable_exchange_stamp_is_none_not_a_guess(raw):
     assert quote_from_row("INFY", row, broker="zerodha").exchange_time is None
 
 
-def test_upstox_has_no_exchange_stamp_until_a_real_payload_settles_its_fields():
+def test_upstox_s_stamp_is_its_last_trade_time_never_its_timestamp():
+    """Settled by two real answers (tests/test_record_broker_quote.py): Upstox's `timestamp` is
+    when it answered, `last_trade_time` the exchange's epoch milliseconds."""
     row = {
         "last_price": 1500.0,
         "timestamp": "2026-10-19 10:15:30",  # readable as a Kite stamp, and still not trusted
         "last_trade_time": "1697624972130",
     }
-    assert quote_from_row("INFY", row, broker="upstox").exchange_time is None
+    assert quote_from_row("INFY", row, broker="upstox").exchange_time == datetime(
+        2023, 10, 18, 10, 29, 32, 130000, tzinfo=UTC
+    )
 
 
 # ---- the quote call ----

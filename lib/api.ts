@@ -492,7 +492,7 @@ export type PaperLastTick = {
   age_seconds: number
   source: string
   // When the exchange stamped this price and how old that stamp is now; null where the broker sends
-  // none (Upstox's is not yet verified): "not known", not "fresh".
+  // none (a field missing or unreadable): "not known", not "fresh".
   exchange_time?: string | null
   exchange_age_seconds?: number | null
   // The exchange's circuit limits for the day from the same quote; null when it carried none.

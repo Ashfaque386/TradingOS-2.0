@@ -1,0 +1,182 @@
+{
+  "broker": "upstox",
+  "captured_at_utc": "2026-12-05T12:27:40.889540+00:00",
+  "endpoint": "/market-quote/quotes",
+  "nse_session_open": false,
+  "quotes": {
+    "INFY": {
+      "instrument_key": "NSE_EQ|INE009A01021",
+      "response": {
+        "data": {
+          "NSE_EQ:INFY": {
+            "average_price": 1168.05,
+            "depth": {
+              "buy": [
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                }
+              ],
+              "sell": [
+                {
+                  "orders": 44,
+                  "price": 1171.3,
+                  "quantity": 5219
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                }
+              ]
+            },
+            "instrument_token": "NSE_EQ|INE009A01021",
+            "last_price": 1171.3,
+            "last_trade_time": "1796380156540",
+            "lower_circuit_limit": 1054.2,
+            "net_change": 19.5,
+            "ohlc": {
+              "close": 1171.3,
+              "high": 1180.9,
+              "low": 1158.1,
+              "open": 1160.0
+            },
+            "oi": 0.0,
+            "oi_day_high": 0.0,
+            "oi_day_low": 0.0,
+            "symbol": "INFY",
+            "timestamp": "2026-12-05T17:57:45.927+05:30",
+            "total_buy_quantity": 0.0,
+            "total_sell_quantity": 5219.0,
+            "upper_circuit_limit": 1288.4,
+            "volume": 9932814
+          }
+        },
+        "status": "success"
+      }
+    },
+    "RELIANCE": {
+      "instrument_key": "NSE_EQ|INE002A01018",
+      "response": {
+        "data": {
+          "NSE_EQ:RELIANCE": {
+            "average_price": 1335.64,
+            "depth": {
+              "buy": [
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                }
+              ],
+              "sell": [
+                {
+                  "orders": 51,
+                  "price": 1341.6,
+                  "quantity": 28732
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                },
+                {
+                  "orders": 0,
+                  "price": 0.0,
+                  "quantity": 0
+                }
+              ]
+            },
+            "instrument_token": "NSE_EQ|INE002A01018",
+            "last_price": 1341.6,
+            "last_trade_time": "1796380199373",
+            "lower_circuit_limit": 1207.5,
+            "net_change": 5.9,
+            "ohlc": {
+              "close": 1341.6,
+              "high": 1346.7,
+              "low": 1322.6,
+              "open": 1335.5
+            },
+            "oi": 0.0,
+            "oi_day_high": 0.0,
+            "oi_day_low": 0.0,
+            "symbol": "RELIANCE",
+            "timestamp": "2026-12-05T17:57:46.084+05:30",
+            "total_buy_quantity": 0.0,
+            "total_sell_quantity": 28732.0,
+            "upper_circuit_limit": 1475.7,
+            "volume": 16641669
+          }
+        },
+        "status": "success"
+      }
+    }
+  }
+}

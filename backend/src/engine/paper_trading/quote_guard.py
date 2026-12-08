@@ -12,7 +12,7 @@ quiet instrument legitimately has an old one:
 - a stamp from an earlier **IST date** is refused: nothing traded today, whatever the clock says;
 - optionally (`PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS`, off by default until a session's measured lag
   says what is normal) a stamp older than that many seconds is refused too;
-- a quote with **no stamp** (Upstox's is not yet verified) or one **in the future** (clock skew) is
+- a quote with **no stamp** (a field missing or unreadable) or one **in the future** (clock skew) is
   let through: the check can only refuse what it can read, and says nothing about what it cannot.
 
 Pure: no clock, network or settings of its own.

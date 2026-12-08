@@ -312,10 +312,23 @@ def rank_symbol_hits(hits: Iterable[SymbolHit], query: str, limit: int) -> list[
     return [row[4] for row in scored[:limit]]
 
 
+# Upstox's `last_trade_time` is milliseconds since the epoch; anything before this is not a real
+# trade stamp (a 0, or seconds sent where milliseconds were expected).
+_UPSTOX_STAMP_FLOOR_MS = 946_684_800_000  # 2000-01-01T00:00:00Z
+
+
 def _exchange_time(row: dict[str, Any], broker: str) -> datetime | None:
-    """Kite sends `timestamp` as `YYYY-MM-DD HH:MM:SS` with no zone (NSE time, so IST). Upstox's
-    equivalent fields are documented inconsistently (the published example's `timestamp` does not
-    match its own `last_trade_time`), so Upstox gets `None` until a real payload settles it."""
+    """The exchange's own time for this quote's price, or `None` when it cannot be read.
+
+    Kite sends `timestamp` as `YYYY-MM-DD HH:MM:SS` with no zone (NSE time, so IST).
+
+    Upstox's is `last_trade_time`: epoch milliseconds, as a string. Settled from two real answers
+    (tests/fixtures/upstox_quotes, gap G17): with the market open it was within a second of the
+    request; on a Saturday evening it was Friday 15:59 IST, the last trade of the post-close
+    session. Upstox's `timestamp` is *not* the exchange's: it is when Upstox answered (Saturday,
+    17:57 IST in the same answer), so reading it would make a closed market's price look live."""
+    if broker == "upstox":
+        return _upstox_last_trade_time(row.get("last_trade_time"))
     if broker != "zerodha":
         return None
     raw = row.get("timestamp")
@@ -324,6 +337,27 @@ def _exchange_time(row: dict[str, Any], broker: str) -> datetime | None:
     try:
         return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").replace(tzinfo=_IST)
     except ValueError:
+        return None
+
+
+def _upstox_last_trade_time(raw: Any) -> datetime | None:
+    """Epoch milliseconds (a string of digits, or a whole number) as an aware UTC time; `None` for
+    anything else, a 0 or a value before 2000 included."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, str):
+        if not raw.strip().isdigit():
+            return None
+        millis = int(raw.strip())
+    elif isinstance(raw, int):
+        millis = raw
+    else:
+        return None
+    if millis < _UPSTOX_STAMP_FLOOR_MS:
+        return None
+    try:
+        return datetime.fromtimestamp(millis / 1000, tz=UTC)
+    except (OverflowError, OSError, ValueError):
         return None
 
 
