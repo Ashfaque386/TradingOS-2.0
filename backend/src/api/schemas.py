@@ -2572,15 +2572,19 @@ class ScreenerSymbolResponse(BaseModel):
 class JournalEntryRequest(BaseModel):
     """A trade written down in Screener > Journal. Times carry their offset (an IST time is
     sent as +05:30); an exit is both its time and its price, or neither while the trade is open.
-    Used to add an entry and to replace one."""
+    `instrument` is what was traded (for options the prices are the premium); `actual_charges`,
+    from the contract note, replaces the estimated charges. Used to add an entry and to replace
+    one."""
 
     symbol: str = Field(min_length=1, max_length=32)
     side: Literal["long", "short"]
+    instrument: Literal["equity", "futures", "options"] = "equity"
     quantity: int = Field(gt=0, le=10_000_000)
     entered_at: AwareDatetime
     entry_price: float = Field(gt=0, le=10_000_000)
     exited_at: AwareDatetime | None = None
     exit_price: float | None = Field(default=None, gt=0, le=10_000_000)
+    actual_charges: float | None = Field(default=None, ge=0, le=10_000_000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     notes: str = Field(default="", max_length=4000)
 
@@ -2604,10 +2608,25 @@ class JournalBoardContextResponse(BaseModel):
     reason: str | None
 
 
+class JournalChargeEstimateResponse(BaseModel):
+    """The cost model's charges for both legs of a closed trade: `basis` is intraday or delivery
+    (the cash market), futures or options; each line in rupees; `total` their sum."""
+
+    basis: Literal["intraday", "delivery", "futures", "options"]
+    brokerage: float
+    stt: float
+    exchange_txn_charges: float
+    sebi_fee: float
+    stamp_duty: float
+    gst: float
+    total: float
+
+
 class JournalEntryResponse(BaseModel):
     id: uuid.UUID
     symbol: str
     side: str
+    instrument: str
     quantity: int
     entered_at: datetime_type
     entry_price: float
@@ -2615,6 +2634,16 @@ class JournalEntryResponse(BaseModel):
     exit_price: float | None
     # (exit - entry) x quantity, signed for the side; gross of charges. None while open.
     gross_pnl: float | None
+    # Entered from the contract note; replaces the estimate.
+    actual_charges: float | None
+    # None while open, or when none can be made (`charges_estimate_note` says why).
+    charges_estimate: JournalChargeEstimateResponse | None
+    charges_estimate_note: str | None
+    # The charges the net takes off, and where they come from ("actual" or "estimated").
+    charges: float | None
+    charges_source: Literal["actual", "estimated"] | None
+    # gross_pnl less charges; None while open or with no charges to take off.
+    net_pnl: float | None
     tags: list[str]
     notes: str
     screener_context: JournalBoardContextResponse | None

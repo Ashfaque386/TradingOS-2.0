@@ -22,12 +22,21 @@ class JournalEntry(Base):
     says why: nothing is made up.
 
     The P&L is the price difference times the quantity, gross of charges; an open entry (no exit
-    yet) has none.
+    yet) has none. `instrument` says what was traded (the cash market, futures or options: for
+    options the prices are the premium), which is what the charges are estimated from;
+    `actual_charges`, from the contract note, replaces the estimate when entered (gap P1).
     """
 
     __tablename__ = "journal_entries"
     __table_args__ = (
         CheckConstraint("side IN ('long','short')", name="ck_journal_entries_side"),
+        CheckConstraint(
+            "instrument IN ('equity','futures','options')", name="ck_journal_entries_instrument"
+        ),
+        CheckConstraint(
+            "actual_charges IS NULL OR actual_charges >= 0",
+            name="ck_journal_entries_actual_charges",
+        ),
         CheckConstraint("quantity > 0", name="ck_journal_entries_quantity"),
         CheckConstraint("entry_price > 0", name="ck_journal_entries_entry_price"),
         CheckConstraint(
@@ -46,11 +55,15 @@ class JournalEntry(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     side: Mapped[str] = mapped_column(String(8), nullable=False)
+    instrument: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="equity", server_default="equity"
+    )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     entered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     entry_price: Mapped[float] = mapped_column(Float, nullable=False)
     exited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     exit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    actual_charges: Mapped[float | None] = mapped_column(Float, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     screener_context: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

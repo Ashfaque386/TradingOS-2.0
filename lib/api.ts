@@ -2563,6 +2563,19 @@ export const getScreenerSymbol = (symbol: string) =>
 
 // ---- Screener > Journal and the watchlist (backend src/api/routes/screener_journal.py) ----
 export type JournalSide = 'long' | 'short'
+/** What was traded: the cash market, futures, or options (whose prices are the premium). */
+export type JournalInstrument = 'equity' | 'futures' | 'options'
+/** The cost model's charges for both legs of a closed trade, each line in rupees. */
+export type JournalChargeEstimate = {
+  basis: 'intraday' | 'delivery' | 'futures' | 'options'
+  brokerage: number
+  stt: number
+  exchange_txn_charges: number
+  sebi_fee: number
+  stamp_duty: number
+  gst: number
+  total: number
+}
 /** Where the stock stood on the Screener's board at the entry time: a copy kept with the entry. */
 export type JournalBoardContext = {
   as_of: string | null
@@ -2577,6 +2590,7 @@ export type JournalEntry = {
   id: string
   symbol: string
   side: JournalSide
+  instrument: JournalInstrument
   quantity: number
   entered_at: string
   entry_price: number
@@ -2584,6 +2598,16 @@ export type JournalEntry = {
   exit_price: number | null
   // (exit - entry) x quantity, signed for the side; gross of charges. Null while open.
   gross_pnl: number | null
+  // From the contract note; replaces the estimate.
+  actual_charges: number | null
+  // Null while open, or when none can be made (the note says why).
+  charges_estimate: JournalChargeEstimate | null
+  charges_estimate_note: string | null
+  // The charges the net takes off, and where they come from.
+  charges: number | null
+  charges_source: 'actual' | 'estimated' | null
+  // gross_pnl less charges; null while open or with no charges to take off.
+  net_pnl: number | null
   tags: string[]
   notes: string
   screener_context: JournalBoardContext | null
@@ -2597,11 +2621,13 @@ export type JournalEntry = {
 export type JournalEntryRequest = {
   symbol: string
   side: JournalSide
+  instrument: JournalInstrument
   quantity: number
   entered_at: string
   entry_price: number
   exited_at: string | null
   exit_price: number | null
+  actual_charges: number | null
   tags: string[]
   notes: string
 }

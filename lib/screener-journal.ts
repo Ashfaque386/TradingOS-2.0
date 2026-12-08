@@ -1,8 +1,17 @@
 // Screener > Journal, with no browser: the add/edit form (times entered in IST), the words for an
-// entry's board link, and the month's P&L calendar. The P&L is the server's gross_pnl: the price
-// difference times the quantity, before charges. An open trade has none and is never counted as 0.
+// entry's board link and its charges, and the month's P&L calendar. The P&L is the server's:
+// gross_pnl, the price difference times the quantity, and net_pnl, the gross less the charges (the
+// contract note's when entered, else the cost model's estimate; gap P1). An open trade has neither
+// and is never counted as 0; a closed trade with no charges to take off has no net, and is never
+// counted at its gross in a net total.
 
-import type { JournalBoardContext, JournalEntry, JournalEntryRequest, JournalSide } from './api'
+import type {
+  JournalBoardContext,
+  JournalEntry,
+  JournalEntryRequest,
+  JournalInstrument,
+  JournalSide,
+} from './api'
 import { IST_ZONE, formatIstTime, formatScore } from './screener-board'
 
 export const IST_OFFSET = '+05:30'
@@ -45,14 +54,23 @@ export function fromIstInput(value: string): string | null {
   return `${value.trim()}:00${IST_OFFSET}`
 }
 
+export const INSTRUMENT_LABELS: Record<JournalInstrument, string> = {
+  equity: 'Cash market (shares)',
+  futures: 'Futures',
+  options: 'Options (prices are the premium)',
+}
+
 export type JournalForm = {
   symbol: string
   side: JournalSide
+  instrument: JournalInstrument
   quantity: string
   enteredAt: string
   entryPrice: string
   exitedAt: string
   exitPrice: string
+  /** From the contract note, in rupees; empty to use the estimate. */
+  actualCharges: string
   tags: string
   notes: string
 }
@@ -62,11 +80,13 @@ export function emptyForm(now: Date, symbol = ''): JournalForm {
   return {
     symbol,
     side: 'long',
+    instrument: 'equity',
     quantity: '',
     enteredAt: istInputValue(now),
     entryPrice: '',
     exitedAt: '',
     exitPrice: '',
+    actualCharges: '',
     tags: '',
     notes: '',
   }
@@ -76,11 +96,13 @@ export function formFromEntry(entry: JournalEntry): JournalForm {
   return {
     symbol: entry.symbol,
     side: entry.side,
+    instrument: entry.instrument,
     quantity: String(entry.quantity),
     enteredAt: istInputValue(entry.entered_at),
     entryPrice: String(entry.entry_price),
     exitedAt: entry.exited_at ? istInputValue(entry.exited_at) : '',
     exitPrice: entry.exit_price !== null ? String(entry.exit_price) : '',
+    actualCharges: entry.actual_charges !== null ? String(entry.actual_charges) : '',
     tags: entry.tags.join(', '),
     notes: entry.notes,
   }
@@ -140,6 +162,12 @@ export function checkForm(form: JournalForm, now: Date): FormCheck {
     if (exitPrice === null) errors.exitPrice = 'A price above 0.'
   }
 
+  let actualCharges: number | null = null
+  if (form.actualCharges.trim() !== '') {
+    actualCharges = /^\s*\d+(\.\d+)?\s*$/.test(form.actualCharges) ? Number(form.actualCharges) : NaN
+    if (!Number.isFinite(actualCharges)) errors.actualCharges = 'An amount of 0 or more, or empty to use the estimate.'
+  }
+
   const tags = parseTags(form.tags)
   if (tags.length > MAX_TAGS) errors.tags = `At most ${MAX_TAGS} tags.`
   else if (tags.some((t) => t.length > MAX_TAG_LENGTH)) errors.tags = `A tag is at most ${MAX_TAG_LENGTH} characters.`
@@ -152,11 +180,13 @@ export function checkForm(form: JournalForm, now: Date): FormCheck {
     request: {
       symbol,
       side: form.side,
+      instrument: form.instrument,
       quantity,
       entered_at: enteredAt as string,
       entry_price: entryPrice as number,
       exited_at: exitedAt,
       exit_price: exitPrice,
+      actual_charges: actualCharges,
       tags,
       notes: form.notes,
     },
@@ -175,6 +205,25 @@ export function formatPnl(value: number | null | undefined): string {
 export function pnlTone(value: number | null | undefined): 'gain' | 'loss' | 'flat' | 'open' {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 'open'
   return value > 0 ? 'gain' : value < 0 ? 'loss' : 'flat'
+}
+
+const BASIS_WORDS: Record<NonNullable<JournalEntry['charges_estimate']>['basis'], string> = {
+  intraday: 'cash, intraday',
+  delivery: 'cash, delivery',
+  futures: 'futures',
+  options: 'options',
+}
+
+/** The charges an entry's net takes off, in words: "₹64.16 estimated (cash, intraday)", "₹81.40
+ * from the contract note", why there is no estimate, or "Open". */
+export function chargesText(
+  entry: Pick<JournalEntry, 'exit_price' | 'charges' | 'charges_source' | 'charges_estimate' | 'charges_estimate_note'>,
+): string {
+  if (entry.charges !== null && entry.charges_source === 'actual') return `₹${RUPEES.format(entry.charges)} from the contract note`
+  if (entry.charges !== null && entry.charges_estimate)
+    return `₹${RUPEES.format(entry.charges)} estimated (${BASIS_WORDS[entry.charges_estimate.basis]})`
+  if (entry.charges_estimate_note) return entry.charges_estimate_note
+  return entry.exit_price === null ? 'Open' : 'None'
 }
 
 /** Where the stock stood on the board when the trade was entered, in words. */
@@ -219,29 +268,40 @@ export function monthLabel(month: string): string {
   return MONTH.test(month) ? MONTH_LABEL.format(new Date(`${month}-01T00:00:00Z`)) : month
 }
 
-export type CalendarDay = { day: string; date: number; pnl: number | null; trades: number }
+/** A day's gross P&L and count; its net only when every trade closed that day has charges to take
+ * off (`unpriced` counts those that do not). */
+export type CalendarDay = { day: string; date: number; pnl: number | null; net: number | null; unpriced: number; trades: number }
 export type PnlCalendar = {
   month: string
   /** Monday first; null pads the days before the 1st and after the last. */
   weeks: (CalendarDay | null)[][]
   total: number | null
+  /** The month's net, only when every closed trade has charges to take off. */
+  net: number | null
+  unpriced: number
   trades: number
   winners: number
   losers: number
 }
 
-/** Closed trades by the IST day of their exit: each day's gross P&L and count. A day with no closed
- * trade has no P&L (null), not 0; the month's total is null when nothing closed. */
-export function pnlCalendar(entries: Pick<JournalEntry, 'exited_at' | 'gross_pnl'>[], month: string): PnlCalendar {
+const cents = (value: number) => Math.round(value * 100) / 100
+
+/** Closed trades by the IST day of their exit: each day's gross and net P&L and count. A day with no
+ * closed trade has no P&L (null), not 0; the month's total is null when nothing closed. A net is
+ * given only where every trade has one: a trade with no charges is not counted at its gross. Winners
+ * and losers are by gross. */
+export function pnlCalendar(entries: Pick<JournalEntry, 'exited_at' | 'gross_pnl' | 'net_pnl'>[], month: string): PnlCalendar {
   const m = MONTH.exec(month)
-  const empty: PnlCalendar = { month, weeks: [], total: null, trades: 0, winners: 0, losers: 0 }
+  const empty: PnlCalendar = { month, weeks: [], total: null, net: null, unpriced: 0, trades: 0, winners: 0, losers: 0 }
   if (!m) return empty
   const year = Number(m[1])
   const monthIndex = Number(m[2]) - 1
   const daysIn = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
 
-  const byDay = new Map<string, { pnl: number; trades: number }>()
+  const byDay = new Map<string, { pnl: number; net: number; unpriced: number; trades: number }>()
   let total = 0
+  let net = 0
+  let unpriced = 0
   let trades = 0
   let winners = 0
   let losers = 0
@@ -249,9 +309,16 @@ export function pnlCalendar(entries: Pick<JournalEntry, 'exited_at' | 'gross_pnl
     if (!entry.exited_at || typeof entry.gross_pnl !== 'number') continue
     const day = istDayOf(entry.exited_at)
     if (day.slice(0, 7) !== month) continue
-    const cell = byDay.get(day) ?? { pnl: 0, trades: 0 }
+    const cell = byDay.get(day) ?? { pnl: 0, net: 0, unpriced: 0, trades: 0 }
     cell.pnl += entry.gross_pnl
     cell.trades += 1
+    if (typeof entry.net_pnl === 'number') {
+      cell.net += entry.net_pnl
+      net += entry.net_pnl
+    } else {
+      cell.unpriced += 1
+      unpriced += 1
+    }
     byDay.set(day, cell)
     total += entry.gross_pnl
     trades += 1
@@ -264,11 +331,27 @@ export function pnlCalendar(entries: Pick<JournalEntry, 'exited_at' | 'gross_pnl
   for (let date = 1; date <= daysIn; date += 1) {
     const day = `${month}-${String(date).padStart(2, '0')}`
     const cell = byDay.get(day)
-    cells.push({ day, date, pnl: cell ? Math.round(cell.pnl * 100) / 100 : null, trades: cell?.trades ?? 0 })
+    cells.push({
+      day,
+      date,
+      pnl: cell ? cents(cell.pnl) : null,
+      net: cell && cell.unpriced === 0 ? cents(cell.net) : null,
+      unpriced: cell?.unpriced ?? 0,
+      trades: cell?.trades ?? 0,
+    })
   }
   while (cells.length % 7 !== 0) cells.push(null)
   const weeks: (CalendarDay | null)[][] = []
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
 
-  return { month, weeks, total: trades > 0 ? Math.round(total * 100) / 100 : null, trades, winners, losers }
+  return {
+    month,
+    weeks,
+    total: trades > 0 ? cents(total) : null,
+    net: trades > 0 && unpriced === 0 ? cents(net) : null,
+    unpriced,
+    trades,
+    winners,
+    losers,
+  }
 }

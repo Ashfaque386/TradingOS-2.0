@@ -156,6 +156,9 @@ OI input can be measured; downloaded sessions cannot carry it (O5).
 
 ### Phase g5 — product decisions (P1, P2) · about 3 days, after your answers
 
+**Decided 2026-12-08:** P1 both (estimated, and actual from the contract note); P2 short futures
+and defined-risk put spreads. **P1 done** (details in `docs/orderblock-analysis.md`, phase g5).
+
 - **P1:** estimated charges from `FrictionModel` (intraday or delivery from the entry and exit
   days), net P&L beside gross, with an optional actual-charges field. Migration additive. Calendar
   totals show both.

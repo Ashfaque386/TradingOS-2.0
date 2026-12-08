@@ -45,7 +45,8 @@ for "dynamic ATR/volume-based slippage" without prescribing an exact
 formula.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,17 @@ class FrictionModel:
 
     atr_slippage_multiplier: float = 0.1
     volume_impact_coefficient: float = 0.1
+
+
+def friction_model_with(overrides: Mapping[str, float]) -> FrictionModel:
+    """The published defaults with `overrides` applied (the `PAPER_FRICTION_OVERRIDES` setting,
+    read by the paper engine and the Screener's journal alike). An override naming a rate that does
+    not exist is an error, not silently ignored -- a typo must not leave the old rate in force
+    while looking like a change."""
+    unknown = set(overrides) - {f.name for f in fields(FrictionModel)}
+    if unknown:
+        raise ValueError(f"PAPER_FRICTION_OVERRIDES names no such rate: {sorted(unknown)}")
+    return FrictionModel(**overrides)
 
 
 @dataclass(frozen=True, slots=True)

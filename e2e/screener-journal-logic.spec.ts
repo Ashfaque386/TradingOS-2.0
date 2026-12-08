@@ -3,6 +3,7 @@ import type { JournalEntry } from '../lib/api'
 import { DEFAULT_ALERT_LEVELS, ALERT_LEVELS } from '../lib/api'
 import { SCREENER_VIEWS, screenerViewFor } from '../lib/screener-view'
 import {
+  chargesText,
   checkForm,
   contextText,
   emptyForm,
@@ -21,7 +22,8 @@ import {
 } from '../lib/screener-journal'
 
 // Screener > Journal with no browser: IST times in the form, the checks before a save, the words
-// for the board link, and the P&L calendar. The trades here are test data.
+// for the board link and the charges, and the P&L calendar, gross and net. The trades here are test
+// data.
 
 const NOW = new Date('2026-12-04T10:30:00+05:30')
 
@@ -34,12 +36,19 @@ function entry(overrides: Partial<JournalEntry> = {}): JournalEntry {
     id: 'e1',
     symbol: 'RELIANCE',
     side: 'long',
+    instrument: 'equity',
     quantity: 50,
     entered_at: '2026-12-04T04:33:00Z',
     entry_price: 1200.5,
     exited_at: null,
     exit_price: null,
     gross_pnl: null,
+    actual_charges: null,
+    charges_estimate: null,
+    charges_estimate_note: null,
+    charges: null,
+    charges_source: null,
+    net_pnl: null,
     tags: ['breakout'],
     notes: '',
     screener_context: null,
@@ -71,11 +80,13 @@ test.describe('the form', () => {
       request: {
         symbol: 'RELIANCE',
         side: 'long',
+        instrument: 'equity',
         quantity: 50,
         entered_at: '2026-12-04T10:03:00+05:30',
         entry_price: 1200.5,
         exited_at: null,
         exit_price: null,
+        actual_charges: null,
         tags: ['breakout', 'order-block'],
         notes: 'retest',
       },
@@ -103,6 +114,17 @@ test.describe('the form', () => {
     expect(closed.ok && closed.request.exited_at).toBe('2026-12-04T10:20:00+05:30')
   })
 
+  test('what was traded is sent, and actual charges are an amount of 0 or more, or empty for the estimate', () => {
+    const futures = checkForm(form({ instrument: 'futures', actualCharges: ' 81.4 ' }), NOW)
+    expect(futures.ok && [futures.request.instrument, futures.request.actual_charges]).toEqual(['futures', 81.4])
+    const zero = checkForm(form({ actualCharges: '0' }), NOW)
+    expect(zero.ok && zero.request.actual_charges).toBe(0)
+    for (const bad of ['-5', 'abc', '1e3']) {
+      const checked = checkForm(form({ actualCharges: bad }), NOW)
+      expect(!checked.ok && checked.errors).toEqual({ actualCharges: 'An amount of 0 or more, or empty to use the estimate.' })
+    }
+  })
+
   test('tags are cleaned as the server cleans them, and bounded', () => {
     expect(parseTags(' Gap Up ,gap up, ,FVG')).toEqual(['gap-up', 'fvg'])
     const many = checkForm(form({ tags: Array.from({ length: 11 }, (_, i) => `t${i}`).join(',') }), NOW)
@@ -110,15 +132,17 @@ test.describe('the form', () => {
   })
 
   test('an entry opens in the form as it was entered, times in IST', () => {
-    const closed = entry({ exited_at: '2026-12-04T08:40:00Z', exit_price: 1212, tags: ['a', 'b'] })
+    const closed = entry({ exited_at: '2026-12-04T08:40:00Z', exit_price: 1212, tags: ['a', 'b'], instrument: 'options', actual_charges: 70 })
     expect(formFromEntry(closed)).toEqual({
       symbol: 'RELIANCE',
       side: 'long',
+      instrument: 'options',
       quantity: '50',
       enteredAt: '2026-12-04T10:03',
       entryPrice: '1200.5',
       exitedAt: '2026-12-04T14:10',
       exitPrice: '1212',
+      actualCharges: '70',
       tags: 'a, b',
       notes: '',
     })
@@ -132,6 +156,16 @@ test.describe('words', () => {
     expect(formatPnl(0)).toBe('₹0.00')
     expect(formatPnl(null)).toBe('Open')
     expect([pnlTone(1), pnlTone(-1), pnlTone(0), pnlTone(null)]).toEqual(['gain', 'loss', 'flat', 'open'])
+  })
+
+  test('the charges say what they are: the contract note, an estimate and its basis, or why there is none', () => {
+    const estimate = { basis: 'intraday' as const, brokerage: 36.19, stt: 15.15, exchange_txn_charges: 3.7, sebi_fee: 0.12, stamp_duty: 1.8, gst: 7.2, total: 64.16 }
+    const closed = { exit_price: 1212, charges_estimate: estimate, charges_estimate_note: null }
+    expect(chargesText({ ...closed, charges: 64.16, charges_source: 'estimated' })).toBe('₹64.16 estimated (cash, intraday)')
+    expect(chargesText({ ...closed, charges: 1081.4, charges_source: 'actual' })).toBe('₹1,081.40 from the contract note')
+    const note = 'A short in the cash market cannot be held overnight, so no cash-market charges apply: choose futures or options, or enter the actual charges.'
+    expect(chargesText({ exit_price: 1190, charges: null, charges_source: null, charges_estimate: null, charges_estimate_note: note })).toBe(note)
+    expect(chargesText({ exit_price: null, charges: null, charges_source: null, charges_estimate: null, charges_estimate_note: null })).toBe('Open')
   })
 
   test('the board link says where the stock stood, or why there is none', () => {
@@ -159,30 +193,46 @@ test.describe('the P&L calendar', () => {
   test('closed trades add up by the IST day of their exit; open trades and other months are left out', () => {
     const cal = pnlCalendar(
       [
-        { exited_at: '2026-12-04T08:40:00Z', gross_pnl: 575 },
-        { exited_at: '2026-12-04T09:00:00Z', gross_pnl: -100.25 },
-        { exited_at: '2026-11-30T19:00:00Z', gross_pnl: 50 }, // 1 Dec 00:30 IST
-        { exited_at: '2026-12-31T19:00:00Z', gross_pnl: 999 }, // 1 Jan IST: next month
-        { exited_at: null, gross_pnl: null },
+        { exited_at: '2026-12-04T08:40:00Z', gross_pnl: 575, net_pnl: 510.84 },
+        { exited_at: '2026-12-04T09:00:00Z', gross_pnl: -100.25, net_pnl: -120.25 },
+        { exited_at: '2026-11-30T19:00:00Z', gross_pnl: 50, net_pnl: 30 }, // 1 Dec 00:30 IST
+        { exited_at: '2026-12-31T19:00:00Z', gross_pnl: 999, net_pnl: 990 }, // 1 Jan IST: next month
+        { exited_at: null, gross_pnl: null, net_pnl: null },
       ],
       '2026-12',
     )
     expect(cal.trades).toBe(3)
     expect([cal.winners, cal.losers]).toEqual([2, 1])
     expect(cal.total).toBe(524.75)
+    expect([cal.net, cal.unpriced]).toEqual([420.59, 0])
     // 1 Dec 2026 is a Tuesday: Monday is padding.
     expect(cal.weeks[0][0]).toBeNull()
-    expect(cal.weeks[0][1]).toEqual({ day: '2026-12-01', date: 1, pnl: 50, trades: 1 })
+    expect(cal.weeks[0][1]).toEqual({ day: '2026-12-01', date: 1, pnl: 50, net: 30, unpriced: 0, trades: 1 })
     const fourth = cal.weeks.flat().find((d) => d?.day === '2026-12-04')
-    expect(fourth).toEqual({ day: '2026-12-04', date: 4, pnl: 474.75, trades: 2 })
+    expect(fourth).toEqual({ day: '2026-12-04', date: 4, pnl: 474.75, net: 390.59, unpriced: 0, trades: 2 })
     expect(cal.weeks.flat().find((d) => d?.day === '2026-12-05')?.pnl).toBeNull()
     expect(cal.weeks.every((w) => w.length === 7)).toBe(true)
     expect(cal.weeks.flat().filter(Boolean)).toHaveLength(31)
   })
 
+  test('a trade with no charges to take off is never counted at its gross in a net: the day and month have none', () => {
+    const cal = pnlCalendar(
+      [
+        { exited_at: '2026-12-04T08:40:00Z', gross_pnl: 575, net_pnl: 510.84 },
+        { exited_at: '2026-12-07T04:10:00Z', gross_pnl: 525, net_pnl: null }, // an overnight cash short
+      ],
+      '2026-12',
+    )
+    expect([cal.total, cal.net, cal.unpriced]).toEqual([1100, null, 1])
+    const days = cal.weeks.flat()
+    expect(days.find((d) => d?.day === '2026-12-04')?.net).toBe(510.84)
+    expect(days.find((d) => d?.day === '2026-12-07')).toMatchObject({ pnl: 525, net: null, unpriced: 1 })
+  })
+
   test('a month with nothing closed has no total, not a total of 0', () => {
-    const cal = pnlCalendar([{ exited_at: null, gross_pnl: null }], '2027-02')
+    const cal = pnlCalendar([{ exited_at: null, gross_pnl: null, net_pnl: null }], '2027-02')
     expect(cal.total).toBeNull()
+    expect(cal.net).toBeNull()
     expect(cal.trades).toBe(0)
     expect(cal.weeks).toHaveLength(4) // February 2027 starts on a Monday
   })

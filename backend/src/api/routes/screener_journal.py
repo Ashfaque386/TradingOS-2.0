@@ -22,6 +22,7 @@ from src.api.paging import set_total_count
 from src.api.schemas import (
     AddScreenerWatchRequest,
     JournalBoardContextResponse,
+    JournalChargeEstimateResponse,
     JournalEntryRequest,
     JournalEntryResponse,
     ScreenerWatchResponse,
@@ -29,6 +30,7 @@ from src.api.schemas import (
 from src.audit.service import write_audit_entry
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
+from src.engine.backtest.friction import FrictionModel
 from src.models.fo_underlying import FoUnderlying
 from src.models.screener_journal import JournalEntry, ScreenerWatch
 from src.models.user import User
@@ -63,23 +65,49 @@ def _fields(body: JournalEntryRequest) -> journal.EntryFields:
         exit_price=body.exit_price,
         tags=body.tags,
         notes=body.notes,
+        instrument=body.instrument,
+        actual_charges=body.actual_charges,
     )
 
 
-def _response(entry: JournalEntry) -> JournalEntryResponse:
+def _response(entry: JournalEntry, kind: str | None, model: FrictionModel) -> JournalEntryResponse:
     context = entry.screener_context
-    return JournalEntryResponse(
-        id=entry.id,
-        symbol=entry.symbol,
+    gross = journal.gross_pnl(entry.side, entry.quantity, entry.entry_price, entry.exit_price)
+    estimate, estimate_note = journal.estimate_charges(
+        instrument=entry.instrument,
         side=entry.side,
         quantity=entry.quantity,
         entered_at=entry.entered_at,
         entry_price=entry.entry_price,
         exited_at=entry.exited_at,
         exit_price=entry.exit_price,
-        gross_pnl=journal.gross_pnl(
-            entry.side, entry.quantity, entry.entry_price, entry.exit_price
+        kind=kind,
+        model=model,
+    )
+    charges, source = journal.charges_in_use(entry.actual_charges, estimate)
+    return JournalEntryResponse(
+        id=entry.id,
+        symbol=entry.symbol,
+        side=entry.side,
+        instrument=entry.instrument,
+        quantity=entry.quantity,
+        entered_at=entry.entered_at,
+        entry_price=entry.entry_price,
+        exited_at=entry.exited_at,
+        exit_price=entry.exit_price,
+        gross_pnl=gross,
+        actual_charges=entry.actual_charges,
+        charges_estimate=(
+            JournalChargeEstimateResponse(
+                basis=estimate.basis, total=estimate.total, **estimate.lines
+            )
+            if estimate
+            else None
         ),
+        charges_estimate_note=estimate_note,
+        charges=charges,
+        charges_source=source,
+        net_pnl=journal.net_pnl(gross, charges),
         tags=list(entry.tags),
         notes=entry.notes,
         screener_context=JournalBoardContextResponse(**context) if context else None,
@@ -89,6 +117,16 @@ def _response(entry: JournalEntry) -> JournalEntryResponse:
         created_at=entry.created_at,
         updated_at=entry.updated_at,
     )
+
+
+async def _responses(db: AsyncSession, entries: list[JournalEntry]) -> list[JournalEntryResponse]:
+    kinds = await journal.kinds_of(db, {e.symbol for e in entries})
+    model = journal.configured_cost_model()
+    return [_response(e, kinds.get(e.symbol), model) for e in entries]
+
+
+async def _one(db: AsyncSession, entry: JournalEntry) -> JournalEntryResponse:
+    return (await _responses(db, [entry]))[0]
 
 
 def _refused(exc: journal.JournalRefused) -> HTTPException:
@@ -123,7 +161,7 @@ async def list_journal_entries(
         offset=offset,
     )
     set_total_count(response, total)
-    return [_response(r) for r in rows]
+    return await _responses(db, rows)
 
 
 @router.get("/journal/{entry_id}")
@@ -133,7 +171,7 @@ async def get_journal_entry(
     db: AsyncSession = Depends(get_db),
 ) -> JournalEntryResponse:
     try:
-        return _response(await journal.get_entry(db, entry_id))
+        return await _one(db, await journal.get_entry(db, entry_id))
     except journal.JournalRefused as exc:
         raise _refused(exc) from None
 
@@ -158,7 +196,7 @@ async def add_journal_entry(
     )
     await db.commit()
     await db.refresh(entry)
-    return _response(entry)
+    return await _one(db, entry)
 
 
 @router.put("/journal/{entry_id}")
@@ -184,7 +222,7 @@ async def replace_journal_entry(
     )
     await db.commit()
     await db.refresh(entry)
-    return _response(entry)
+    return await _one(db, entry)
 
 
 @router.delete("/journal/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)

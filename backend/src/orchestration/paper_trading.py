@@ -27,7 +27,6 @@ on its own.
 """
 
 import uuid
-from dataclasses import fields
 from datetime import UTC, datetime
 from typing import cast
 
@@ -44,6 +43,7 @@ from src.engine.backtest.friction import (
     compute_futures_leg_costs,
     compute_leg_costs,
     compute_option_leg_costs,
+    friction_model_with,
 )
 from src.engine.backtest.signals import BuiltinStrategy, generate_builtin_signals
 from src.engine.paper_trading.daily_signal import detect_todays_signal
@@ -221,11 +221,7 @@ def friction_model() -> FrictionModel:
     """The cost rates in force: the published defaults, with any `PAPER_FRICTION_OVERRIDES`
     applied. An override naming a rate that does not exist is an error, not silently ignored --
     a typo must not leave the old rate in force while looking like a change."""
-    overrides = get_settings().paper_friction_overrides
-    unknown = set(overrides) - {f.name for f in fields(FrictionModel)}
-    if unknown:
-        raise ValueError(f"PAPER_FRICTION_OVERRIDES names no such rate: {sorted(unknown)}")
-    return FrictionModel(**overrides)
+    return friction_model_with(get_settings().paper_friction_overrides)
 
 
 def fill_costs(

@@ -194,7 +194,7 @@ test('the method page is the method document, tables and all', async ({ page }) 
   await expect(page.getByRole('region', { name: /^Table: Measure, Definition/ })).toContainText('Rank IC')
 })
 
-test('the journal: add a trade linked to the board, close it, see it on the calendar, remove it', async ({ page }) => {
+test('the journal: add a trade linked to the board, close it, see its charges and net on the calendar, remove it', async ({ page }) => {
   await removeJournalResidue()
   await login(page, E2E_USERS.pm)
   await page.goto('/screener/journal')
@@ -221,6 +221,7 @@ test('the journal: add a trade linked to the board, close it, see it on the cale
   // The session's final board: its time is the close's minute.
   await expect(row).toContainText(/Bullish board, rank 1, score \d+ \(final board of 15:3\d IST\)/)
   await expect(row).toContainText('fixture, final-board')
+  await expect(row).toContainText('Cash market (shares)')
 
   // Edit: close it at a gain the same evening.
   await row.getByRole('button', { name: /^Edit long 40 E2EUPA/ }).click()
@@ -230,6 +231,9 @@ test('the journal: add a trade linked to the board, close it, see it on the cale
   await edit.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('region', { name: 'Write down a trade' })).toBeVisible()
   await expect(row).toContainText('+₹60.00')
+  // Charges estimated from the cost model (cash, intraday: in and out the same IST day), and the net.
+  await expect(row).toContainText('₹4.35 estimated (cash, intraday)')
+  await expect(row).toContainText('+₹55.65')
 
   // The calendar of the fixture's month has it on its day.
   const calendar = page.getByRole('region', { name: 'P&L calendar' })
@@ -238,8 +242,16 @@ test('the journal: add a trade linked to the board, close it, see it on the cale
   for (let i = 0; i < 2 && !(await calendar.getByText(label, { exact: true }).first().isVisible()); i += 1) {
     await calendar.getByRole('button', { name: /^Previous month/ }).click()
   }
-  await expect(calendar.getByRole('status', { name: `${label} summary` })).toContainText('Gross +₹60.00 before charges')
-  await expect(calendar.getByRole('cell', { name: new RegExp(`^${Number(seed.day.slice(8))}\\s*\\+₹60\\.00`) })).toBeVisible()
+  await expect(calendar.getByRole('status', { name: `${label} summary` })).toContainText('Gross +₹60.00; net +₹55.65 after charges.')
+  await expect(calendar.getByRole('cell', { name: new RegExp(`^${Number(seed.day.slice(8))}\\s*\\+₹60\\.00\\s*net \\+₹55\\.65`) })).toBeVisible()
+
+  // The contract note's charges replace the estimate.
+  await row.getByRole('button', { name: /^Edit long 40 E2EUPA/ }).click()
+  await page.getByRole('region', { name: 'Edit the trade in E2EUPA' }).getByRole('textbox', { name: 'Actual charges (₹)' }).fill('5')
+  await page.getByRole('region', { name: 'Edit the trade in E2EUPA' }).getByRole('button', { name: 'Save changes' }).click()
+  await expect(row).toContainText('₹5.00 from the contract note')
+  await expect(row).toContainText('+₹55.00')
+  await expect(calendar.getByRole('status', { name: `${label} summary` })).toContainText('net +₹55.00 after charges.')
 
   // Remove, after a confirmation.
   await row.getByRole('button', { name: /^Remove long 40 E2EUPA/ }).click()

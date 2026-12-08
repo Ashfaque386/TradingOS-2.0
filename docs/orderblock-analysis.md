@@ -651,7 +651,8 @@ service, scheduler, API and WebSocket. Every formula and constant: `docs/screene
     score, or the reason it was on neither board, and whether that was the final board. With no
     such snapshot the link is empty and a note says why. It is worked out again only when the
     symbol or the entry time changes. P&L is `(exit - entry) x quantity` (signed for a short),
-    **gross of charges**, which the journal does not ask for; an open trade has none.
+    **gross of charges**, which the journal does not ask for; an open trade has none. *(Charges and a
+    net P&L since phase g5, P1.)*
   - *Page* `/screener/journal` (a fifth Screener view): the form (each problem named on its field),
     the month's P&L calendar by the IST day of the exit (a day with nothing closed is blank, a
     month with nothing closed has no total, never 0), and the entries with their board link, Edit
@@ -861,6 +862,37 @@ The first phase of `docs/screener-gaps-plan-2026-12-06.md` (R1–R6):
   or two; kept, downloaded, derived and missing baselines; minute OI replayed only where kept; the
   report's sections and its "not measured" notes; the download into its own store; the script.
   The import-closure tests cover the harness like the board.
+
+### Phase g5 — product decisions (P1 journal charges, P2 bearish hand-offs; 2026-12-08)
+
+Decided by the operator on 2026-12-08: charges both estimated and entered by hand (P1); bearish
+setups hand off as short futures or defined-risk put spreads (P2).
+
+- **P1, charges in the journal.** An entry now says what was traded (`instrument`: the cash
+  market, futures, or options, whose prices are the premium; every earlier entry is the cash
+  market) and can carry the charges from the contract note (`actual_charges`, 0 or more). Migration
+  `a9d4c2f7e1b3`, additive: two columns with checks. For a closed trade the charges are estimated
+  with the app's Indian cost model (`src/engine/backtest/friction.py`, with the paper engine's
+  `PAPER_FRICTION_OVERRIDES`, now read through one helper, `friction_model_with`): both legs, every
+  line (brokerage, STT, exchange charges with the IPFT, SEBI fee, stamp duty, GST), the cash market
+  as intraday when the trade was entered and exited on the same IST day and delivery otherwise, a
+  long buying first and a short selling first. Entered charges replace the estimate; the estimate is
+  still shown beside them. The net P&L is the gross less the charges in use. No estimate, and a note
+  saying why, where the cash market does not apply: a short held overnight (not allowed in the cash
+  market) or an index (which has no cash market; a new entry on an index must be futures or
+  options). Such a trade has no net until actual charges are entered. An open trade has neither.
+  The API gives `charges_estimate` (basis, each line, total), `charges_estimate_note`, `charges`,
+  `charges_source` (actual or estimated) and `net_pnl`; the audit log keeps the instrument and the
+  actual charges before and after.
+  - *Page:* the form has Instrument (the price fields read "premium" for options) and Actual
+    charges; the entries show the instrument, the gross, the charges in words ("₹4.35 estimated
+    (cash, intraday)", "₹5.00 from the contract note", or why there is none) and the net. The
+    calendar shows each day's net under its gross, and the month's, only where every closed trade
+    has charges to take off: a trade with none is never counted at its gross in a net.
+  - *Tests:* `tests/test_screener_journal_charges.py` (every line checked by hand for intraday,
+    delivery, a short, futures and options; the configured rates; actual against estimated) and
+    the API cases in `tests/test_screener_journal_api.py`; the logic spec and the Screener page spec
+    (an estimate of ₹4.35 on the fixture trade, then ₹5.00 entered).
 
 ---
 

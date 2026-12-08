@@ -13,11 +13,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from src.core.config import get_settings
 from src.core.roles import Role
 from src.models.audit_log import AuditLog
 from src.models.fo_underlying import FoUnderlying
 from src.models.screener_journal import JournalEntry
 from src.orchestration.screener_journal import (
+    NO_CASH_INDEX,
+    NO_OVERNIGHT_CASH_SHORT,
     JournalRefused,
     board_context,
     gross_pnl,
@@ -363,3 +366,123 @@ async def test_watching_a_stock_outside_the_universe_is_refused(client, headers)
     )
     assert resp.status_code == 422
     assert resp.json()["detail"] == "NOTASTOCK is not a stock or index in the F&O universe."
+
+
+# ---- charges (gap P1; the estimate itself is checked in test_screener_journal_charges.py) ----
+
+MONDAY = date(2026, 12, 7)
+
+
+async def test_an_entry_says_what_was_traded_and_shows_gross_charges_and_net(
+    client, headers, store
+):
+    closed = _entry(exited_at=_ist(DAY, 14, 10).isoformat(), exit_price=1212.0)
+    resp = await client.post(BASE, json=closed, headers=headers[Role.PORTFOLIO_MANAGER])
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["instrument"] == "equity"  # the default, as every entry before P1 was
+    assert body["gross_pnl"] == 575.0
+    assert body["charges_estimate"]["basis"] == "intraday"
+    assert body["charges_estimate"]["total"] == 64.16
+    assert body["charges_estimate"]["stt"] == 15.15
+    assert (body["charges"], body["charges_source"], body["net_pnl"]) == (
+        64.16,
+        "estimated",
+        510.84,
+    )
+    assert body["actual_charges"] is None and body["charges_estimate_note"] is None
+
+
+async def test_charges_from_the_contract_note_replace_the_estimate_and_are_audited(
+    client, headers, store, db_session_factory
+):
+    pm = headers[Role.PORTFOLIO_MANAGER]
+    closed = _entry(exited_at=_ist(DAY, 14, 10).isoformat(), exit_price=1212.0)
+    created = (await client.post(BASE, json=closed, headers=pm)).json()
+
+    resp = await client.put(
+        f"{BASE}/{created['id']}",
+        json={**closed, "instrument": "futures", "actual_charges": 81.4},
+        headers=pm,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["charges_estimate"]["basis"] == "futures"  # still shown beside the actual
+    assert (body["charges"], body["charges_source"], body["net_pnl"]) == (81.4, "actual", 493.6)
+
+    async with db_session_factory() as session:
+        [row] = await session.scalars(
+            select(AuditLog).where(AuditLog.action == "journal_entry.updated")
+        )
+    assert row.details["before"]["instrument"] == "equity"
+    assert row.details["before"]["actual_charges"] is None
+    assert row.details["after"]["instrument"] == "futures"
+    assert row.details["after"]["actual_charges"] == 81.4
+
+
+async def test_an_overnight_cash_short_has_no_net_until_actual_charges_are_entered(
+    client, headers, store
+):
+    pm = headers[Role.PORTFOLIO_MANAGER]
+    body = (
+        await client.post(
+            BASE,
+            json=_entry(side="short", exited_at=_ist(MONDAY, 9, 40).isoformat(), exit_price=1190.0),
+            headers=pm,
+        )
+    ).json()
+    assert body["gross_pnl"] == 525.0
+    assert body["charges_estimate"] is None
+    assert body["charges_estimate_note"] == NO_OVERNIGHT_CASH_SHORT
+    assert (body["charges"], body["net_pnl"]) == (None, None)
+
+
+async def test_an_open_entry_has_no_charges_yet(client, headers, store):
+    body = (await client.post(BASE, json=_entry(), headers=headers[Role.RISK_MANAGER])).json()
+    assert body["charges_estimate"] is None and body["charges_estimate_note"] is None
+    assert body["net_pnl"] is None
+
+
+async def test_an_index_cannot_be_a_cash_market_trade(client, headers, store, db_session_factory):
+    async with db_session_factory() as session:
+        session.add(
+            FoUnderlying(
+                symbol="TESTIDX",
+                kind="index",
+                name="test index",
+                listed=True,
+                list_source="test",
+                first_seen=DAY,
+                last_seen=DAY,
+            )
+        )
+        await session.commit()
+    pm = headers[Role.PORTFOLIO_MANAGER]
+    resp = await client.post(BASE, json=_entry(symbol="TESTIDX"), headers=pm)
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == f"TESTIDX is an index. {NO_CASH_INDEX}"
+    resp = await client.post(BASE, json=_entry(symbol="TESTIDX", instrument="futures"), headers=pm)
+    assert resp.status_code == 201
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"instrument": "crypto"}, {"actual_charges": -1.0}], ids=["instrument", "charges"]
+)
+async def test_an_unknown_instrument_or_negative_charges_are_refused(
+    client, headers, store, overrides
+):
+    resp = await client.post(
+        BASE, json=_entry(**overrides), headers=headers[Role.PORTFOLIO_MANAGER]
+    )
+    assert resp.status_code == 422
+
+
+async def test_the_list_estimates_with_the_paper_engine_s_configured_rates(
+    client, headers, store, monkeypatch
+):
+    monkeypatch.setitem(get_settings().paper_friction_overrides, "stt_intraday_sell_pct", 0.0005)
+    closed = _entry(exited_at=_ist(DAY, 14, 10).isoformat(), exit_price=1212.0)
+    await client.post(BASE, json=closed, headers=headers[Role.PORTFOLIO_MANAGER])
+    [body] = (await client.get(BASE, headers=headers[Role.READ_ONLY_AUDITOR])).json()
+    assert body["charges_estimate"]["stt"] == 30.3
+    assert body["created_by"] == USERS[Role.PORTFOLIO_MANAGER]

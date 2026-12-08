@@ -16,8 +16,10 @@ import {
 import { can } from '@/lib/permissions'
 import { formatPrice } from '@/lib/screener-board'
 import {
+  INSTRUMENT_LABELS,
   type JournalForm,
   type JournalFormField,
+  chargesText,
   checkForm,
   contextText,
   emptyForm,
@@ -172,7 +174,9 @@ function EntryForm({ editing, onDone, onCancel }: { editing: JournalEntry | null
       <h2 id={headingId}>{editing ? `Edit the trade in ${editing.symbol}` : 'Write down a trade'}</h2>
       <p>
         Times are IST. Each entry keeps a copy of where the stock stood on the Screener&apos;s board at the entry time.
-        The P&amp;L is the price difference times the quantity, before brokerage, taxes and other charges.
+        The gross P&amp;L is the price difference times the quantity. Charges (brokerage, STT, exchange and SEBI fees,
+        stamp duty, GST) are estimated from the app&apos;s Indian cost model once the trade is closed, unless you enter
+        the actual charges from the contract note; the net P&amp;L is the gross less those charges.
       </p>
       <form className="journal-form" onSubmit={submit} noValidate aria-describedby={failure ? `${headingId}-failure` : undefined}>
         <Field label="Symbol" name="symbol" error={errors.symbol}>
@@ -186,20 +190,39 @@ function EntryForm({ editing, onDone, onCancel }: { editing: JournalEntry | null
             </select>
           )}
         </Field>
+        <Field label="Instrument" name="instrument" hint="What the charges are estimated for.">
+          {(p) => (
+            <select {...p} value={form.instrument} onChange={set('instrument')}>
+              {Object.entries(INSTRUMENT_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         <Field label="Quantity" name="quantity" error={errors.quantity}>
           {(p) => <input {...p} value={form.quantity} onChange={set('quantity')} inputMode="numeric" />}
         </Field>
         <Field label="Entry time (IST)" name="enteredAt" error={errors.enteredAt}>
           {(p) => <input {...p} type="datetime-local" value={form.enteredAt} onChange={set('enteredAt')} max={istInputValue(new Date())} />}
         </Field>
-        <Field label="Entry price (₹)" name="entryPrice" error={errors.entryPrice}>
+        <Field label={form.instrument === 'options' ? 'Entry premium (₹)' : 'Entry price (₹)'} name="entryPrice" error={errors.entryPrice}>
           {(p) => <input {...p} value={form.entryPrice} onChange={set('entryPrice')} inputMode="decimal" />}
         </Field>
         <Field label="Exit time (IST)" name="exitedAt" error={errors.exitedAt} hint="Empty while the trade is open.">
           {(p) => <input {...p} type="datetime-local" value={form.exitedAt} onChange={set('exitedAt')} />}
         </Field>
-        <Field label="Exit price (₹)" name="exitPrice" error={errors.exitPrice}>
+        <Field label={form.instrument === 'options' ? 'Exit premium (₹)' : 'Exit price (₹)'} name="exitPrice" error={errors.exitPrice}>
           {(p) => <input {...p} value={form.exitPrice} onChange={set('exitPrice')} inputMode="decimal" />}
+        </Field>
+        <Field
+          label="Actual charges (₹)"
+          name="actualCharges"
+          error={errors.actualCharges}
+          hint="From the contract note, both legs; replaces the estimate. Empty to use the estimate."
+        >
+          {(p) => <input {...p} value={form.actualCharges} onChange={set('actualCharges')} inputMode="decimal" />}
         </Field>
         <Field label="Tags" name="tags" error={errors.tags} hint="Separated by commas, e.g. breakout, demand block.">
           {(p) => <input {...p} value={form.tags} onChange={set('tags')} autoComplete="off" />}
@@ -254,7 +277,10 @@ function PnlCalendarCard({
   return (
     <section className="screener-card" aria-labelledby={headingId}>
       <h2 id={headingId}>P&amp;L calendar</h2>
-      <p>Closed trades by the IST day of their exit: gross P&amp;L, before charges. A day without a closed trade is blank.</p>
+      <p>
+        Closed trades by the IST day of their exit: gross P&amp;L, and net after charges where every trade of the day has
+        charges (actual or estimated). A day without a closed trade is blank.
+      </p>
       <div className="journal-month" role="group" aria-label="Month">
         <button type="button" className="screener-button" onClick={() => onMonth(shiftMonth(month, -1))}>
           <ChevronLeft className="size-4" aria-hidden="true" />
@@ -276,12 +302,16 @@ function PnlCalendarCard({
           <p className="journal-summary" role="status" aria-label={`${label} summary`}>
             {calendar.trades === 0
               ? `No trade closed in ${label}.`
-              : `${calendar.trades} closed ${calendar.trades === 1 ? 'trade' : 'trades'}: ${calendar.winners} gaining, ${calendar.losers} losing. Gross ${formatPnl(calendar.total)} before charges.`}
+              : `${calendar.trades} closed ${calendar.trades === 1 ? 'trade' : 'trades'}: ${calendar.winners} gaining, ${calendar.losers} losing (by gross). Gross ${formatPnl(calendar.total)}; ${
+                  calendar.net !== null
+                    ? `net ${formatPnl(calendar.net)} after charges.`
+                    : `no net: ${calendar.unpriced} ${calendar.unpriced === 1 ? 'trade has' : 'trades have'} no charges to take off (enter the actual charges).`
+                }`}
             {capped && ' Only the first 1,000 closed trades of the month are counted.'}
           </p>
           <div className="screener-scroll" role="region" aria-label={`${label}, scrolls sideways`} tabIndex={0}>
             <table className="journal-calendar">
-              <caption className="sr-only">{label}: gross P&amp;L of the trades closed each day</caption>
+              <caption className="sr-only">{label}: gross and net P&amp;L of the trades closed each day</caption>
               <thead>
                 <tr>
                   {WEEKDAYS.map((day) => (
@@ -301,6 +331,7 @@ function PnlCalendarCard({
                           {cell.pnl !== null && (
                             <>
                               <span className="journal-pnl">{formatPnl(cell.pnl)}</span>
+                              <span className="journal-count">{cell.net !== null ? `net ${formatPnl(cell.net)}` : 'net: no charges'}</span>
                               <span className="journal-count">
                                 {cell.trades} {cell.trades === 1 ? 'trade' : 'trades'}
                               </span>
@@ -369,7 +400,10 @@ function EntriesCard({
       ) : (
         <div className="screener-scroll" role="region" aria-label="Journal entries, scrolls sideways" tabIndex={0}>
           <table className="screener-table">
-            <caption className="sr-only">Journal entries: entry time, stock, side, quantity, prices, gross P&amp;L, board at entry, tags</caption>
+            <caption className="sr-only">
+              Journal entries: entry time, stock, side and instrument, quantity, prices, gross P&amp;L, charges, net P&amp;L,
+              board at entry, tags
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Entered</th>
@@ -379,6 +413,8 @@ function EntriesCard({
                 <th scope="col" className="num">Entry</th>
                 <th scope="col" className="num">Exit</th>
                 <th scope="col" className="num">P&amp;L (gross)</th>
+                <th scope="col">Charges</th>
+                <th scope="col" className="num">P&amp;L (net)</th>
                 <th scope="col">Board at entry</th>
                 <th scope="col">Tags</th>
                 {canWrite && <th scope="col"><span className="sr-only">Actions</span></th>}
@@ -431,7 +467,10 @@ function EntryRow({
         <Link href={`/screener/chart?symbol=${encodeURIComponent(entry.symbol)}`}>{entry.symbol}</Link>
         {entry.notes && <span className="journal-notes">{entry.notes}</span>}
       </td>
-      <td>{entry.side === 'long' ? 'Long' : 'Short'}</td>
+      <td>
+        {entry.side === 'long' ? 'Long' : 'Short'}
+        <span className="journal-notes">{INSTRUMENT_LABELS[entry.instrument]}</span>
+      </td>
       <td className="num">{entry.quantity.toLocaleString('en-IN')}</td>
       <td className="num">{formatPrice(entry.entry_price)}</td>
       <td className="num">
@@ -445,6 +484,10 @@ function EntryRow({
         )}
       </td>
       <td className={`num pnl-${pnlTone(entry.gross_pnl)}`}>{formatPnl(entry.gross_pnl)}</td>
+      <td className="journal-context">{chargesText(entry)}</td>
+      <td className={`num pnl-${pnlTone(entry.net_pnl)}`}>
+        {entry.net_pnl !== null ? formatPnl(entry.net_pnl) : <span className="screener-muted">{entry.exit_price === null ? 'Open' : '—'}</span>}
+      </td>
       <td className="journal-context">{contextText(entry.screener_context, entry.screener_context_note)}</td>
       <td>{entry.tags.length ? entry.tags.join(', ') : <span className="screener-muted">—</span>}</td>
       {canWrite && (
