@@ -958,7 +958,12 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
   instrument master, `stream_tokens`) and keeps it for the day, opening a new one for a new day or
   a new login. A stock's tick is one sample for the same bar builder the poll feeds, timed when it
   arrived; a future's tick updates the near + next month OI. While the stream is healthy (streaming,
-  and a tick within 10 s) the sweep skips the poll; otherwise the poll runs as before and the status
+  and a tick within 10 s) the sweep skips the poll, but the futures' quotes are still read once a
+  minute for their OI alone (`read_futures_oi`, `OI_READ_SECONDS`; the operator's decision of
+  2026-12-08, so the OI input survives whatever O5's answer is). Each future keeps its latest OI
+  from whichever source spoke last (a polled quote, a tick, the minute's read), so a change of feed
+  carries it over; a failed read is logged and tried again a minute later. Otherwise the poll runs
+  as before and the status
   says why in words (`feed`, `feed_detail`, `last_tick_at`; the board shows "Prices: …" and an info
   notice). Upstox, no tokens, or a stream that could not start: polling, with the reason; a failed
   start is retried after a minute. The stream is closed when the Screener stops for any reason and
@@ -980,7 +985,8 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
   reconnect and resubscribe, refusal, masking, the frame hook), `tests/test_screener_feed.py`
   (polling by default, fallback in every not-delivering state, a new day or login, Upstox,
   identical bars from ticks and polls, a spike only the stream sees, OI from futures ticks, stale
-  ticks, the close's `bar_check`), `tests/test_kite_stream_recording.py`, the import-closure tests,
+  ticks, the close's `bar_check`, the minute's futures OI read and its failure),
+  `tests/test_kite_stream_recording.py`, the import-closure tests,
   and `tests/test_kite_stream_recorded.py`, which replays real recordings once one is committed
   and is skipped, saying so, until then.
 - **Not verified (needs one recorded session, Zerodha connected):** how often Kite sends a tick

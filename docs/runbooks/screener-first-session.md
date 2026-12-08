@@ -152,8 +152,9 @@ token is refused at the handshake. Do this on a day after the first session went
 
        python -m scripts.record_kite_stream report /app/data_lake/kite-rec.jsonl --official --out /app/data_lake/kite-rec.report.json
 
-   - `stream.futures_oi_in_full_mode`: **true** settles O5 (the stream can feed the OI gate);
-     **false** means the poll must stay for OI.
+   - `stream.futures_oi_in_full_mode`: **true** settles O5 (OI follows the ticks); **false**
+     means the OI input moves once a minute while streaming, from the futures read the Screener
+     makes then. Either way the OI gate keeps its input.
    - `stream.stocks.<SYMBOL>.median_gap_seconds`: how often ticks come (under 1 s is close to every
      trade; about 1 s or more is a snapshot feed).
    - `bars.all`: the share of minutes whose high and low the stream caught exactly, and the mean

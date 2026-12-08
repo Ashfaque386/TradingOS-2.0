@@ -93,6 +93,10 @@ STREAM_QUIET_SECONDS = 10.0
 # After the stream could not be set up (instrument tokens unavailable), when to try again.
 STREAM_RETRY_SECONDS = 60.0
 POLLING_DETAIL = "Quotes are read every 5 seconds."
+# While the stream feeds the bars, the futures' quotes are still read this often for their OI:
+# whether Kite's full-mode ticks carry a future's OI is unverified (open question O5), and one
+# batch call a minute keeps the OI input either way.
+OI_READ_SECONDS = 60.0
 
 
 class StreamTokenReader(Protocol):
@@ -364,7 +368,10 @@ class MinuteScreener:
         self._stream_key: tuple[Any, ...] | None = None
         self._stream_retry_at: datetime | None = None
         self._stream_index: dict[int, tuple[str, str | None]] = {}  # token -> (stock, future)
+        # The latest positive OI per future, from whichever spoke last: a polled quote, a stream
+        # tick, or the minute's futures read while streaming.
         self._future_oi: dict[str, float] = {}
+        self._oi_read_at: datetime | None = None
         self._by_symbol: dict[str, Member] = {}
         # Samples fed to the bar builders today, by feed (the close compares their bars).
         self.samples: dict[str, int] = {"polling": 0, "streaming": 0}
@@ -397,6 +404,7 @@ class MinuteScreener:
         self.symbols = {m.symbol: _SymbolState() for m in members}
         self._by_symbol = {m.symbol: m for m in members}
         self._future_oi = {}
+        self._oi_read_at = None
         self.samples = {"polling": 0, "streaming": 0}
         self.analyses = {}
         self.boards = None
@@ -599,6 +607,7 @@ class MinuteScreener:
 
     async def sweep(self, reader: QuoteReader, now: datetime) -> None:
         quotes = await reader.get_quotes(self.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
+        self._keep_future_oi(quotes)
         stale_before = now - timedelta(minutes=STALE_AFTER_MINUTES)
         for member in self.members:
             state = self.symbols[member.symbol]
@@ -623,9 +632,37 @@ class MinuteScreener:
     def _set_feed(self, feed: str, detail: str) -> None:
         self.status.feed, self.status.feed_detail = feed, detail
 
+    def _keep_future_oi(self, quotes: dict[str, BrokerQuote]) -> None:
+        for member in self.members:
+            for symbol in member.futures:
+                quote = quotes.get(symbol)
+                if quote is not None and quote.open_interest and quote.open_interest > 0:
+                    self._future_oi[symbol] = float(quote.open_interest)
+
+    async def read_futures_oi(self, reader: QuoteReader, now: datetime) -> None:
+        """While the stream feeds the bars: the futures' quotes, once every `OI_READ_SECONDS`,
+        for their OI alone (no price sample). A failed read is logged and tried again a minute
+        later; the stream carries on."""
+        if self._oi_read_at is not None and (now - self._oi_read_at).total_seconds() < (
+            OI_READ_SECONDS
+        ):
+            return
+        self._oi_read_at = now
+        futures = [f for m in self.members for f in m.futures]
+        if not futures:
+            return
+        try:
+            quotes = await reader.get_quotes(futures, batch_size=MAX_QUOTE_BATCH_SIZE)
+        except Exception as exc:
+            logger.warning("screener.futures_oi_read_failed", error=str(exc))
+            return
+        self._keep_future_oi(quotes)
+        for member in self.members:
+            self.symbols[member.symbol].oi_now = self._oi_from_stream(member)
+
     def _oi_from_stream(self, member: Member) -> float | None:
-        """`futures_oi` from the stream's latest OI per future: near plus next month, None
-        unless every one of the stock's futures has a positive OI."""
+        """`futures_oi` from the latest OI kept per future (ticks or the minute's read): near
+        plus next month, None unless every one of the stock's futures has a positive OI."""
         if not member.futures:
             return None
         total = 0.0
@@ -1053,6 +1090,8 @@ async def run_sweep(
     screener.status.state, screener.status.detail = "running", ""
     if await screener.ensure_feed(reader, now):
         await screener.sweep(reader, now)
+    else:
+        await screener.read_futures_oi(reader, now)
 
 
 REDIS_LATEST_KEY = "screener:latest"

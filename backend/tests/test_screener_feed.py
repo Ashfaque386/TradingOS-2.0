@@ -15,6 +15,7 @@ from src.brokers.base import BrokerCredentials
 from src.brokers.kite_ticker import KiteTick
 from src.core.config import get_settings
 from src.orchestration.screener_minute import (
+    OI_READ_SECONDS,
     STREAM_QUIET_SECONDS,
     MinuteScreener,
     ScreenerStore,
@@ -333,11 +334,17 @@ async def test_the_job_skips_the_poll_while_the_stream_delivers_and_polls_when_i
     made[0].deliver(IN_SESSION)
     at = IN_SESSION + timedelta(seconds=5)
     await run_sweep(db_session_factory, lambda: reader, screener=screener, now=at)
-    assert len(reader.quote_calls) == 1 and screener.status.feed == "streaming"
+    # Streaming: no poll, only the minute's futures read for OI (2 stocks, 2 futures each).
+    assert screener.status.feed == "streaming"
+    assert [n for n, _ in reader.quote_calls] == [6, 4]
+    await run_sweep(
+        db_session_factory, lambda: reader, screener=screener, now=at + timedelta(seconds=5)
+    )
+    assert len(reader.quote_calls) == 2  # the next read is a minute later
 
     made[0].status.state = "reconnecting"
     await run_sweep(db_session_factory, lambda: reader, screener=screener, now=at)
-    assert len(reader.quote_calls) == 2 and screener.status.feed == "polling"
+    assert [n for n, _ in reader.quote_calls] == [6, 4, 6] and screener.status.feed == "polling"
     assert screener.status.state == "running"  # the same status words
 
 
@@ -390,3 +397,66 @@ async def test_the_close_closes_the_stream_and_records_how_the_bars_compared(tmp
     assert check["low_exact_share"] == round(1 - len(lows) / 3, 4)
     expected_max = max((min(b.open, b.close) - b.low) / b.close * 100 for b in session[1:])
     assert check["low_gap_pct_max"] == pytest.approx(round(expected_max, 4))
+
+
+# -- futures OI while streaming (O5 unverified: the minute's futures read keeps it) --
+
+OI_AT_10 = 1_045_000.0  # the fake reader's OI per future at 10:00 (session minute 45)
+
+
+async def test_while_streaming_the_futures_oi_is_read_once_a_minute(tmp_path, streaming):
+    screener, _ = _screener(tmp_path)
+    reader = StreamingReader(_sessions())
+    reader.now = IN_SESSION
+    await screener.read_futures_oi(reader, IN_SESSION)
+    futures = sum(len(_futures(s)) for s in _sessions())
+    assert [n for n, _ in reader.quote_calls] == [futures]  # futures only, no stock
+    assert screener.symbols["UPCO"].oi_now == 2 * OI_AT_10
+    assert screener.samples == {"polling": 0, "streaming": 0}  # OI only, no price sample
+    await screener.read_futures_oi(reader, IN_SESSION + timedelta(seconds=OI_READ_SECONDS - 1))
+    assert len(reader.quote_calls) == 1
+    await screener.read_futures_oi(reader, IN_SESSION + timedelta(seconds=OI_READ_SECONDS))
+    assert len(reader.quote_calls) == 2
+
+
+async def test_a_tick_with_oi_and_the_minutes_read_are_added_as_near_plus_next(tmp_path, streaming):
+    """Whichever spoke last counts for each future: ticks if full mode carries OI, the read if
+    not, or both."""
+    screener, _ = _screener(tmp_path)
+    reader = StreamingReader(_sessions())
+    reader.now = IN_SESSION
+    await screener.ensure_feed(reader, IN_SESSION)
+    near, _ = _futures("UPCO")
+    await screener.read_futures_oi(reader, IN_SESSION)
+    screener.on_ticks([_tick(reader.token_map()[near], 101.0, oi=1_100_000)], IN_SESSION)
+    assert screener.symbols["UPCO"].oi_now == 1_100_000 + OI_AT_10
+
+
+async def test_a_failed_futures_read_leaves_the_stream_and_is_tried_a_minute_later(
+    tmp_path, streaming
+):
+    class Failing(StreamingReader):
+        async def get_quotes(self, symbols: Any, *, batch_size: int = 250) -> Any:
+            self.quote_calls.append((len(symbols), batch_size))
+            raise RuntimeError("broker busy")
+
+    screener, _ = _screener(tmp_path)
+    reader = Failing(_sessions())
+    await screener.read_futures_oi(reader, IN_SESSION)
+    assert screener.symbols["UPCO"].oi_now is None
+    await screener.read_futures_oi(reader, IN_SESSION + timedelta(seconds=5))
+    assert len(reader.quote_calls) == 1
+    await screener.read_futures_oi(reader, IN_SESSION + timedelta(seconds=OI_READ_SECONDS))
+    assert len(reader.quote_calls) == 2
+
+
+async def test_the_polls_futures_oi_carries_over_when_the_stream_takes_over(tmp_path, streaming):
+    screener, _ = _screener(tmp_path)
+    reader = StreamingReader(_sessions())
+    reader.now = IN_SESSION
+    await screener.sweep(reader, IN_SESSION)
+    assert screener.symbols["UPCO"].oi_now == 2 * OI_AT_10
+    await screener.ensure_feed(reader, IN_SESSION)
+    _, nxt = _futures("UPCO")
+    screener.on_ticks([_tick(reader.token_map()[nxt], 101.5, oi=900_000)], IN_SESSION)
+    assert screener.symbols["UPCO"].oi_now == OI_AT_10 + 900_000
