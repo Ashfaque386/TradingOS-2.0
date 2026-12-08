@@ -25,6 +25,17 @@ order method or a status transition, and nothing it loads places an order
 
 The objective states what the board measured (analytics, not investment advice); the strategy is
 the agents' own, and is backtested and reviewed like any other.
+
+Direction (gap P2, phase g5): the objective says which way the setup points. A bullish one asks
+for a long; a bearish one asks for what the paper engine can hold short with a known worst case
+(`BEARISH_CONSTRUCTS`): a short in the stock's monthly future, a bought at-the-money put, or a bear
+call credit spread (the engine's `vertical_spread` on a SELL signal). A bear *put* spread is not
+asked for: its sold put has no bought put further out of the money, so the naked-options scan
+blocks it. Nor is a short in the cash market, which cannot be held overnight. The instrument is
+chosen when the strategy is enrolled in paper trading (`instrument_kind`), as for any strategy;
+the strategy's own instrument class stays `equity`, because the pipeline's `options` class
+records fixed NIFTY legs priced from a placeholder chain (`_default_option_legs`,
+`mock_option_chain`), which would put invented legs on a stock's strategy.
 """
 
 from collections.abc import Mapping
@@ -56,6 +67,31 @@ NO_LLM = (
 )
 Side = Literal["bullish", "bearish"]
 SIDES: tuple[Side, ...] = ("bullish", "bearish")
+# What a bearish objective asks for: the short-side positions the paper engine already holds,
+# each with a known worst case (tests/test_screener_handoff.py ties each to the engine's code).
+BEARISH_CONSTRUCTS = (
+    "a short position in the stock's monthly future",
+    "a bought at-the-money put",
+    "a bear call credit spread (sell the at-the-money call and buy a higher strike of the same "
+    "expiry as its hedge)",
+)
+
+
+def direction_text(side: Side) -> str:
+    """The objective's direction sentence: a long for a bullish setup; for a bearish one, the
+    short-side constructs paper trading supports, and what it does not."""
+    if side == "bullish":
+        return (
+            "Direction: long. The strategy takes the long side of an upward move and is flat "
+            "otherwise."
+        )
+    return (
+        "Direction: short. The strategy profits from a downward move and must not come back "
+        "long-only: it is flat or short, using one of "
+        + "; ".join(BEARISH_CONSTRUCTS)
+        + ". Every sold option is hedged by a bought one further out of the money; no naked "
+        "option, and no short in the cash market (it cannot be held overnight)."
+    )
 
 
 @dataclass(frozen=True)
@@ -135,8 +171,8 @@ def objective_for(setup: Setup, day: str) -> str:
         + (f" (score inputs: {parts})" if parts else "")
         + f". The board measured {direction} liquidity and order-block structure during the "
         "session; it is analytics, not investment advice, and says nothing about the next "
-        "session. The strategy is backtested, reviewed and approved like any other before paper "
-        "trading."
+        f"session. {direction_text(setup.side)} The strategy is backtested, reviewed and "
+        "approved like any other before paper trading."
     )
 
 
@@ -275,11 +311,13 @@ async def run_handoff(
 
 
 __all__ = [
+    "BEARISH_CONSTRUCTS",
     "HANDOFF_ACTION",
     "HANDOFF_ACTOR",
     "FAILED_ACTION",
     "HandoffResult",
     "Setup",
+    "direction_text",
     "handoff_name",
     "objective_for",
     "pick_setups",

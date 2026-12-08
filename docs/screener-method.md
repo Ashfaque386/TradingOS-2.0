@@ -170,6 +170,11 @@ day's **final** board, and only if it was built from full data:
 - Each one becomes a strategy objective for the same strategy pipeline the daily Screener uses. The
   objective states the board, rank, score and score inputs; the strategy is generated, validated
   and sandbox-tested like any other, created by `system:screener-handoff` and audited.
+- The objective states the direction. A bullish setup asks for a long. A bearish one asks for a
+  short with a known worst case, using only what paper trading can hold: a short in the stock's
+  monthly future, a bought at-the-money put, or a bear call credit spread (the sold call hedged by
+  a higher one bought). It never asks for a naked option or a short in the cash market. The
+  instrument itself is chosen when the strategy is enrolled in paper trading.
 
 Nothing more happens on its own. Paper trading needs the usual promotion and approval; live trading
 needs the go-live gate, the approvals and the master switch; and every order still passes the

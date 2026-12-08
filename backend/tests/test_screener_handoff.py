@@ -16,7 +16,10 @@ import pytest
 from sqlalchemy import func, select
 
 from src.agents.llm_router import LlmProvider
+from src.brokers.base import OptionContract, option_symbol
 from src.core.config import get_settings
+from src.engine.options_grounding import GroundedLeg, naked_options_scan
+from src.engine.paper_trading.option_strategies import plan_entry
 from src.models.approval_request import ApprovalRequest
 from src.models.audit_log import AuditLog
 from src.models.daily_signal import DailySignal
@@ -27,11 +30,13 @@ from src.models.order import Order
 from src.models.paper_fill import PaperFill
 from src.models.paper_position import PaperPosition
 from src.models.paper_trading_subscription import PaperTradingSubscription
-from src.models.strategy import Strategy, StrategyStatus
+from src.models.strategy import InstrumentClass, Strategy, StrategyStatus
 from src.models.trade import Trade
 from src.orchestration import screener_handoff
+from src.orchestration.paper_trading import decide_order
 from src.orchestration.screener import candidate_name
 from src.orchestration.screener_handoff import (
+    BEARISH_CONSTRUCTS,
     FAILED_ACTION,
     HANDOFF_ACTION,
     HANDOFF_ACTOR,
@@ -42,6 +47,7 @@ from src.orchestration.screener_handoff import (
     refusal,
     run_handoff,
 )
+from src.orchestration.strategies import run_strategy_pipeline
 
 IST = ZoneInfo("Asia/Kolkata")
 # As far as run_strategy_pipeline takes any strategy; paper and live need promotion and approval.
@@ -134,6 +140,104 @@ def test_the_objective_states_what_the_board_measured_and_promises_nothing():
     assert "last price 1,200.50" in text and "liquidity 80, structure 61" in text
     assert "analytics, not investment advice" in text
     assert "approved like any other before paper trading" in text
+    assert "Direction: long." in text and "Direction: short" not in text
+
+
+def test_a_bearish_objective_asks_for_a_short_with_a_known_worst_case_not_a_long():
+    sbin = next(s for s in pick_setups(BOARD, 1) if s.side == "bearish")
+    text = objective_for(sbin, "2026-12-04")
+    assert "final bearish board of 2026-12-04: rank 1" in text
+    assert "Direction: short." in text and "Direction: long" not in text
+    assert "must not come back long-only" in text
+    for construct in BEARISH_CONSTRUCTS:
+        assert construct in text
+    assert "no naked option" in text and "no short in the cash market" in text
+    # The direction sentence comes after the disclaimer, before the approval line.
+    assert text.index("not investment advice") < text.index("Direction: short")
+    assert text.index("Direction: short") < text.index("approved like any other")
+
+
+# ---- the bearish constructs are the paper engine's own ----
+# Each construct the bearish objective names is one the paper engine opens on a SELL signal, and
+# the option ones pass the naked-options scan; a bear put spread, which the objective does not
+# ask for, is blocked by that scan. Contracts here are test data.
+
+EXPIRY = date(2026, 12, 29)
+PUT_CALL_STRIKES = [780.0, 790.0, 800.0, 810.0, 820.0]
+
+
+def _sbin_chain() -> list[OptionContract]:
+    return [
+        OptionContract(
+            option_symbol("SBIN", EXPIRY, strike, kind), "SBIN", EXPIRY, strike, kind, 750, 0.05
+        )
+        for strike in PUT_CALL_STRIKES
+        for kind in ("CE", "PE")
+    ]
+
+
+def _grounded(plan) -> list[GroundedLeg]:
+    return [
+        GroundedLeg(
+            option_type=leg.contract.option_type,
+            strike=leg.contract.strike,
+            expiry=leg.contract.expiry.isoformat(),
+            action=leg.side,
+            qty=leg.quantity,
+            ltp=1.0,
+            grounded=True,
+        )
+        for leg in plan.legs
+    ]
+
+
+def test_a_sell_signal_opens_a_short_in_a_futures_subscription():
+    future = PaperTradingSubscription(
+        symbol="SBIN",
+        instrument_kind="future",
+        contract_symbol="SBIN26DECFUT",
+        contract_expiry=EXPIRY,
+        lot_size=750,
+        lots=1,
+        initial_capital=100_000.0,
+        position_size_pct=5.0,
+    )
+    assert decide_order(future, position_quantity=0, signal_type="SELL", tick_price=801.0) == (
+        "sell",
+        750,
+    )
+    # An equity subscription is long-only: the same signal from flat opens nothing.
+    equity = PaperTradingSubscription(
+        symbol="SBIN", instrument_kind="equity", initial_capital=100_000.0, position_size_pct=5.0
+    )
+    assert decide_order(equity, position_quantity=0, signal_type="SELL", tick_price=801.0) is None
+
+
+def _shape(plan) -> list[tuple[str, float, str]]:
+    return [(leg.contract.option_type, leg.contract.strike, leg.side) for leg in plan.legs]
+
+
+def test_a_sell_signal_buys_a_put_or_opens_a_bear_call_spread_both_hedged():
+    common = {"spot": 801.0, "contracts": _sbin_chain(), "today": DAY, "min_days": 3, "lots": 1}
+    bought_put = plan_entry("long_option", "SELL", width=2, **common)
+    assert _shape(bought_put) == [("PE", 800.0, "buy")]
+    bear_call = plan_entry("vertical_spread", "SELL", width=2, **common)
+    assert bear_call.direction == "bearish"
+    assert _shape(bear_call) == [
+        ("CE", 820.0, "buy"),
+        ("CE", 800.0, "sell"),
+    ]
+    for plan in (bought_put, bear_call):
+        assert naked_options_scan(_grounded(plan)).blocked is False
+
+
+def test_a_bear_put_spread_is_not_asked_for_because_the_naked_scan_blocks_it():
+    bear_put = [
+        GroundedLeg("PE", 800.0, EXPIRY.isoformat(), "buy", 750, 9.0, True),
+        GroundedLeg("PE", 780.0, EXPIRY.isoformat(), "sell", 750, 3.0, True),
+    ]
+    assert naked_options_scan(bear_put).blocked is True
+    assert not any("put spread" in construct for construct in BEARISH_CONSTRUCTS)
 
 
 # ---- the run ----
@@ -172,6 +276,11 @@ async def test_the_top_setups_become_ideation_strategies_audited_by_the_handoff(
     assert all(s.created_by == HANDOFF_ACTOR for s in strategies)
     sbin = next(s for s in strategies if "SBIN" in s.name)
     assert "final bearish board of 2026-12-04: rank 1" in sbin.objective
+    assert "Direction: short." in sbin.objective
+    assert "Direction: long." in next(s for s in strategies if "TCS" in s.name).objective
+    # The instrument is chosen at paper enrolment; the pipeline's options class would record
+    # placeholder NIFTY legs on a stock's strategy (screener_handoff's docstring).
+    assert {s.instrument_class for s in strategies} == {InstrumentClass.EQUITY.value}
 
     async with db_session_factory() as db:
         audits = list(await db.scalars(select(AuditLog).where(AuditLog.action == HANDOFF_ACTION)))
@@ -321,6 +430,53 @@ async def test_a_handoff_reaches_no_order_approval_signal_or_subscription(
         actions = set(await db.scalars(select(AuditLog.action)))
     assert statuses <= PIPELINE_STATUSES
     assert actions == {HANDOFF_ACTION}
+
+
+async def test_the_pipelines_options_path_reaches_no_order_or_subscription_either(
+    monkeypatch, db_session_factory
+):
+    """The options path of the pipeline the hand-off calls (legs grounded, naked scan) stops where
+    the equity path does: a bearish objective asking for option constructs moves nothing on."""
+    from src.brokers.resilient import ResilientBrokerAdapter
+    from src.brokers.upstox import UpstoxAdapter
+    from src.brokers.zerodha import ZerodhaKiteAdapter
+
+    async def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the options path reached a broker order method")
+
+    for adapter in (ZerodhaKiteAdapter, UpstoxAdapter, ResilientBrokerAdapter):
+        for method in ("place_order", "modify_order", "cancel_order"):
+            if hasattr(adapter, method):
+                monkeypatch.setattr(adapter, method, refuse)
+
+    sbin = next(s for s in pick_setups(BOARD, 1) if s.side == "bearish")
+    async with db_session_factory() as db:
+        strategy, version = await run_strategy_pipeline(
+            db,
+            name=handoff_name("SBIN", "2026-12-04"),
+            objective=objective_for(sbin, "2026-12-04"),
+            instrument_class=InstrumentClass.OPTIONS.value,
+            created_by=HANDOFF_ACTOR,
+        )
+    assert version.options_legs is not None  # the options branch really ran
+    assert strategy.status in PIPELINE_STATUSES
+
+    async with db_session_factory() as db:
+        for model in (
+            Order,
+            Trade,
+            LiveOrderIntent,
+            LivePosition,
+            LiveTradingSubscription,
+            PaperFill,
+            PaperPosition,
+            PaperTradingSubscription,
+            DailySignal,
+            ApprovalRequest,
+        ):
+            count = await db.scalar(select(func.count()).select_from(model))
+            assert count == 0, model.__tablename__
+        assert set(await db.scalars(select(Strategy.status))) <= PIPELINE_STATUSES
 
 
 # ---- the close job ----

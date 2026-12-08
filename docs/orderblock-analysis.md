@@ -893,6 +893,41 @@ setups hand off as short futures or defined-risk put spreads (P2).
     delivery, a short, futures and options; the configured rates; actual against estimated) and
     the API cases in `tests/test_screener_journal_api.py`; the logic spec and the Screener page spec
     (an estimate of ₹4.35 on the fixture trade, then ₹5.00 entered).
+- **P2, direction-aware hand-offs.** The objective (`objective_for`) now ends with a direction
+  sentence (`direction_text`) before its approval line. Bullish: "Direction: long", flat
+  otherwise. Bearish: "Direction: short", flat or short and never long-only, using one of
+  `BEARISH_CONSTRUCTS`, which are the short-side positions the paper engine already opens on a
+  SELL signal:
+  - a short in the monthly future (`decide_order` on a `future` subscription);
+  - a bought at-the-money put (`long_option`);
+  - a bear call credit spread (`vertical_spread`: sell the at-the-money call, buy the call `width`
+    strikes higher).
+
+  The objective also rules out naked options and a short in the cash market. Nothing else changed:
+  one strategy per setup, the same pipeline, the same stop at Backtesting, and every safety gate
+  as before.
+  - *Two departures from the plan's wording, both open questions in the g5 report:*
+    1. *A bear call spread, not a bear put spread.* A bear put (debit) spread sells the lower put,
+       and `naked_options_scan` requires each sold option to have a bought one further out of the
+       money, so it blocks the spread. The paper engine's own bearish spread is the call credit
+       spread for that reason.
+    2. *The instrument class stays `equity`.* The pipeline's `options` class grounds fixed legs
+       (`_default_option_legs`: NIFTY 20100/20300 calls, expiry 2026-09-25) against
+       `mock_option_chain`. A stock's bearish hand-off would get invented NIFTY legs with invented
+       prices marked "grounded". As for any strategy, the instrument is picked when it is enrolled
+       in paper trading (`instrument_kind` future or option). Giving hand-offs the `options` class
+       honestly would mean grounding real legs for the stock from the broker's instrument master
+       first (`src/engine/options_grounding.py`, which is mutation-gated).
+  - *Tests (`tests/test_screener_handoff.py`):*
+    - Both objectives state their direction, and a bearish one names every construct.
+    - Each construct is built through the engine's own functions on test contracts. A SELL signal
+      opens a 750-unit short in a futures subscription and nothing in an equity one. `long_option`
+      buys the 800 put. `vertical_spread` buys the 820 call and sells the 800 call. Both option
+      plans pass the naked scan, and a bear put spread fails it.
+    - The hand-off's strategies keep the `equity` class.
+    - The no-live-path test now covers the pipeline's options path: run with the `options` class
+      and a bearish objective, it records legs and reaches no order, subscription, signal or
+      approval, and the strategy stops at Backtesting at the latest.
 
 ---
 
