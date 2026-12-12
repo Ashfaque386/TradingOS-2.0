@@ -37,7 +37,7 @@ your account, data or a live session), **External** (needs facts from a third pa
 | D1 | Bars sampled every 5 s understate the minute's high and low until the official candles replace them after the close. | (c) | Code + Operator | Medium: in-session zones and sweeps can be slightly off | Broker WebSocket streaming (Kite full mode first) into the same bar builder, behind an operating value, with polling as the fallback. Verify against a live account. | L |
 | D2 | The OI and volume score inputs are missing until 20 sessions are stored, so the score runs on 3 of 5 inputs for the first month. | (c) | Code | Medium: weaker ranks for about four weeks | Backfill 20 sessions from Kite historical minute candles: cash-stock volume (NSE tokens already work), and current-month futures OI (`oi=1`). The second needs the adapter to look up NFO futures tokens (read-only). | M |
 | D3 | The F&O universe cross-check runs only when Upstox is connected. | (b) | Code | Low | Also cross-check with Kite's NFO instrument dump while a Kite session is valid. | S–M |
-| D4 | The tests use trimmed copies of NSE's files; a format change would show only at the daily download. | (b) | Code | Low (it already refuses a drifted file with the reason) | A weekly, non-blocking CI job that downloads both live files and runs the parsers. Depends on O4. | S |
+| D4 | The tests use trimmed copies of NSE's files; a format change would show only at the daily download. | (b) | Code | Low (it already refuses a drifted file with the reason) | A weekly, non-blocking CI job that downloads both live files and runs the parsers. Depends on O4. **Done in g10.** | S |
 
 ### Validation and calibration
 
@@ -54,7 +54,7 @@ your account, data or a live session), **External** (needs facts from a third pa
 | P2 | Bearish hand-offs can come back as long-only strategies. | (f) | Decision | Medium | State the direction in the objective, and for bearish setups ask for constructs the paper engine supports (short futures, defined-risk put spreads) with the matching instrument class. | M |
 | P3 | The alert rules are documented in the analysis doc only, not on the Method page. | (e) | Code (docs) | Low | Add a section on alerts to `docs/screener-method.md` and regenerate the Method page copy. | S |
 | P4 | No light/dark switch (gap row 23, "Later"). | (a) | Code | Low | A switch over the existing palettes; every token already passes AA in both. | M |
-| P5 | Special sessions open only the Screener's clock, never the trading layer's. | (b) | Decision (Q6) | None today | No work unless you decide the trading layer should honour them. That would be a safety-layer change, planned separately. | — |
+| P5 | Special sessions opened only the Screener's clock, never the trading layer's. | (b) | Decision (Q6) | None today | **Done in g10** (your decision: Screener, paper and live): they open the trading clock too, at their own hours; every order check is unchanged. | M |
 
 ### Tests and tooling
 
@@ -73,9 +73,9 @@ your account, data or a live session), **External** (needs facts from a third pa
 | O1 | 2027 NSE holidays (G3) | Enter them in Settings > NSE holidays when NSE publishes the circular. |
 | O2 | No live session has been screened yet | Turn `screener_minute` on with a connected broker for one session. A runbook for it is part of phase g2. |
 | O3 | The branch exists only in this container | Decide whether to push `feat/orderblock-scanner` (Q4). Until then all of (a)–(f) can be lost if the container is reclaimed. |
-| O4 | Terms of use for scheduled downloads from niftyindices.com and nsearchives.nseindia.com were not reviewed | Review them, or keep uploads only. |
+| O4 | Terms of use for scheduled downloads from niftyindices.com and nsearchives.nseindia.com were not reviewed | **Answered 2026-12-12:** scheduled downloads are allowed; the weekly check (D4) is in g10. |
 | O5 | Whether Kite's WebSocket full mode carries futures OI, and whether Upstox's expired-instrument data is on your plan | Check with the broker account; it decides D1's and V1's scope. |
-| O6 | The daily 07:30 Screener's filter (Q5) | Keep it, or let the minute Screener's hand-off replace it. |
+| O6 | The daily 07:30 Screener's filter (Q5) | **Answered 2026-12-12:** keep both. |
 | O7 | An LLM provider before the hand-off is switched on | Configure one in Settings > LLM Providers (R5 enforces it). |
 
 ## 2. The plan
@@ -229,9 +229,24 @@ dark-only. Details and numbers are in `docs/orderblock-analysis.md`, phase g7.
   page by 112 px at 1280: it now scrolls inside itself), the Audit filters and the Backtests header
   (off a phone screen), the equity readings table and the gateway version rows.
 
+### Phase g10 — the gaps you decided (D4, P5, real option legs) (2026-12-12)
+
+**Done.** Your answers: special sessions open the Screener, paper and live trading; ground real
+option legs; add the weekly format check; keep the 07:30 filter.
+
+- **D4:** `backend/scripts/check_nse_formats.py`, CI job `nse-formats` (weekly and manual runs,
+  non-blocking). A file that no longer parses fails it; NSE unreachable only warns.
+- **P5:** special sessions open `is_market_open_ist` at their own hours, so paper and live trading
+  run in them. The safety layer is unchanged and reads no clock (pinned by a test).
+- **Real option legs:** with a broker connected, a bearish hand-off is an `options` strategy with a
+  bear call credit spread on the stock's own options, planned by the paper engine's planner and
+  priced from the broker's chain. Without real data it stays `equity` and the audit row says why.
+  Details in `docs/orderblock-analysis.md`, phase g10.
+
 ### Later
 
-- P5, only if you decide the trading layer should honour special sessions.
+- Upstox streaming (the other half of D1), checkable only against a recorded Upstox session.
+- The 57 ESLint warnings, then CI's limit at 0.
 
 ## 3. Decisions needed before starting
 
@@ -245,5 +260,4 @@ dark-only. Details and numbers are in `docs/orderblock-analysis.md`, phase g7.
    uploads only?
 6. **Streaming (D1):** build it regardless, or only if the validation in g4 shows it matters?
 7. **Snapshot retention (R2):** is 90 days right?
-8. Still open from before: 2027 holidays (O1), the 07:30 filter (O6), special sessions in the
-   trading layer (P5).
+8. Still open from before: 2027 holidays (O1). (O6 and P5 were answered on 2026-12-12.)

@@ -7,7 +7,10 @@ own market data (LTP) rather than trusting whatever an LLM proposed.
 `mock_option_chain()` is a deterministic, dependency-free stand-in for a
 live feed (the real one is a Phase 8 broker adapter / Phase 10 data
 ingestion concern) -- same honest-stub posture as every other
-not-yet-built external integration in this codebase.
+not-yet-built external integration in this codebase. `chain_from_entries()` turns a
+broker's real chain (`get_option_chain`) into the same shape, for callers that have one (the
+Screener hand-off, phase g10); a strike the broker quotes no price for is never given one, and a
+leg on it is not grounded.
 
 **Naked-options scan**: Build Spec §8's stated rule -- "every sold option
 leg must have a same-underlying OTM hedge" -- implemented for real here
@@ -19,8 +22,11 @@ gate in addition to this pre-deployment check (Build Spec §8 requires
 both; this module is only the pre-deployment half).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from src.brokers.base import OptionChainEntry
 
 
 def mock_option_chain(underlying: str, expiry: str) -> dict[str, Any]:
@@ -36,6 +42,20 @@ def mock_option_chain(underlying: str, expiry: str) -> dict[str, Any]:
                 "pe_ltp": round(max(strike - atm + 500, 1) / 10, 2),
             }
             for strike in strikes
+        },
+    }
+
+
+def chain_from_entries(
+    entries: Sequence[OptionChainEntry], *, underlying: str, expiry: str
+) -> dict[str, Any]:
+    """A broker's option chain in the shape `ground_option_legs` reads. Prices are the broker's
+    own: `None` where it quoted none, never a stand-in."""
+    return {
+        "underlying": underlying,
+        "expiry": expiry,
+        "strikes": {
+            entry.strike: {"ce_ltp": entry.call_ltp, "pe_ltp": entry.put_ltp} for entry in entries
         },
     }
 
@@ -60,7 +80,11 @@ def ground_option_legs(
         strike = leg["strike"]
         option_type = leg["option_type"].upper()
         chain_entry = chain["strikes"].get(strike)
-        if chain_entry is None:
+        ltp = None
+        if chain_entry is not None:
+            ltp = chain_entry["ce_ltp"] if option_type == "CE" else chain_entry["pe_ltp"]
+        # A strike the chain does not list, or one it quotes no price for, is not grounded.
+        if ltp is None or ltp <= 0:
             grounded.append(
                 GroundedLeg(
                     option_type=option_type,
@@ -73,7 +97,6 @@ def ground_option_legs(
                 )
             )
             continue
-        ltp = chain_entry["ce_ltp"] if option_type == "CE" else chain_entry["pe_ltp"]
         grounded.append(
             GroundedLeg(
                 option_type=option_type,

@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.agents.llm_router import LlmProvider
-from src.brokers.base import OptionContract, option_symbol
+from src.brokers.base import OptionChainEntry, OptionContract, option_symbol
 from src.core.config import get_settings
 from src.engine.options_grounding import GroundedLeg, naked_options_scan
 from src.engine.paper_trading.option_strategies import plan_entry
@@ -31,23 +31,27 @@ from src.models.paper_fill import PaperFill
 from src.models.paper_position import PaperPosition
 from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.models.strategy import InstrumentClass, Strategy, StrategyStatus
+from src.models.strategy_version import StrategyVersion
 from src.models.trade import Trade
 from src.orchestration import screener_handoff
-from src.orchestration.paper_trading import decide_order
+from src.orchestration.paper_trading import decide_order, enroll_in_paper_trading
 from src.orchestration.screener import candidate_name
 from src.orchestration.screener_handoff import (
     BEARISH_CONSTRUCTS,
     FAILED_ACTION,
     HANDOFF_ACTION,
     HANDOFF_ACTOR,
+    HANDOFF_SPREAD_WIDTH,
+    NO_BROKER,
     NO_LLM,
+    bearish_option_legs,
     handoff_name,
     objective_for,
     pick_setups,
     refusal,
     run_handoff,
 )
-from src.orchestration.strategies import run_strategy_pipeline
+from src.orchestration.strategies import PLACEHOLDER_SOURCE, OptionLegPlan, run_strategy_pipeline
 
 IST = ZoneInfo("Asia/Kolkata")
 # As far as run_strategy_pipeline takes any strategy; paper and live need promotion and approval.
@@ -240,6 +244,183 @@ def test_a_bear_put_spread_is_not_asked_for_because_the_naked_scan_blocks_it():
     assert not any("put spread" in construct for construct in BEARISH_CONSTRUCTS)
 
 
+# ---- real option legs for a bearish setup (phase g10) ----
+# The contracts and prices are test data in the broker's own types; the legs must be the spread
+# paper trading's planner picks, priced from the chain the broker returned, or none at all.
+
+SBIN_PRICES = {780.0: 31.0, 790.0: 24.5, 800.0: 18.0, 810.0: 12.75, 820.0: 8.5}
+
+
+class FakeChainReader:
+    def __init__(self, contracts=None, prices=None, fail: Exception | None = None):
+        self.contracts = _sbin_chain() if contracts is None else contracts
+        self.prices = SBIN_PRICES if prices is None else prices
+        self.fail = fail
+        self.calls: list[tuple[str, ...]] = []
+
+    async def get_option_contracts(self, underlying: str) -> list[OptionContract]:
+        self.calls.append(("contracts", underlying))
+        if self.fail is not None:
+            raise self.fail
+        return [c for c in self.contracts if c.underlying == underlying]
+
+    async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]:
+        self.calls.append(("chain", underlying, expiry))
+        return [
+            OptionChainEntry(strike, f"{underlying}{strike:g}CE", None, price, None)
+            for strike, price in self.prices.items()
+        ]
+
+
+async def test_a_bearish_setup_gets_the_paper_planners_bear_call_spread_at_real_prices():
+    reader = FakeChainReader()
+
+    outcome = await bearish_option_legs(reader, "SBIN", 801.0, DAY.isoformat())
+
+    assert outcome.reason is None
+    plan = outcome.plan
+    assert (plan.underlying, plan.expiry) == ("SBIN", EXPIRY.isoformat())
+    assert plan.legs == [
+        {"option_type": "CE", "strike": 820.0, "action": "buy", "qty": 750},
+        {"option_type": "CE", "strike": 800.0, "action": "sell", "qty": 750},
+    ]
+    assert plan.chain["strikes"][800.0] == {"ce_ltp": 18.0, "pe_ltp": None}
+    assert "broker's option chain" in plan.source
+    assert reader.calls == [("contracts", "SBIN"), ("chain", "SBIN", EXPIRY.isoformat())]
+    # The same legs a default paper enrolment would open on a SELL signal.
+    default_width = inspect.signature(enroll_in_paper_trading).parameters["spread_width"].default
+    assert HANDOFF_SPREAD_WIDTH == default_width
+    expected = plan_entry(
+        "vertical_spread",
+        "SELL",
+        spot=801.0,
+        contracts=_sbin_chain(),
+        today=DAY,
+        min_days=get_settings().paper_options_min_days_to_expiry,
+        lots=1,
+        width=default_width,
+    )
+    assert [(leg["strike"], leg["action"]) for leg in plan.legs] == [
+        (leg.contract.strike, leg.side) for leg in expected.legs
+    ]
+
+
+async def _no_legs(reader, last_price=801.0) -> str:
+    outcome = await bearish_option_legs(reader, "SBIN", last_price, DAY.isoformat())
+    assert outcome.plan is None
+    return outcome.reason
+
+
+async def test_without_real_data_there_are_no_legs_and_the_reason_says_why():
+    assert await _no_legs(None) == NO_BROKER
+    for price in (None, 0.0):
+        assert "no last price" in await _no_legs(FakeChainReader(), last_price=price)
+    assert "lists no options" in await _no_legs(FakeChainReader(contracts=[]))
+    # 820 is the highest strike: nothing two strikes above it to hedge with.
+    assert "fit a bear call spread" in await _no_legs(FakeChainReader(), last_price=830.0)
+    # An expiry too close to run (fewer than the minimum days): none fits either.
+    near = [
+        OptionContract(c.symbol, c.underlying, DAY, c.strike, c.option_type, 750, 0.05)
+        for c in _sbin_chain()
+    ]
+    assert "fit a bear call spread" in await _no_legs(FakeChainReader(contracts=near))
+    unpriced = await _no_legs(FakeChainReader(prices={**SBIN_PRICES, 820.0: None}))
+    assert unpriced == "the broker's chain quotes no price for CE 820"
+    unlisted = await _no_legs(FakeChainReader(prices={800.0: 18.0}))
+    assert unlisted == "the broker's chain quotes no price for CE 820"
+    failed = await _no_legs(FakeChainReader(fail=RuntimeError("token expired")))
+    assert failed == "the option chain could not be read: token expired"
+
+
+def test_the_objective_names_the_real_legs_when_there_are_some():
+    sbin = next(s for s in pick_setups(BOARD, 1) if s.side == "bearish")
+    plan = OptionLegPlan(
+        underlying="SBIN",
+        expiry="2026-12-29",
+        legs=[
+            {"option_type": "CE", "strike": 820.0, "action": "buy", "qty": 750},
+            {"option_type": "CE", "strike": 800.0, "action": "sell", "qty": 750},
+        ],
+        chain={"strikes": {}},
+        source="test",
+    )
+    text = objective_for(sbin, "2026-12-04", plan)
+    assert (
+        "a bear call credit spread expiring 2026-12-29, selling the 800 call and buying the 820 "
+        "call, 750 each (one lot)."
+    ) in text
+    assert "fixed from the broker's chain" not in objective_for(sbin, "2026-12-04")
+
+
+async def test_a_bearish_handoff_with_a_broker_is_an_options_strategy_with_real_legs(
+    handoff_on, db_session_factory
+):
+    board = _final([_row(1, "RELIANCE")], [_row(1, "SBIN", last_price=801.0)])
+
+    result = await run_handoff(board, db_session_factory, reader=FakeChainReader())
+
+    assert result.created == [
+        handoff_name("RELIANCE", "2026-12-04"),
+        handoff_name("SBIN", "2026-12-04"),
+    ]
+    strategies = {s.name: s for s in await _strategies(db_session_factory)}
+    sbin = strategies[handoff_name("SBIN", "2026-12-04")]
+    reliance = strategies[handoff_name("RELIANCE", "2026-12-04")]
+    assert sbin.instrument_class == InstrumentClass.OPTIONS.value
+    assert reliance.instrument_class == InstrumentClass.EQUITY.value
+    assert "selling the 800 call and buying the 820 call" in sbin.objective
+    assert sbin.status in PIPELINE_STATUSES
+
+    async with db_session_factory() as db:
+        version = await db.scalar(
+            select(StrategyVersion).where(StrategyVersion.strategy_id == sbin.id)
+        )
+        audits = {
+            a.details["symbol"]: a
+            for a in await db.scalars(select(AuditLog).where(AuditLog.action == HANDOFF_ACTION))
+        }
+    legs = version.options_legs
+    assert (legs["underlying"], legs["expiry"]) == ("SBIN", EXPIRY.isoformat())
+    assert legs["chain_source"] != PLACEHOLDER_SOURCE
+    assert [
+        (leg["strike"], leg["action"], leg["ltp"], leg["grounded"]) for leg in legs["legs"]
+    ] == [
+        (820.0, "buy", 8.5, True),
+        (800.0, "sell", 18.0, True),
+    ]
+    assert legs["naked_scan_blocked"] is False
+    assert audits["SBIN"].details["instrument_class"] == InstrumentClass.OPTIONS.value
+    assert audits["SBIN"].details["option_legs"] is None
+
+
+async def test_a_bearish_handoff_whose_chain_has_no_price_stays_equity_and_says_why(
+    handoff_on, db_session_factory
+):
+    board = _final([], [_row(1, "SBIN", last_price=801.0)])
+    reader = FakeChainReader(prices={**SBIN_PRICES, 800.0: None})
+
+    result = await run_handoff(board, db_session_factory, reader=reader)
+
+    assert result.created == [handoff_name("SBIN", "2026-12-04")]
+    (sbin,) = await _strategies(db_session_factory)
+    assert sbin.instrument_class == InstrumentClass.EQUITY.value
+    async with db_session_factory() as db:
+        audit = await db.scalar(select(AuditLog).where(AuditLog.action == HANDOFF_ACTION))
+    assert audit.details["option_legs"] == "the broker's chain quotes no price for CE 800"
+
+
+async def test_option_legs_are_refused_for_a_strategy_outside_the_options_class(
+    db_session_factory,
+):
+    plan = OptionLegPlan("SBIN", "2026-12-29", [], {"strikes": {}}, "test")
+    async with db_session_factory() as db:
+        with pytest.raises(ValueError, match="not in the options class"):
+            await run_strategy_pipeline(
+                db, name="x", objective="y", created_by=HANDOFF_ACTOR, option_plan=plan
+            )
+    assert await _strategies(db_session_factory) == []
+
+
 # ---- the run ----
 
 
@@ -278,8 +459,8 @@ async def test_the_top_setups_become_ideation_strategies_audited_by_the_handoff(
     assert "final bearish board of 2026-12-04: rank 1" in sbin.objective
     assert "Direction: short." in sbin.objective
     assert "Direction: long." in next(s for s in strategies if "TCS" in s.name).objective
-    # The instrument is chosen at paper enrolment; the pipeline's options class would record
-    # placeholder NIFTY legs on a stock's strategy (screener_handoff's docstring).
+    # No broker connected: no chain to take SBIN's legs from, so it stays in the equity class
+    # (never the pipeline's placeholder NIFTY legs); the instrument is chosen at paper enrolment.
     assert {s.instrument_class for s in strategies} == {InstrumentClass.EQUITY.value}
 
     async with db_session_factory() as db:
@@ -290,6 +471,9 @@ async def test_the_top_setups_become_ideation_strategies_audited_by_the_handoff(
     assert by_symbol["SBIN"].details["board"] == "bearish"
     assert by_symbol["SBIN"].entity_id == str(sbin.id)
     assert by_symbol["RELIANCE"].details["board_as_of"] == BOARD["as_of"]
+    assert by_symbol["SBIN"].details["option_legs"] == NO_BROKER
+    assert by_symbol["RELIANCE"].details["option_legs"] is None  # a long never asks for legs
+    assert {a.details["instrument_class"] for a in audits} == {InstrumentClass.EQUITY.value}
 
 
 async def test_dedupe_one_handoff_per_stock_per_day(handoff_on, db_session_factory):
@@ -459,6 +643,9 @@ async def test_the_pipelines_options_path_reaches_no_order_or_subscription_eithe
             created_by=HANDOFF_ACTOR,
         )
     assert version.options_legs is not None  # the options branch really ran
+    # With no real chain given, the placeholder legs say what they are.
+    assert version.options_legs["chain_source"] == PLACEHOLDER_SOURCE
+    assert version.options_legs["underlying"] == "NIFTY"
     assert strategy.status in PIPELINE_STATUSES
 
     async with db_session_factory() as db:
@@ -493,14 +680,20 @@ async def test_the_close_job_hands_off_the_final_board_and_survives_a_failure(
     async def fake_close(redis, reader_factory, **_kwargs):
         return finals[0]
 
-    async def fake_handoff(snapshot, session_factory):
+    async def fake_handoff(snapshot, session_factory, *, reader):
         handed.append(snapshot)
+        readers.append(reader)
         raise RuntimeError("database away")
+
+    readers: list[Any] = []
+    broker = object()
+    monkeypatch.setattr(jobs, "reader_factory", lambda: broker)
 
     monkeypatch.setattr(jobs, "run_close", fake_close)
     monkeypatch.setattr(jobs, "run_handoff", fake_handoff)
     await jobs.close_job(object(), db_session_factory)  # does not raise
     assert handed == [BOARD]
+    assert readers == [broker]  # the configured broker, for a bearish setup's real legs
 
     finals[0] = None  # not closed yet, or already closed: nothing to hand off
     await jobs.close_job(object(), db_session_factory)

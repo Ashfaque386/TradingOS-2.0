@@ -13,7 +13,8 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
   load no other src module (no adapter, so no order method, and no safety module), and never
   name an order method.
 - The hand-off to the strategy agents (phase (f)) and the scheduler that calls it load the strategy
-  pipeline, which loads two pure gate evaluators (the go-live readiness gate and the correlation
+  pipeline and the paper engine's pure option planner (phase g10: a bearish setup's real legs).
+  The pipeline loads two pure gate evaluators (the go-live readiness gate and the correlation
   constraint: functions that can only say no). Nothing else under src.engine.risk, and none of the
   order or safety modules.
 """
@@ -36,6 +37,7 @@ from src.orchestration import (
     screener_minute_scheduler,
     screener_validation,
 )
+from src.orchestration.screener_handoff import OptionChainReader
 from src.orchestration.screener_minute import QuoteReader, StreamTokenReader
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -169,6 +171,15 @@ def test_the_service_never_names_an_order_method(module):
 def test_the_reader_the_service_holds_has_no_order_method():
     methods = {name for name, _ in inspect.getmembers(QuoteReader) if not name.startswith("_")}
     assert methods == {"get_quotes", "get_historical_candles", "get_futures_contracts"}
+
+
+def test_the_reader_the_handoff_holds_has_only_the_two_option_chain_reads():
+    """A bearish setup's real legs (phase g10) are read from the instrument master and the chain:
+    the hand-off holds the broker as these two reads, with no order method."""
+    methods = {
+        name for name, _ in inspect.getmembers(OptionChainReader) if not name.startswith("_")
+    }
+    assert methods == {"get_option_contracts", "get_option_chain"}
 
 
 def test_the_stream_client_and_codec_load_no_other_src_module():

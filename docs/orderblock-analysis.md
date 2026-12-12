@@ -486,6 +486,8 @@ method or a risk-limit mutation, and phase (c) adds an import-closure test provi
     adds analytics only). The Screener reads `session_clock` instead, and
     `test_a_special_session_never_opens_the_trading_layer_clock` pins that the trading clock is
     unchanged. Whether the trading layer should ever honour special sessions is a separate decision.
+    *Superseded in phase g10 (2026-12-12, the operator's decision, P5):* special sessions now open
+    the trading clock too (paper and live), at their own hours only; see the g10 entry below.
   - *NSE's file is the source; a broker's list is the cross-check.* `fo_mktlots.csv` is the
     exchange's own publication and needs no broker login. The cross-check reads the futures in
     Upstox's public instrument master (no login, already downloaded by the Upstox adapter) when
@@ -917,7 +919,8 @@ setups hand off as short futures or defined-risk put spreads (P2).
        prices marked "grounded". As for any strategy, the instrument is picked when it is enrolled
        in paper trading (`instrument_kind` future or option). Giving hand-offs the `options` class
        honestly would mean grounding real legs for the stock from the broker's instrument master
-       first (`src/engine/options_grounding.py`, which is mutation-gated).
+       first (`src/engine/options_grounding.py`, which is mutation-gated). *Resolved in phase g10:*
+       with a broker connected, a bearish hand-off now has real legs (see the g10 entry below).
   - *Tests (`tests/test_screener_handoff.py`):*
     - Both objectives state their direction, and a bearish one names every construct.
     - Each construct is built through the engine's own functions on test contracts. A SELL signal
@@ -1066,3 +1069,44 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
 - niftyindices.com and nsearchives.nseindia.com terms for scheduled downloads were not reviewed;
   the app already downloads from NSE archives (bhavcopy, filings, `docs/CLAUDE.md`), but see
   question 3.
+
+### Phase g10 — the remaining gaps the operator decided (2026-12-12)
+
+The operator's answers on 2026-12-12: special sessions open the Screener, paper and live trading
+(P5); ground real option legs for bearish hand-offs; add the weekly NSE format check, the terms
+allowing scheduled downloads (O4, D4); keep the 07:30 filter alongside the minute hand-off (O6:
+nothing to build).
+
+- **D4, the weekly NSE format check.** `backend/scripts/check_nse_formats.py` downloads the live
+  `fo_mktlots.csv` and the Nifty Total Market list through the same `NseUniverseSources` the daily
+  refresh uses, and runs the same parsers. Floors: 100 stock rows and 300 sector rows (live today:
+  218 and 751). A file that no longer parses, or falls under a floor, fails the job (`changed`);
+  NSE unreachable is a warning only (`unreachable`). CI job `nse-formats` runs on the weekly
+  schedule and on a manual run only, and nothing depends on it. Tests serve the trimmed fixtures
+  through `httpx.MockTransport`.
+- **P5, special sessions open the trading layer.** `market_hours.sessions_ist(day)` lists a day's
+  windows: the regular 09:15–15:30 on an NSE trading day, plus each special session entered in
+  Settings, at its own hours. `is_market_open_ist`, `session_is_complete` and
+  `next_market_event` read them, so the paper and live schedulers run in a special session like in
+  the regular one. Nothing else changed: every order still passes the master switch, the kill
+  switch, the caps, compliance, the correlation constraint and the naked-options scan, and a test
+  pins that none of those modules reads the clock (`test_no_safety_check_consults_the_clock`).
+  The live-intent job is shown to run in a special session on a day the calendar closes.
+- **Real option legs for bearish hand-offs.** With a broker connected, a bearish setup's strategy
+  is in the `options` class with a bear call credit spread on the stock's own options:
+  - planned by the paper engine's `plan_entry` (`vertical_spread`, SELL) from the broker's
+    instrument master: the soonest expiry with at least `paper_options_min_days_to_expiry` days,
+    the call nearest the board's last price sold, the call two strikes higher bought (the paper
+    desk's default `spread_width`), one lot each. So it is the spread a default paper enrolment
+    opens.
+  - priced from the broker's chain for that expiry (`chain_from_entries` in
+    `options_grounding.py`), then grounded and scanned by the pipeline (`OptionLegPlan`, passed to
+    `run_strategy_pipeline`). `options_legs` records the underlying, expiry and `chain_source`.
+  - never invented: no broker, no last price, no listed contract that fits, a chain with no price
+    for a leg, or a broker error, and the strategy stays `equity`, the audit row's `option_legs`
+    saying why. A bullish setup stays `equity`.
+  - `ground_option_legs` now treats a leg its chain quotes no price for (None, or not above zero) as
+    not grounded, which the naked scan blocks. The placeholder NIFTY legs of an options strategy
+    created by hand are unchanged and now labelled (`chain_source`).
+  - The hand-off holds the broker as `OptionChainReader`: `get_option_contracts` and
+    `get_option_chain` only (checked in `tests/test_screener_import_closure.py`).

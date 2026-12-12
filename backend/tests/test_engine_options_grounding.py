@@ -2,9 +2,11 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+from src.brokers.base import OptionChainEntry
 from src.engine.options_grounding import (
     GroundedLeg,
     NakedOptionsScanResult,
+    chain_from_entries,
     ground_option_legs,
     mock_option_chain,
     naked_options_scan,
@@ -177,6 +179,50 @@ def test_grounding_reads_the_ce_price_for_calls_and_the_pe_price_for_puts():
 
     assert (call.option_type, call.ltp) == ("CE", 11.0)
     assert (put.option_type, put.ltp) == ("PE", 22.0)
+
+
+# ---- a broker's real chain (phase g10) ----
+
+
+def test_a_brokers_chain_is_read_into_the_grounding_shape_with_its_own_prices():
+    entries = [
+        OptionChainEntry(800.0, "SBIN26DEC800CE", "SBIN26DEC800PE", 14.5, 12.0, call_oi=9.0),
+        OptionChainEntry(820.0, "SBIN26DEC820CE", None, 6.25, None),
+    ]
+
+    assert chain_from_entries(entries, underlying="SBIN", expiry="2026-12-29") == {
+        "underlying": "SBIN",
+        "expiry": "2026-12-29",
+        "strikes": {
+            800.0: {"ce_ltp": 14.5, "pe_ltp": 12.0},
+            820.0: {"ce_ltp": 6.25, "pe_ltp": None},  # no put listed: no price made up
+        },
+    }
+    assert chain_from_entries([], underlying="SBIN", expiry="2026-12-29")["strikes"] == {}
+
+
+@pytest.mark.parametrize("price", [None, 0.0, -1.0])
+def test_a_leg_the_chain_quotes_no_price_for_is_not_grounded(price):
+    chain = {"strikes": {800.0: {"ce_ltp": price, "pe_ltp": 3.5}}}
+    legs = [
+        {"option_type": "CE", "strike": 800.0, "action": "sell", "qty": 750},
+        {"option_type": "PE", "strike": 800.0, "action": "buy", "qty": 750},
+    ]
+
+    call, put = ground_option_legs(legs, underlying="SBIN", expiry="2026-12-29", chain=chain)
+
+    assert (call.grounded, call.ltp, call.strike, call.qty) == (False, 0.0, 800.0, 750)
+    assert (put.grounded, put.ltp) == (True, 3.5)
+    assert naked_options_scan([call, put]).blocked is True
+
+
+def test_the_smallest_real_price_grounds_a_leg():
+    chain = {"strikes": {800.0: {"ce_ltp": 0.05, "pe_ltp": None}}}
+    legs = [{"option_type": "CE", "strike": 800.0, "action": "buy", "qty": 750}]
+
+    (leg,) = ground_option_legs(legs, underlying="SBIN", expiry="2026-12-29", chain=chain)
+
+    assert (leg.grounded, leg.ltp, leg.expiry) == (True, 0.05, "2026-12-29")
 
 
 def test_the_stand_in_chain_has_the_documented_shape():

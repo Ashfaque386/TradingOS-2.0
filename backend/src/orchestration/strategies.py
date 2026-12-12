@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -61,6 +62,7 @@ from src.core.config import get_settings
 from src.engine.options_grounding import (
     GroundedLeg,
     ground_option_legs,
+    mock_option_chain,
     naked_options_scan,
 )
 from src.engine.risk.correlation_constraint import (
@@ -208,6 +210,23 @@ async def _next_version_number(db: AsyncSession, strategy_id: uuid.UUID) -> int:
     return result.scalar_one()
 
 
+PLACEHOLDER_UNDERLYING = "NIFTY"
+PLACEHOLDER_EXPIRY = "2026-09-25"
+PLACEHOLDER_SOURCE = "placeholder legs priced from mock_option_chain, not a market chain"
+
+
+@dataclass(frozen=True)
+class OptionLegPlan:
+    """Option legs taken from a real chain (the Screener hand-off, phase g10), in place of the
+    placeholder ones: the legs, the chain that priced them and where that chain came from."""
+
+    underlying: str
+    expiry: str
+    legs: list[dict[str, Any]]
+    chain: dict[str, Any]
+    source: str
+
+
 def _default_option_legs(objective: str) -> list[dict[str, Any]]:
     """Deterministic fallback legs (no real Options Strategy Agent LLM
     output parser yet) -- a simple bull call spread, grounded and scanned
@@ -264,7 +283,10 @@ async def run_version_in_sandbox(
     config: dict[str, Any] | None = None,
     sandbox_runtime: SandboxRuntime | None = None,
     scratch_dir: Path | None = None,
+    option_plan: OptionLegPlan | None = None,
 ) -> StrategyVersion:
+    if option_plan is not None and strategy.instrument_class != InstrumentClass.OPTIONS.value:
+        raise ValueError("option legs were given for a strategy that is not in the options class")
     if not version.static_validation_passed:
         raise ValueError(
             f"strategy version {version.id} failed static validation "
@@ -297,10 +319,26 @@ async def run_version_in_sandbox(
     }
 
     if strategy.instrument_class == InstrumentClass.OPTIONS.value:
-        legs = _default_option_legs(strategy.objective)
-        grounded = ground_option_legs(legs, underlying="NIFTY", expiry="2026-09-25")
+        if option_plan is None:
+            # No real chain was given: the placeholder legs, labelled as such.
+            option_plan = OptionLegPlan(
+                underlying=PLACEHOLDER_UNDERLYING,
+                expiry=PLACEHOLDER_EXPIRY,
+                legs=_default_option_legs(strategy.objective),
+                chain=mock_option_chain(PLACEHOLDER_UNDERLYING, PLACEHOLDER_EXPIRY),
+                source=PLACEHOLDER_SOURCE,
+            )
+        grounded = ground_option_legs(
+            option_plan.legs,
+            underlying=option_plan.underlying,
+            expiry=option_plan.expiry,
+            chain=option_plan.chain,
+        )
         scan = naked_options_scan(grounded)
         version.options_legs = {
+            "underlying": option_plan.underlying,
+            "expiry": option_plan.expiry,
+            "chain_source": option_plan.source,
             "legs": [_leg_to_dict(leg) for leg in grounded],
             "naked_scan_blocked": scan.blocked,
             "naked_scan_reasons": scan.reasons,
@@ -395,6 +433,7 @@ async def run_strategy_pipeline(
     router: LlmRouter | None = None,
     sandbox_runtime: SandboxRuntime | None = None,
     memory: AgentMemory | None = None,
+    option_plan: OptionLegPlan | None = None,
 ) -> tuple[Strategy, StrategyVersion]:
     """The synchronous, one-shot "submit an objective, get a strategy back"
     entrypoint (mirrors Phase 2/3's own "create and drive to completion"
@@ -407,7 +446,12 @@ async def run_strategy_pipeline(
     With `memory`, the objective's earlier lessons go into the code-generation
     prompt and a failure of the generated code is remembered
     (`remember_code_failure`); without it, nothing changes.
+
+    With `option_plan` (an options-class strategy only), its legs and real chain are grounded and
+    scanned instead of the placeholder legs.
     """
+    if option_plan is not None and instrument_class != InstrumentClass.OPTIONS.value:
+        raise ValueError("option legs were given for a strategy that is not in the options class")
     strategy = await create_strategy(
         db, name=name, objective=objective, instrument_class=instrument_class, created_by=created_by
     )
@@ -416,7 +460,7 @@ async def run_strategy_pipeline(
 
     if version.static_validation_passed:
         version = await run_version_in_sandbox(
-            db, strategy, version, sandbox_runtime=sandbox_runtime
+            db, strategy, version, sandbox_runtime=sandbox_runtime, option_plan=option_plan
         )
 
     await remember_code_failure(memory, objective, version)

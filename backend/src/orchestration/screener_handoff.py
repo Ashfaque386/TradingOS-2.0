@@ -32,15 +32,25 @@ for a long; a bearish one asks for what the paper engine can hold short with a k
 call credit spread (the engine's `vertical_spread` on a SELL signal). A bear *put* spread is not
 asked for: its sold put has no bought put further out of the money, so the naked-options scan
 blocks it. Nor is a short in the cash market, which cannot be held overnight. The instrument is
-chosen when the strategy is enrolled in paper trading (`instrument_kind`), as for any strategy;
-the strategy's own instrument class stays `equity`, because the pipeline's `options` class
-records fixed NIFTY legs priced from a placeholder chain (`_default_option_legs`,
-`mock_option_chain`), which would put invented legs on a stock's strategy.
+chosen when the strategy is enrolled in paper trading (`instrument_kind`), as for any strategy.
+
+Real option legs (phase g10): with a broker connected, a bearish setup's strategy is in the
+`options` class with real legs: a bear call credit spread on the stock's own options, planned by
+the paper engine's planner (`plan_entry`, src.engine.paper_trading.option_strategies) from the
+broker's instrument master, so it is the spread paper trading would open: the soonest expiry with
+at least `paper_options_min_days_to_expiry` days to run, the call nearest the board's last price
+sold, the call `HANDOFF_SPREAD_WIDTH` strikes higher bought as its hedge, one lot each. The legs
+are priced from the broker's own chain for that expiry (`chain_from_entries`), then grounded and
+put through the naked-options scan like any options strategy's. Legs are never invented: with no
+broker, no last price, no listed contract that fits, a chain that quotes no price for a leg, or a
+broker error, the strategy stays in the `equity` class and the audit row says why
+(`option_legs`). A bullish setup stays in the `equity` class.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from datetime import date
+from typing import Any, Literal, Protocol
 
 import structlog
 from sqlalchemy import select
@@ -48,13 +58,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.agents.llm_router import configured_llm_providers
 from src.audit.service import write_audit_entry
+from src.brokers.base import OptionChainEntry, OptionContract
 from src.core.config import get_settings
+from src.engine.options_grounding import chain_from_entries, ground_option_legs
+from src.engine.paper_trading.option_strategies import plan_entry
 from src.engine.sandbox.factory import SandboxRuntime
 from src.engine.sandbox.process_runtime import RestrictedProcessSandboxRuntime
 from src.models.audit_log import AuditLog
-from src.models.strategy import Strategy
+from src.models.strategy import InstrumentClass, Strategy
 from src.orchestration.screener import candidate_name
-from src.orchestration.strategies import run_strategy_pipeline
+from src.orchestration.strategies import OptionLegPlan, run_strategy_pipeline
 
 logger = structlog.get_logger(__name__)
 
@@ -75,6 +88,100 @@ BEARISH_CONSTRUCTS = (
     "a bear call credit spread (sell the at-the-money call and buy a higher strike of the same "
     "expiry as its hedge)",
 )
+
+
+# The paper desk's default spread width (`spread_width` in src.orchestration.paper_trading), so
+# the hand-off's legs are the spread a default paper enrolment opens.
+HANDOFF_SPREAD_WIDTH = 2
+NO_BROKER = "no broker is connected: there is no option chain to take legs from"
+
+
+class OptionChainReader(Protocol):
+    """The broker reads the hand-off makes for a bearish setup's legs: the instrument master and
+    the chain. No order method."""
+
+    async def get_option_contracts(self, underlying: str) -> list[OptionContract]: ...
+
+    async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]: ...
+
+
+@dataclass(frozen=True)
+class LegsOutcome:
+    """A bearish setup's real legs, or why it has none (and stays in the equity class)."""
+
+    plan: OptionLegPlan | None
+    reason: str | None
+
+
+async def bearish_option_legs(
+    reader: OptionChainReader | None, symbol: str, last_price: float | None, day: str
+) -> LegsOutcome:
+    """A bear call credit spread on `symbol`'s own options, from the broker's instrument master
+    and chain; or, when one cannot be built from real data, the reason."""
+    if reader is None:
+        return LegsOutcome(None, NO_BROKER)
+    if last_price is None or last_price <= 0:
+        return LegsOutcome(None, "the board has no last price to find the at-the-money strike by")
+    try:
+        contracts = await reader.get_option_contracts(symbol)
+        if not contracts:
+            return LegsOutcome(None, "the broker lists no options on it")
+        planned = plan_entry(
+            "vertical_spread",
+            "SELL",
+            spot=last_price,
+            contracts=contracts,
+            today=date.fromisoformat(day),
+            min_days=get_settings().paper_options_min_days_to_expiry,
+            lots=1,
+            width=HANDOFF_SPREAD_WIDTH,
+        )
+        if planned is None:
+            return LegsOutcome(None, "no listed expiry and strikes fit a bear call spread")
+        expiry = planned.expiry.isoformat()
+        chain = chain_from_entries(
+            await reader.get_option_chain(symbol, expiry), underlying=symbol, expiry=expiry
+        )
+    except Exception as exc:  # a broker error costs the legs, not the hand-off
+        return LegsOutcome(None, f"the option chain could not be read: {exc}")
+    legs = [
+        {
+            "option_type": leg.contract.option_type,
+            "strike": leg.contract.strike,
+            "action": leg.side,
+            "qty": leg.quantity,
+        }
+        for leg in planned.legs
+    ]
+    unpriced = [
+        f"{leg.option_type} {leg.strike:g}"
+        for leg in ground_option_legs(legs, underlying=symbol, expiry=expiry, chain=chain)
+        if not leg.grounded
+    ]
+    if unpriced:
+        return LegsOutcome(None, f"the broker's chain quotes no price for {', '.join(unpriced)}")
+    return LegsOutcome(
+        OptionLegPlan(
+            underlying=symbol,
+            expiry=expiry,
+            legs=legs,
+            chain=chain,
+            source=f"the broker's option chain, read at the hand-off of {day}",
+        ),
+        None,
+    )
+
+
+def legs_text(plan: OptionLegPlan) -> str:
+    """The objective's sentence naming the real legs the strategy is held to."""
+    sold, bought = (
+        next(leg for leg in plan.legs if leg["action"] == action) for action in ("sell", "buy")
+    )
+    return (
+        f"Its option legs are fixed from the broker's chain: a bear call credit spread expiring "
+        f"{plan.expiry}, selling the {sold['strike']:g} call and buying the {bought['strike']:g} "
+        f"call, {sold['qty']} each (one lot)."
+    )
 
 
 def direction_text(side: Side) -> str:
@@ -154,8 +261,9 @@ def pick_setups(snapshot: Mapping[str, Any], top_n: int) -> list[Setup]:
     return setups
 
 
-def objective_for(setup: Setup, day: str) -> str:
-    """The objective the strategy agents get: what the board measured, in plain numbers."""
+def objective_for(setup: Setup, day: str, plan: OptionLegPlan | None = None) -> str:
+    """The objective the strategy agents get: what the board measured, in plain numbers, and the
+    real legs when a bearish setup has them."""
     direction = "upward" if setup.side == "bullish" else "downward"
     parts = ", ".join(
         f"{name} {value:.0f}"
@@ -171,7 +279,9 @@ def objective_for(setup: Setup, day: str) -> str:
         + (f" (score inputs: {parts})" if parts else "")
         + f". The board measured {direction} liquidity and order-block structure during the "
         "session; it is analytics, not investment advice, and says nothing about the next "
-        f"session. {direction_text(setup.side)} The strategy is backtested, reviewed and "
+        f"session. {direction_text(setup.side)} "
+        + (f"{legs_text(plan)} " if plan is not None else "")
+        + "The strategy is backtested, reviewed and "
         "approved like any other before paper trading."
     )
 
@@ -233,8 +343,10 @@ async def run_handoff(
     *,
     top_n: int | None = None,
     sandbox_runtime: SandboxRuntime | None = None,
+    reader: OptionChainReader | None = None,
 ) -> HandoffResult:
-    """Hands the final board's top setups to the strategy agents, if the operator turned it on."""
+    """Hands the final board's top setups to the strategy agents, if the operator turned it on.
+    `reader` (the configured broker) supplies a bearish setup's real option legs."""
     settings = get_settings()
     day = str(snapshot["day"]) if snapshot and snapshot.get("day") else None
     if settings.screener_handoff != "on":
@@ -265,12 +377,22 @@ async def run_handoff(
                 if duplicate is not None:
                     result.skipped.append((setup.symbol, duplicate))
                     continue
+                legs = (
+                    await bearish_option_legs(reader, setup.symbol, setup.last_price, day)
+                    if setup.side == "bearish"
+                    else LegsOutcome(None, None)
+                )
+                instrument_class = (
+                    InstrumentClass.OPTIONS if legs.plan is not None else InstrumentClass.EQUITY
+                ).value
                 strategy, version = await run_strategy_pipeline(
                     db,
                     name=handoff_name(setup.symbol, day),
-                    objective=objective_for(setup, day),
+                    objective=objective_for(setup, day, legs.plan),
+                    instrument_class=instrument_class,
                     created_by=HANDOFF_ACTOR,
                     sandbox_runtime=sandbox_runtime or RestrictedProcessSandboxRuntime(),
+                    option_plan=legs.plan,
                 )
                 await write_audit_entry(
                     db,
@@ -288,6 +410,10 @@ async def run_handoff(
                         "strategy_version_id": str(version.id),
                         "static_validation_passed": version.static_validation_passed,
                         "sandbox_passed": version.sandbox_passed,
+                        "instrument_class": instrument_class,
+                        # Why a bearish setup has no real legs (None when it has them, and for
+                        # a bullish setup, which never asks for any).
+                        "option_legs": legs.reason,
                     },
                 )
                 await db.commit()
@@ -315,10 +441,15 @@ __all__ = [
     "HANDOFF_ACTION",
     "HANDOFF_ACTOR",
     "FAILED_ACTION",
+    "HANDOFF_SPREAD_WIDTH",
     "HandoffResult",
+    "LegsOutcome",
+    "OptionChainReader",
     "Setup",
+    "bearish_option_legs",
     "direction_text",
     "handoff_name",
+    "legs_text",
     "objective_for",
     "pick_setups",
     "refusal",
