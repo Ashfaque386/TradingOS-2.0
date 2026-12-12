@@ -519,12 +519,12 @@ function AgentAnalyticsPanel({
               <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} />
               <XAxis
                 dataKey="date"
-                tick={{ fill: '#64748b', fontSize: 9 }}
+                tick={{ fill: '#8090a6', fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fill: '#64748b', fontSize: 9 }}
+                tick={{ fill: '#8090a6', fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
                 allowDecimals={false}

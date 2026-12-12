@@ -1035,8 +1035,13 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
   Light palette has been selectable from the palette menu all along with the same result; the
   switch would only make it easier to reach. Whether to make light mode AA across the console
   (about a week) is the operator's decision.
-  - *Also found, in dark mode (before this phase):* muted labels at 3.7–4.2:1 on the Paper Desk
-    (59 elements) and Settings (17), under the 4.5:1 the Phase 14 pass aimed for.
+  - *Also found, in dark mode (before this phase), and fixed on the operator's word the same day:*
+    138 text elements under AA across 10 pages (disabled controls left out, as WCAG allows). Nearly
+    all were one grey, `#64748b`, used as the text colour of 115 rules (3.98–4.24:1); it is now the
+    `--subtle-foreground` token, `#8090a6`, 4.5:1 or more on every dark surface. Also the primary
+    button (white on `#0891b2`, 3.68:1; now `#0e7490`, 5.36:1, with a gentler hover), the Audit
+    page's integrity-strip separator, and the chart axis labels on Mission Control and Analysis.
+    `e2e/contrast.spec.ts` now measures 20 pages in the default palette on every run.
 - **Tests:** the session file keeps the check, and a recovered session's says nothing was
   compared; `feed_checks` (newest first, the limit, an unreadable file left out, the cache);
   the route for every role and its 401; `tests/test_check_audit_exceptions.py` (the IDs read from
