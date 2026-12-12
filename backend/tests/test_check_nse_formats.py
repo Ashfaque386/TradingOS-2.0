@@ -1,0 +1,68 @@
+"""The weekly NSE format check (scripts/check_nse_formats.py, gap D4): it downloads the two files
+the way the app does and runs the same parsers; a changed layout fails, a refused download only
+warns. Offline: the files are the trimmed copies in tests/fixtures/fo_universe, served by a mock
+transport, so the row floors are lowered for them."""
+
+from pathlib import Path
+
+import httpx
+import pytest
+
+from scripts import check_nse_formats as check
+from src.data.fo_universe import FO_MKTLOTS_URL, TOTAL_MARKET_URL
+
+FIXTURES = Path(__file__).parent / "fixtures" / "fo_universe"
+LOTS = (FIXTURES / "fo_mktlots_trimmed.csv").read_text(encoding="utf-8")
+SECTORS = (FIXTURES / "nifty_total_market_trimmed.csv").read_text(encoding="utf-8")
+
+
+def _transport(lots: str | int, sectors: str | int) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = lots if str(request.url) == FO_MKTLOTS_URL else sectors
+        if isinstance(body, int):
+            return httpx.Response(body)
+        return httpx.Response(200, text=body)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture(autouse=True)
+def _small_floors(monkeypatch):
+    monkeypatch.setattr(check, "MIN_STOCKS", 2)
+    monkeypatch.setattr(check, "MIN_SECTORS", 2)
+
+
+async def test_the_current_layouts_read(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    checks = await check.run(_transport(LOTS, SECTORS))
+    assert [c.outcome for c in checks] == ["ok", "ok"]
+    assert check.report(checks) == 0
+    assert "### NSE file formats" in (tmp_path / "summary.md").read_text()
+    assert "::notice::F&O underlyings" in capsys.readouterr().out
+
+
+async def test_a_changed_layout_fails(capsys):
+    changed = LOTS.replace("SYMBOL", "TICKER", 1)
+    checks = await check.run(_transport(changed, SECTORS))
+    assert checks[0].outcome == "changed"
+    assert check.report(checks) == 1
+    assert "::error::F&O underlyings" in capsys.readouterr().out
+
+
+async def test_too_few_rows_is_a_changed_file(monkeypatch):
+    monkeypatch.setattr(check, "MIN_SECTORS", 10_000)
+    checks = await check.run(_transport(LOTS, SECTORS))
+    assert checks[1].outcome == "changed" and "fewer than" in checks[1].detail
+
+
+async def test_a_refused_download_only_warns(capsys):
+    checks = await check.run(_transport(403, SECTORS))
+    assert [c.outcome for c in checks] == ["unreachable", "ok"]
+    assert "403" in checks[0].detail
+    assert check.report(checks) == 0
+    assert "::warning::F&O underlyings" in capsys.readouterr().out
+
+
+def test_the_live_addresses_are_the_ones_the_app_uses():
+    assert FO_MKTLOTS_URL.startswith("https://nsearchives.nseindia.com/")
+    assert TOTAL_MARKET_URL.startswith("https://www.niftyindices.com/")

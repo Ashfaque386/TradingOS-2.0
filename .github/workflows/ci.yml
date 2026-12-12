@@ -594,6 +594,34 @@ jobs:
           pip-audit -f json -o audit.json || true
           python scripts/check_audit_exceptions.py audit.json
 
+  # Whether NSE's live files still read the way the app reads them (gap D4,
+  # backend/scripts/check_nse_formats.py): the F&O list and the sector file, downloaded the way the
+  # app downloads them and run through the same parsers. A changed layout fails; a refused download
+  # (NSE often refuses cloud addresses) only warns. Weekly and on a manual run only, and nothing
+  # `needs` it, so it never blocks a push or the images.
+  nse-formats:
+    name: NSE file formats still read
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/requirements.txt
+
+      - name: Install backend
+        working-directory: backend
+        run: python -m pip install --upgrade pip && pip install -c requirements.txt .
+
+      - name: Download and parse the live files
+        working-directory: backend
+        run: python scripts/check_nse_formats.py
+
   # Docker images (docs/phase20-old-vs-new-comparison.md item 30). Every run
   # builds both images, so a broken Dockerfile fails here rather than the next
   # time someone runs `docker compose build` -- nothing in CI built them
