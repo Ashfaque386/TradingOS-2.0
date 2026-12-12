@@ -32,11 +32,9 @@
     "entries": {
       "ceo-agent": {
         "identity": {
-          "name": "CEO Agent",
+          "name": "CEO",
           "emoji": "🧠",
-          "avatar": "",
-          "theme": "cyan",
-          "voice": ""
+          "theme": "cyan"
         },
         "heartbeatEnabled": true,
         "heartbeatIntervalMinutes": 10
@@ -49,16 +47,6 @@
         },
         "heartbeatEnabled": true,
         "heartbeatIntervalMinutes": 5
-      },
-      "news-agent": {
-        "enabled": true
-      },
-      "market-analyst": {
-        "heartbeatEnabled": false,
-        "skills": [
-          "market-data-read",
-          "notification-send"
-        ]
       }
     }
   },
