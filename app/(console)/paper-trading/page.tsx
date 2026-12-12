@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/components/auth/auth-provider'
 import { Attention } from '@/components/paper-trading/attention'
@@ -90,9 +90,12 @@ export default function PaperTradingPage() {
   const now = useMemo(() => updatedAt ?? new Date(), [updatedAt])
   const refreshKey = updatedAt?.getTime() ?? 0
 
-  useEffect(() => {
-    setActionError(null) // a fresh read supersedes the last action's complaint
-  }, [updatedAt])
+  // A fresh read supersedes the last action's complaint (adjusted while rendering).
+  const [errorAsOf, setErrorAsOf] = useState(refreshKey)
+  if (errorAsOf !== refreshKey) {
+    setErrorAsOf(refreshKey)
+    setActionError(null)
+  }
 
   // The stale-price limit in force (Settings > Operating values), so this list and the engine alert agree.
   const operating = useQuery('operating-values', getOperatingValues, { intervalMs: 300_000 })

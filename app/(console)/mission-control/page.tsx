@@ -1,7 +1,8 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react'
+import { FormEvent, ReactNode, Suspense, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Area, AreaChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts'
 import { Activity, AlertCircle, ArrowRight, Ban, BarChart3, Beaker, CalendarClock, Check, CheckCircle2, ChevronRight, Clock3, Inbox, Layers3, MessageSquarePlus, Pause, Play, RefreshCw, RotateCcw, ShieldCheck, Sparkles, TimerReset, Trash2, X } from 'lucide-react'
 import { AgentPipelinePanel } from '@/components/mission-control/agent-pipeline-panel'
@@ -612,7 +613,7 @@ function OperatorGuidancePanel({
       )}
       {error && <div className="border-b border-rose-400/30 bg-rose-400/10 p-2 text-xs text-rose-200">{error}</div>}
       <div className="max-h-[220px] overflow-y-auto p-2">
-        {active.length === 0 && <p className="p-2 text-xs text-muted-foreground">No active guidance. The next planning cycle uses the operator's objective as-is.</p>}
+        {active.length === 0 && <p className="p-2 text-xs text-muted-foreground">No active guidance. The next planning cycle uses the operator&apos;s objective as-is.</p>}
         {active.map((g) => (
           <div key={g.id} className="flex items-start justify-between gap-2 rounded-lg px-2 py-2 text-xs hover:bg-white/[.03]">
             <div className="min-w-0 flex-1">
@@ -723,7 +724,7 @@ function TaskDrawer({ run, onClose, onAction, canAct, actionError }: { run: Orga
   </motion.aside></AnimatePresence>
 }
 
-export default function MissionControlPage() {
+function MissionControl() {
   const { role } = useAuth()
   const readOnly = role === 'ReadOnlyAuditor'
   const isSystemAdmin = role === 'SystemAdministrator'
@@ -735,13 +736,11 @@ export default function MissionControlPage() {
   // through a sign-off step at all -- Phase 18, Non-Negotiable Rule #1 --
   // see the Strategies page's per-strategy autonomy switch instead.)
   const canDecide = can(role, 'POST /api/v1/approvals/{approval_id}/decide')
-  const [view, setView] = useState<'kanban' | 'queue'>('kanban')
+  // The command palette links to /mission-control?view=queue.
+  const searchParams = useSearchParams()
+  const [view, setView] = useState<'kanban' | 'queue'>(() => (searchParams.get('view') === 'queue' ? 'queue' : 'kanban'))
   const [runPage, setRunPage] = useState(1)
   const [runTotal, setRunTotal] = useState(0)
-  // The command palette links to /mission-control?view=queue.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('view') === 'queue') setView('queue')
-  }, [])
   const [runs, setRuns] = useState<OrganizationRun[]>([])
   const [selected, setSelected] = useState<OrganizationRun | null>(null)
   const [runActionError, setRunActionError] = useState<string | null>(null)
@@ -937,7 +936,7 @@ function SignoffQueue({ signoff, canDecide, decisionError, onDecideApproval }: {
       {approvals.length === 0 && <p className="text-xs text-muted-foreground">Nothing pending. Approved and rejected requests drop off this list.</p>}
       {approvals.map((approval) => <div key={approval.id} className="queue-card"><div className="flex items-start justify-between"><div><h3 className="text-sm font-semibold">{describeApproval(labels.get(approval.id) ?? approval)}</h3><p className="mt-1 text-xs text-muted-foreground">requested by {labels.get(approval.id)?.requested_by_label ?? approval.requested_by ?? 'unknown'} · {new Date(approval.created_at).toLocaleString()}</p></div><span className="status-chip status-amber">REVIEW</span></div><div className="mt-4 flex flex-wrap gap-2"><button disabled={!canDecide} onClick={() => setDeciding({ approval, approve: true })} className="button-primary"><Check className="size-3" />Approve</button><button disabled={!canDecide} onClick={() => setDeciding({ approval, approve: false })} className="button-danger"><X className="size-3" />Reject</button></div></div>)}
     </div></section>
-    <section className="pulse-panel p-5"><div className="flex items-start justify-between"><div><p className="eyebrow">LIVE ORDER INTENTS</p><p className="mt-1 text-xs text-muted-foreground">Phase 18: no per-order sign-off exists anymore. Once a strategy's autonomy switch is on (Strategies page), every real signal submits straight to the broker -- only the Kill Switch, Compliance Checker, Correlation Constraint, and that subscription's own standing rate/notional caps can stop it.</p></div><Play className="size-4 text-cyan-300" /></div><div className="mt-5 flex flex-col gap-2 text-xs text-muted-foreground"><span>See the Strategies page to enroll a subscription and flip its autonomy switch.</span><span>See Orders &amp; Trades for the full, real-time history of every autonomously-resolved intent.</span></div></section>
+    <section className="pulse-panel p-5"><div className="flex items-start justify-between"><div><p className="eyebrow">LIVE ORDER INTENTS</p><p className="mt-1 text-xs text-muted-foreground">Phase 18: no per-order sign-off exists anymore. Once a strategy&apos;s autonomy switch is on (Strategies page), every real signal submits straight to the broker -- only the Kill Switch, Compliance Checker, Correlation Constraint, and that subscription&apos;s own standing rate/notional caps can stop it.</p></div><Play className="size-4 text-cyan-300" /></div><div className="mt-5 flex flex-col gap-2 text-xs text-muted-foreground"><span>See the Strategies page to enroll a subscription and flip its autonomy switch.</span><span>See Orders &amp; Trades for the full, real-time history of every autonomously-resolved intent.</span></div></section>
     {deciding && (
       <ConfirmDialog
         title={`${deciding.approve ? 'Approve' : 'Reject'}: ${describeApproval(labels.get(deciding.approval.id) ?? deciding.approval)}`}
@@ -954,4 +953,13 @@ function SignoffQueue({ signoff, canDecide, decisionError, onDecideApproval }: {
     )}
     <ApprovalsHistory approvals={labelled.data} error={labelled.error} onRetry={() => void labelled.refresh()} />
   </div>
+}
+
+// The view is read from the address (useSearchParams), which needs a Suspense boundary for the build.
+export default function MissionControlPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-[1800px] p-8 text-sm text-muted-foreground">Loading Mission Control…</main>}>
+      <MissionControl />
+    </Suspense>
+  )
 }

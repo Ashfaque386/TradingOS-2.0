@@ -4,12 +4,12 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
 } from 'react'
-import { readFlag, writeSetting } from '@/lib/safe-storage'
+import { writeSetting } from '@/lib/safe-storage'
+import { useHydrated, useMediaQuery } from '@/lib/use-media-query'
 import {
   DARK_PALETTE_KEY,
   DEFAULT_DARK_PALETTE,
@@ -75,62 +75,68 @@ function readStorage(key: string): string | null {
   }
 }
 
+// The saved choices: read from localStorage, and also kept here, so a choice applies for this visit
+// even where storage refuses it. Components read them through useSyncExternalStore.
+const POWER_SAVE_KEY = 'tradingos-power-save'
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+const remembered = new Map<string, string>()
+const listeners = new Set<() => void>()
+
+function readSaved(key: string): string | null {
+  return remembered.has(key) ? (remembered.get(key) ?? null) : readStorage(key)
+}
+
+function save(key: string, value: string | boolean) {
+  remembered.set(key, String(value))
+  writeSetting(key, value)
+}
+
+function announce() {
+  for (const listener of listeners) listener()
+}
+
+function subscribeSaved(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+type Saved = { theme: StoredTheme; powerSave: boolean }
+
+function savedSnapshot(): string {
+  const saved: Saved = { theme: storedTheme(readSaved), powerSave: readSaved(POWER_SAVE_KEY) === 'true' }
+  return JSON.stringify(saved)
+}
+
+const SAVED_ON_SERVER = JSON.stringify({ theme: { mode: DEFAULT_MODE, dark: DEFAULT_DARK_PALETTE }, powerSave: false } satisfies Saved)
+
 export function PreferencesProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<StoredTheme>({ mode: DEFAULT_MODE, dark: DEFAULT_DARK_PALETTE })
-  const [systemLight, setSystemLight] = useState<boolean>(false)
-  // False until the saved choice has been read: until then <html> keeps what the <head> script set
-  // (lib/theme.ts), so hydration never repaints a light page dark for a moment.
-  const [themeRead, setThemeRead] = useState<boolean>(false)
-  const [powerSave, setPowerSaveState] = useState<boolean>(false)
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false)
-  const palette = paletteFor(theme.mode, theme.dark, systemLight)
-
-  // Read the saved choices before the first paint after hydration (and again after React's development
-  // remount, which clears the attributes the <head> script set).
-  useLayoutEffect(() => {
-    setTheme(storedTheme(readStorage))
-    try {
-      setSystemLight(window.matchMedia(SYSTEM_LIGHT_QUERY).matches)
-    } catch {
-      setSystemLight(false)
-    }
-    setThemeRead(true)
-    setPowerSaveState(readFlag('tradingos-power-save', false))
-  }, [])
-
+  const savedText = useSyncExternalStore(subscribeSaved, savedSnapshot, () => SAVED_ON_SERVER)
+  const { theme, powerSave } = useMemo(() => JSON.parse(savedText) as Saved, [savedText])
+  // False while hydrating (the server's defaults are showing): until then <html> keeps what the
+  // <head> script set (lib/theme.ts), so hydration never repaints a light page dark for a moment.
+  const themeRead = useHydrated()
   // In `system` mode the palette follows the OS setting as it changes.
-  useEffect(() => {
-    const query = window.matchMedia(SYSTEM_LIGHT_QUERY)
-    const update = () => setSystemLight(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-
-  // Track OS-level reduced-motion preference, independent of the manual toggle.
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setPrefersReducedMotion(query.matches)
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
+  const systemLight = useMediaQuery(SYSTEM_LIGHT_QUERY)
+  // The OS-level reduced-motion preference, independent of the manual toggle.
+  const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY)
+  const palette = paletteFor(theme.mode, theme.dark, systemLight)
 
   // Reflect preferences onto <html> so global CSS and every route (including auth) respond.
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (themeRead) {
-      root.setAttribute('data-palette', palette)
-      root.setAttribute('data-theme-mode', theme.mode)
-      root.style.setProperty('--current-accent', ACCENTS[palette] ?? ACCENTS.nominal)
-    }
+    if (!themeRead) return
+    root.setAttribute('data-palette', palette)
+    root.setAttribute('data-theme-mode', theme.mode)
+    root.style.setProperty('--current-accent', ACCENTS[palette] ?? ACCENTS.nominal)
     root.setAttribute('data-power-save', String(powerSave))
     root.setAttribute('data-reduced-motion', String(prefersReducedMotion))
   }, [themeRead, palette, theme.mode, powerSave, prefersReducedMotion])
 
   const saveTheme = useCallback((next: StoredTheme) => {
-    setTheme(next)
-    writeSetting(MODE_KEY, next.mode)
-    writeSetting(DARK_PALETTE_KEY, next.dark)
+    save(MODE_KEY, next.mode)
+    save(DARK_PALETTE_KEY, next.dark)
     // What an older build reads: the palette this choice shows with the OS as it is now.
     let systemPrefersLight = false
     try {
@@ -138,7 +144,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     } catch {
       systemPrefersLight = false
     }
-    writeSetting(PALETTE_KEY, paletteFor(next.mode, next.dark, systemPrefersLight))
+    save(PALETTE_KEY, paletteFor(next.mode, next.dark, systemPrefersLight))
+    announce()
   }, [])
 
   const setPalette = useCallback(
@@ -157,16 +164,13 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   )
 
   const setPowerSave = useCallback((enabled: boolean) => {
-    setPowerSaveState(enabled)
-    writeSetting('tradingos-power-save', enabled)
+    save(POWER_SAVE_KEY, enabled)
+    announce()
   }, [])
 
   const togglePowerSave = useCallback(() => {
-    setPowerSaveState((current) => {
-      const next = !current
-      writeSetting('tradingos-power-save', next)
-      return next
-    })
+    save(POWER_SAVE_KEY, readSaved(POWER_SAVE_KEY) !== 'true')
+    announce()
   }, [])
 
   const value = useMemo<PreferencesContextValue>(

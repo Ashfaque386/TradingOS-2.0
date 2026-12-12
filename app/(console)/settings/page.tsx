@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import {
   AlertTriangle,
   ArrowDown,
@@ -247,14 +248,17 @@ function GatewaySection() {
   const [error, setError] = useState<string | null>(null)
   const [rollingBack, setRollingBack] = useState<ConfigVersionSummary | null>(null)
 
-  async function reload() {
-    const [cfg, vers] = await Promise.all([getGatewayConfig(), listGatewayConfigVersions()])
-    setConfig(cfg)
-    setRawText(cfg.raw_text)
-    setVersions(vers)
-  }
+  const reload = useCallback(
+    () =>
+      Promise.all([getGatewayConfig(), listGatewayConfigVersions()]).then(([cfg, vers]) => {
+        setConfig(cfg)
+        setRawText(cfg.raw_text)
+        setVersions(vers)
+      }),
+    [],
+  )
 
-  useEffect(() => { reload() }, [])
+  useEffect(() => { void reload() }, [reload])
 
   async function handleValidate() {
     setBusy(true)
@@ -295,7 +299,7 @@ function GatewaySection() {
     await reload()
   }
 
-  const parsed = config?.parsed as Record<string, any> | undefined
+  const parsed = config?.parsed as GatewaySummary | undefined
 
   return (
     <div className="set-block">
@@ -328,11 +332,11 @@ function GatewaySection() {
           </fieldset>
           <fieldset className="set-fieldset set-fieldset-wide">
             <legend>Per-agent overrides ({Object.keys(parsed?.agents?.entries ?? {}).length})</legend>
-            <div className="set-override-list">{Object.entries(parsed?.agents?.entries ?? {}).map(([id, entry]: [string, any]) => <div key={id} className="set-override-row"><code>{id}</code><span className="set-override-model">{entry.model ?? 'default model'}</span><span className="set-override-extra">{entry.enabled === false ? 'disabled' : ''} {entry.heartbeatEnabled !== undefined ? `heartbeat:${entry.heartbeatEnabled}` : ''}</span></div>)}{Object.keys(parsed?.agents?.entries ?? {}).length === 0 && <p className="text-xs text-muted-foreground">No per-agent overrides — use Agent Fleet or the Raw JSON tab to add one.</p>}</div>
+            <div className="set-override-list">{Object.entries(parsed?.agents?.entries ?? {}).map(([id, entry]) => <div key={id} className="set-override-row"><code>{id}</code><span className="set-override-model">{entry.model ?? 'default model'}</span><span className="set-override-extra">{entry.enabled === false ? 'disabled' : ''} {entry.heartbeatEnabled !== undefined ? `heartbeat:${entry.heartbeatEnabled}` : ''}</span></div>)}{Object.keys(parsed?.agents?.entries ?? {}).length === 0 && <p className="text-xs text-muted-foreground">No per-agent overrides — use Agent Fleet or the Raw JSON tab to add one.</p>}</div>
           </fieldset>
           <fieldset className="set-fieldset set-fieldset-wide">
             <legend>Channel bindings ({(parsed?.bindings ?? []).length})</legend>
-            <div className="set-binding-row">{(parsed?.bindings ?? []).map((b: any, i: number) => <div key={i} className="set-binding bound"><span className="set-binding-dot" /><strong>{b.agentId}</strong><small>{b.match?.channel} · {b.match?.accountId ?? 'any account'}</small></div>)}{(parsed?.bindings ?? []).length === 0 && <p className="text-xs text-muted-foreground">No channel bindings configured.</p>}</div>
+            <div className="set-binding-row">{(parsed?.bindings ?? []).map((b, i) => <div key={i} className="set-binding bound"><span className="set-binding-dot" /><strong>{b.agentId}</strong><small>{b.match?.channel} · {b.match?.accountId ?? 'any account'}</small></div>)}{(parsed?.bindings ?? []).length === 0 && <p className="text-xs text-muted-foreground">No channel bindings configured.</p>}</div>
           </fieldset>
         </div>
       ) : (
@@ -663,7 +667,9 @@ function LlmProvidersSection({ onStatusChanged }: { onStatusChanged: () => void 
       onStatusChanged()
     })
   }
-  useEffect(() => { reload() }, [])
+  // Once on mount, with the latest `reload` (it also runs after every change and on Retry).
+  const loadOnMount = useEffectEvent(() => { void reload() })
+  useEffect(() => { loadOnMount() }, [])
 
   const byProvider = (name: string): LlmProviderStatus => statuses.find((s) => s.provider === name) ?? { provider: name, configured: false, base_url: null, in_fallback_order: order.includes(name) }
 
@@ -850,7 +856,7 @@ function BrokerConfigCard({ status, canEdit, onChanged }: { status: BrokerCreden
       {error && <p className="text-xs text-rose-300">{error}</p>}
 
       {status.broker === 'zerodha' && (
-        <div className="set-reminder"><AlertTriangle className="size-3.5 shrink-0" /><span>Zerodha access tokens expire daily — there's no way around this with their API. Reconnect each trading morning before the first order.</span></div>
+        <div className="set-reminder"><AlertTriangle className="size-3.5 shrink-0" /><span>Zerodha access tokens expire daily — there&apos;s no way around this with their API. Reconnect each trading morning before the first order.</span></div>
       )}
 
       <BrokerRedirectUri status={status} canEdit={canEdit} pending={pendingRedirect} onPendingChange={setPendingRedirect} onChanged={onChanged} />
@@ -904,11 +910,13 @@ function BrokerConfigSection({ oauthBanner, onStatusChanged }: { oauthBanner: { 
       onStatusChanged()
     })
   }
-  useEffect(() => { reload() }, [])
+  // Once on mount, with the latest `reload` (it also runs after every change and on Retry).
+  const loadOnMount = useEffectEvent(() => { void reload() })
+  useEffect(() => { loadOnMount() }, [])
 
   return (
     <div className="set-block">
-      <div className="set-block-head"><div><h2>Broker Config</h2><p>Secrets are write-only. Connect completes the real broker OAuth login — you're redirected to Zerodha/Upstox and back.</p></div></div>
+      <div className="set-block-head"><div><h2>Broker Config</h2><p>Secrets are write-only. Connect completes the real broker OAuth login — you&apos;re redirected to Zerodha/Upstox and back.</p></div></div>
       {oauthBanner && (
         <div className={`mb-3 rounded-lg border p-3 text-xs ${oauthBanner.ok ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'border-rose-400/30 bg-rose-400/10 text-rose-200'}`}>
           {oauthBanner.ok ? `${oauthBanner.broker} connected successfully.` : `${oauthBanner.broker} connection failed: ${oauthBanner.error ?? 'unknown error'}`}
@@ -938,7 +946,9 @@ function SkillsSection() {
 
   const load = useSectionLoad()
   async function reload() { await load.track(async () => { const [nextAgents, nextCatalog] = await Promise.all([getAgents(), getSkillCatalog()]); setAgents(nextAgents); setCatalog(nextCatalog) }) }
-  useEffect(() => { reload() }, [])
+  // Once on mount, with the latest `reload` (it also runs after every change and on Retry).
+  const loadOnMount = useEffectEvent(() => { void reload() })
+  useEffect(() => { loadOnMount() }, [])
 
   const filteredSkills = catalog.filter((s) => s.skill_id.toLowerCase().includes(query.toLowerCase()) || s.summary.toLowerCase().includes(query.toLowerCase()))
   const selected = catalog.find((s) => s.skill_id === selectedSkill) ?? null
@@ -1132,8 +1142,21 @@ function WebhookWizard({ channel, status, canEdit, onChanged }: { channel: 'disc
   )
 }
 
+// The parts of the gateway config the summary tab shows (the raw JSON tab shows everything).
+type GatewaySummary = {
+  infra?: {
+    llmProviders?: { order?: string[] }
+    brokerFailover?: { primary?: string; fallback?: string }
+    riskThresholdRefs?: { maxDrawdownPct?: number; wsLatencyMs?: number }
+  }
+  agents?: {
+    defaults?: { model?: string; heartbeatEnabled?: boolean; skills?: string[] }
+    entries?: Record<string, { model?: string; enabled?: boolean; heartbeatEnabled?: boolean }>
+  }
+  bindings?: { agentId: string; match?: { channel?: string; accountId?: string } }[]
+}
+
 function ChannelWizardCard({ channel, status, canEdit, onChanged }: { channel: 'telegram' | 'discord' | 'slack'; status: NotificationChannelStatus; canEdit: boolean; onChanged: () => void }) {
-  const [prefsOpen, setPrefsOpen] = useState(false)
   const [prefs, setPrefs] = useState<Record<string, boolean>>(() => Object.fromEntries(ALERT_LEVELS.map((l) => [l, status.alert_levels.includes(l)])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1216,7 +1239,9 @@ function NotificationsSection({ onStatusChanged }: { onStatusChanged: () => void
       onStatusChanged()
     })
   }
-  useEffect(() => { reload() }, [])
+  // Once on mount, with the latest `reload` (it also runs after every change and on Retry).
+  const loadOnMount = useEffectEvent(() => { void reload() })
+  useEffect(() => { loadOnMount() }, [])
 
   const byChannel = (name: string) => statuses.find((s) => s.channel === name) ?? { channel: name, configured: false, enabled: false, allowed_sender_ids: [], alert_levels: [] }
 
@@ -1232,34 +1257,26 @@ function NotificationsSection({ onStatusChanged }: { onStatusChanged: () => void
 
 /* --------------------------------- Page ----------------------------------- */
 
-export default function SettingsPage() {
-  const [section, setSection] = useState<SectionId>('gateway')
-  const [urlRead, setUrlRead] = useState(false)
-  const [oauthBanner, setOauthBanner] = useState<{ broker: string; ok: boolean; error?: string } | null>(null)
+function Settings() {
+  // The address opens a section (`?section=`), and a broker's OAuth return lands with its outcome.
+  const searchParams = useSearchParams()
+  const [section, setSection] = useState<SectionId>(() => sectionFromQuery(`?${searchParams.toString()}`) ?? 'gateway')
+  const [oauthBanner] = useState<{ broker: string; ok: boolean; error?: string } | null>(() => {
+    const oauth = searchParams.get('oauth')
+    const broker = searchParams.get('broker')
+    return oauth && broker ? { broker, ok: oauth === 'success', error: searchParams.get('error') ?? undefined } : null
+  })
   // Bumped by whichever of the three status-strip-backing sections
   // (broker/LLM/notifications) just reloaded its own data, so the strip
   // re-fetches immediately instead of only on the next full page load.
   const [statusRefreshKey, setStatusRefreshKey] = useState(0)
   const bumpStatus = useCallback(() => setStatusRefreshKey((k) => k + 1), [])
 
+  // The address follows the section, so a reload or a shared link opens the same one (and the OAuth
+  // outcome, already read into the banner, leaves the address).
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const oauth = params.get('oauth')
-    const broker = params.get('broker')
-    const fromAddress = sectionFromQuery(window.location.search)
-    if (fromAddress) setSection(fromAddress)
-    if (oauth && broker) {
-      setOauthBanner({ broker, ok: oauth === 'success', error: params.get('error') ?? undefined })
-      window.history.replaceState(null, '', '/settings')
-    }
-    setUrlRead(true)
-  }, [])
-
-  // The address follows the section, so a reload or a shared link opens the same one.
-  useEffect(() => {
-    if (!urlRead) return
     window.history.replaceState(null, '', sectionToUrl(section))
-  }, [section, urlRead])
+  }, [section])
 
   return (
     <>
@@ -1316,5 +1333,14 @@ export default function SettingsPage() {
         </div>
       </main>
     </>
+  )
+}
+
+// The section is read from the address (useSearchParams), which needs a Suspense boundary for the build.
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<main className="set-page mx-auto w-full max-w-[1500px] p-8 text-sm text-muted-foreground">Loading settings…</main>}>
+      <Settings />
+    </Suspense>
   )
 }

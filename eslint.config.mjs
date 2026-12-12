@@ -1,9 +1,9 @@
 import nextVitals from 'eslint-config-next/core-web-vitals'
 import nextTypescript from 'eslint-config-next/typescript'
 
-// Lint is a ratchet: `pnpm lint` fails on any error and on more warnings than `--max-warnings` in
-// package.json allows, and that number only goes down. The newer react-hooks rules and the
-// no-explicit-any rule are warnings for now because the code predates them.
+// `pnpm lint` fails on any error and on any warning (`--max-warnings 0` in package.json, since phase
+// g11, when the last 57 were fixed). The rules below stay warnings only so an editor can tell them
+// from errors; CI refuses both.
 const eslintConfig = [
   ...nextVitals,
   ...nextTypescript,

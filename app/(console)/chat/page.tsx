@@ -60,8 +60,20 @@ export default function ChatPage() {
   }
 
   useEffect(() => {
-    reloadSessions()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let live = true // a slower answer for an earlier filter is dropped
+    listChatSessions({ search: search || undefined, pinnedOnly })
+      .then((result) => {
+        if (!live) return
+        setSessions(result)
+        setSessionsError(null)
+        setSessionsLoaded(true)
+      })
+      .catch((err) => {
+        if (live) setSessionsError(messageOf(err, 'the request failed'))
+      })
+    return () => {
+      live = false
+    }
   }, [search, pinnedOnly])
 
   // Which providers have a key saved, to mark the ones a chat pinned to them would skip. Only a hint:
@@ -71,10 +83,7 @@ export default function ChatPage() {
   }, [])
 
   useEffect(() => {
-    if (!activeId) {
-      setMessages([])
-      return
-    }
+    if (!activeId) return // cleared where the conversation is closed
     listChatMessages(activeId)
       .then(setMessages)
       .catch((err) => {
@@ -171,7 +180,10 @@ export default function ChatPage() {
   // Confirmed in the dialog, which reports a failure by the error this throws.
   async function confirmDelete(session: ChatSession) {
     await deleteChatSession(session.id)
-    if (activeId === session.id) setActiveId(null)
+    if (activeId === session.id) {
+      setActiveId(null)
+      setMessages([])
+    }
     await reloadSessions()
   }
 

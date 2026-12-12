@@ -35,9 +35,8 @@ export function EnrolDialog({ onClose, onDone }: { onClose: () => void; onDone: 
   const [smaWindow, setSmaWindow] = useState('15')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [preview, setPreview] = useState<PaperEnrolPreview | null>(null)
-  const [previewing, setPreviewing] = useState(false)
-  const [previewError, setPreviewError] = useState<string | null>(null)
+  // The last preview answer (or failure) and the request it answers.
+  const [answer, setAnswer] = useState<{ key: string; preview: PaperEnrolPreview | null; error: string | null } | null>(null)
   const [symbolSettled, setSymbolSettled] = useState(true)
 
   useEffect(() => {
@@ -100,35 +99,33 @@ export function EnrolDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     return { body, problem: null }
   }, [strategyVersion, symbol, kind, signal, smaWindow, capital, stopLoss, defaultStop, sizePct, lots, optionStrategy, width])
 
-  // What adding it would do, refreshed as the form changes. Only the latest answer is kept.
+  // What adding it would do, refreshed as the form changes. Only the latest answer is kept, and while
+  // a newer one is on its way the last one stays on screen. Nothing is shown for a form that cannot
+  // be sent yet.
+  const previewKey = request.body && symbolSettled ? JSON.stringify(request.body) : null
+  const preview = previewKey ? (answer?.preview ?? null) : null
+  const previewError = previewKey ? (answer?.error ?? null) : null
+  const previewing = previewKey !== null && answer?.key !== previewKey
   useEffect(() => {
-    if (!request.body || !symbolSettled) {
-      setPreview(null)
-      setPreviewError(null)
-      setPreviewing(false)
-      return
-    }
+    if (!previewKey || !request.body) return
+    const body = request.body
     let cancelled = false
-    setPreviewing(true)
     const timer = setTimeout(() => {
-      previewPaperEnrolment(request.body as EnrolPaperRequest)
+      previewPaperEnrolment(body)
         .then((result) => {
-          if (cancelled) return
-          setPreview(result)
-          setPreviewError(null)
+          if (!cancelled) setAnswer({ key: previewKey, preview: result, error: null })
         })
         .catch((err) => {
-          if (!cancelled) setPreviewError(messageOf(err, 'the preview is unavailable'))
-        })
-        .finally(() => {
-          if (!cancelled) setPreviewing(false)
+          if (cancelled) return
+          const error = messageOf(err, 'the preview is unavailable')
+          setAnswer((last) => ({ key: previewKey, preview: last?.preview ?? null, error }))
         })
     }, PREVIEW_DEBOUNCE_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [request, symbolSettled])
+  }, [previewKey, request.body])
 
   const blocked = !previewing && preview !== null && preview.problems.length > 0
 

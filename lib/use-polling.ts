@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type Poller, createPoller } from './poller'
 
 export interface PollingState<T> {
@@ -34,10 +34,9 @@ export function usePolling<T>(
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
-  const fetcherRef = useRef(fetcher)
-  fetcherRef.current = fetcher
-  const intervalRef = useRef(intervalMs)
-  intervalRef.current = intervalMs
+  // Read at each tick, so a new fetcher or interval from a later render is the one used.
+  const fetchLatest = useEffectEvent(() => fetcher())
+  const currentInterval = useEffectEvent(() => intervalMs)
   const pollerRef = useRef<Poller | null>(null)
 
   useEffect(() => {
@@ -46,7 +45,7 @@ export function usePolling<T>(
     const poller = createPoller(
       async () => {
         try {
-          const result = await fetcherRef.current()
+          const result = await fetchLatest()
           if (!live) return
           setData(result)
           setError(null)
@@ -61,7 +60,7 @@ export function usePolling<T>(
           if (live) setLoading(false)
         }
       },
-      { intervalMs: () => intervalRef.current, isHidden: () => document.hidden },
+      { intervalMs: () => currentInterval(), isHidden: () => document.hidden },
     )
     pollerRef.current = poller
     const onVisible = () => {

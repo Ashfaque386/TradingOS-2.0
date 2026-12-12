@@ -24,58 +24,54 @@ export function SymbolPicker({
   onSettled?: (settled: boolean) => void
 }) {
   const listId = useId()
-  const [hits, setHits] = useState<PaperSymbolHit[]>([])
+  // The last search's answer, with the text it answered: shown while a newer search runs.
+  const [found, setFound] = useState<{ query: string; symbols: PaperSymbolHit[] } | null>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [searchable, setSearchable] = useState<{ ok: boolean; reason: string | null } | null>(null)
-  const [searching, setSearching] = useState(false)
   const latest = useRef(0)
   // Picking a suggestion changes `value`, which must not search (and reopen the list) again.
-  const picked = useRef<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+
+  const query = value.trim()
+  const idle = query.length === 0 || picked === value
+  const hits = idle ? [] : (found?.symbols ?? [])
+  // Searching until the answer for exactly this text is in.
+  const searching = !idle && found?.query !== query
 
   useEffect(() => {
-    const query = value.trim()
-    if (query.length === 0 || picked.current === value) {
-      setHits([])
-      setSearching(false)
-      return
-    }
+    if (idle) return
     const ticket = ++latest.current
-    setSearching(true)
     const timer = setTimeout(() => {
       searchPaperSymbols(query)
         .then((result) => {
           if (ticket !== latest.current) return // a newer search superseded this one
           setSearchable({ ok: result.available, reason: result.reason })
-          setHits(result.symbols)
+          setFound({ query, symbols: result.symbols })
           setActive(-1)
         })
         .catch(() => {
           if (ticket !== latest.current) return
           setSearchable({ ok: false, reason: 'Symbol search is unavailable right now.' })
-          setHits([])
-        })
-        .finally(() => {
-          if (ticket === latest.current) setSearching(false)
+          setFound({ query, symbols: [] })
         })
     }, DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [value])
+  }, [query, idle])
 
   // The text is "settled" unless the broker's list offers names it is only the start of: that is
   // someone still typing, and checking a half-typed name would only report it as unlisted.
   const exact = hits.some((hit) => hit.symbol === value.trim().toUpperCase())
-  const partial = searchable?.ok === true && hits.length > 0 && !exact && picked.current !== value
+  const partial = searchable?.ok === true && hits.length > 0 && !exact && picked !== value
   const settledNow = !partial && !searching
   useEffect(() => {
     onSettled?.(settledNow)
   }, [settledNow, onSettled])
 
   const choose = (hit: PaperSymbolHit) => {
-    picked.current = hit.symbol
+    setPicked(hit.symbol)
     onChange(hit.symbol)
     setOpen(false)
-    setHits([])
   }
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -96,7 +92,7 @@ export function SymbolPicker({
   }
 
   const showList = open && hits.length > 0
-  const noMatch = searchable?.ok && !searching && value.trim() !== '' && hits.length === 0 && picked.current !== value
+  const noMatch = searchable?.ok && !searching && value.trim() !== '' && hits.length === 0 && picked !== value
   const status = searching
     ? 'Searching…'
     : showList
@@ -123,7 +119,7 @@ export function SymbolPicker({
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => {
-          picked.current = null
+          setPicked(null)
           onChange(event.target.value.toUpperCase())
           setOpen(true)
         }}

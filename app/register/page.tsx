@@ -1,6 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight, LockKeyhole, Loader2, Mail, ShieldPlus, Sparkles, WifiOff } from 'lucide-react'
 import { useAuth } from '@/components/auth/auth-provider'
@@ -20,11 +21,7 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [status, setStatus] = useState<Status>('idle')
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [powerSave, setPowerSave] = useState(false)
-
-  useEffect(() => {
-    setPowerSave(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  }, [])
+  const powerSave = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) router.replace('/')

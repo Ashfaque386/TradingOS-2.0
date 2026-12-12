@@ -1,6 +1,6 @@
 'use client'
 
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useEffectEvent } from 'react'
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -11,8 +11,7 @@ const FOCUSABLE =
  * panel `tabIndex={-1}` so it can take focus itself (a screen reader then starts at its title).
  */
 export function useFocusTrap(panel: RefObject<HTMLElement | null>, onEscape: () => void, enabled = true) {
-  const escapeRef = useRef(onEscape)
-  escapeRef.current = onEscape
+  const escape = useEffectEvent(() => onEscape())
 
   useEffect(() => {
     if (!enabled) return
@@ -21,7 +20,7 @@ export function useFocusTrap(panel: RefObject<HTMLElement | null>, onEscape: () 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        escapeRef.current()
+        escape()
         return
       }
       if (event.key !== 'Tab' || !panel.current) return

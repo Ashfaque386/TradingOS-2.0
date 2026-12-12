@@ -76,7 +76,10 @@ export function AgentMemoryPanel({
   }, [])
 
   useEffect(() => {
-    void refreshStatus()
+    // Tasks the effect starts: state is set only once each answer arrives.
+    void (async () => {
+      await refreshStatus()
+    })()
     getMemorySettings()
       .then(applySettings)
       .catch(() => {

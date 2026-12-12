@@ -8,8 +8,8 @@ state directly:
 - a latest tick for every open paper position, at its own average cost, so none is unpriced (other
   specs leave priced-by-nobody positions behind, and an unpriced position makes the equity unknown,
   which is the right thing for the monitor to say and the wrong thing for this spec to wait on);
-- one earlier reading with an equity of `--peak` (default 50,000,000), taken just now: a reading from
-  before the last human reset would be ignored, since a reset re-bases the peak.
+- one earlier reading with an equity of `--peak` (default 50,000,000), taken just now: a reading
+  from before the last human reset would be ignored, since a reset re-bases the peak.
 
 Measured equity is then a tiny fraction of that peak, so the next evaluation trips the switch. Each
 run uses its own strategy and symbol, so the spec can run repeatedly against one database.

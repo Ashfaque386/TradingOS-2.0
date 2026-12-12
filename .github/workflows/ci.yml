@@ -183,11 +183,11 @@ jobs:
 
       - name: ruff check
         working-directory: backend
-        run: ruff check src tests
+        run: ruff check src tests scripts
 
       - name: ruff format --check
         working-directory: backend
-        run: ruff format --check src tests
+        run: ruff format --check src tests scripts
 
       # Phase 26 (docs/phase20-old-vs-new-comparison.md item 28): a real
       # SAST pass. Every finding was individually reviewed -- genuine false
@@ -553,7 +553,7 @@ jobs:
       - name: tsc --noEmit
         run: pnpm run typecheck
 
-      # The warning count is a ratchet (package.json's --max-warnings): it only goes down.
+      # No warnings allowed (package.json's --max-warnings 0, since phase g11): a new one fails here.
       - name: ESLint
         run: pnpm run lint
 

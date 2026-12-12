@@ -108,7 +108,8 @@ export function CloseDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<PaperClosePreview | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Which request the estimate (or its failure) on screen answers: loading until it is the current one.
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [refreshes, setRefreshes] = useState(0)
   const [now, setNow] = useState(() => new Date())
@@ -122,9 +123,10 @@ export function CloseDialog({
   // The estimate: on open, whenever a supplied price changes, and on request. Only the latest
   // answer is kept.
   const previewPrice = priceValid ? suppliedValue : undefined
+  const request = `${sub.id}|${previewPrice ?? ''}|${refreshes}`
+  const loading = answeredFor !== request
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
     const timer = setTimeout(() => {
       previewPaperClose(sub.id, previewPrice)
         .then((result) => {
@@ -137,14 +139,14 @@ export function CloseDialog({
           if (!cancelled) setPreviewError(messageOf(err, 'the estimate is unavailable'))
         })
         .finally(() => {
-          if (!cancelled) setLoading(false)
+          if (!cancelled) setAnsweredFor(request)
         })
     }, 300)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [sub.id, previewPrice, refreshes])
+  }, [sub.id, previewPrice, request])
 
   const refresh = useCallback(() => setRefreshes((n) => n + 1), [])
 
@@ -200,7 +202,7 @@ export function CloseDialog({
                 <RefreshCw className={`size-3 ${loading ? 'pt-spin' : ''}`} aria-hidden="true" />Refresh
               </button>
             </div>
-            {previewError && <div className="ui-error" role="alert">Couldn't estimate this: {previewError}</div>}
+            {previewError && <div className="ui-error" role="alert">Couldn&apos;t estimate this: {previewError}</div>}
             {preview && preview.blockers.length > 0 && (
               <ul className="pt-notes pt-notes-problem" role="alert">
                 {preview.blockers.map((text) => <li key={text}>{text}</li>)}

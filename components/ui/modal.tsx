@@ -23,11 +23,8 @@ export function Modal({
   const titleId = useId()
   const descriptionId = useId()
   const panel = useRef<HTMLDivElement>(null)
-  const busyRef = useRef(busy)
-  busyRef.current = busy
-
   useFocusTrap(panel, () => {
-    if (!busyRef.current) onClose()
+    if (!busy) onClose()
   })
 
   return (

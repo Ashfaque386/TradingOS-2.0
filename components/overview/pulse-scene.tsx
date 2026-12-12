@@ -6,13 +6,13 @@
 
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Float, OrbitControls, Sparkles } from '@react-three/drei'
-import { useMemo } from 'react'
+import { useRef } from 'react'
 import type { Mesh } from 'three'
 
 export type PulseState = 'IDLE' | 'RESEARCHING' | 'EXECUTING' | 'AWAITING APPROVAL' | 'RISK ALERT'
 
 function PulseOrb({ state, color, reduceMotion }: { state: PulseState; color: string; reduceMotion: boolean }) {
-  const mesh = useMemo(() => ({ current: null as Mesh | null }), [])
+  const mesh = useRef<Mesh>(null)
   useFrame((_, delta) => {
     // In reduced-motion / power-save mode the orb holds a static pose — the state
     // color and the text status pill still communicate the current state.

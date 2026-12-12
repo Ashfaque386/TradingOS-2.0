@@ -222,10 +222,6 @@ export function CommandPalette() {
     return () => { cancelled = true }
   }, [open])
 
-  useEffect(() => {
-    setActiveIndex(0)
-  }, [query])
-
   if (!open) return null
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -265,7 +261,10 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActiveIndex(0) // a new query starts at its first result
+            }}
             onKeyDown={onKeyDown}
             placeholder="Jump to a page, search strategies, orders, agents, or run an action..."
             aria-label="Command palette search"

@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation'
 import {
   BellRing,
   Search,
-  Command,
   Circle,
   Clock,
   Palette,
@@ -37,7 +36,6 @@ interface TopBarProps {
   /** Open engine alerts; null when they could not be read (then nothing is shown, not a zero). */
   engineAlerts?: { open: number; critical: number } | null
   userName?: string
-  onUserMenu?: () => void
   role?: Role
   onLogout?: () => void
 }
@@ -51,7 +49,6 @@ export function TopBar({
   systemHealth = 'healthy',
   engineAlerts = null,
   userName = 'User',
-  onUserMenu,
   role = 'ReadOnlyAuditor',
   onLogout,
 }: TopBarProps) {

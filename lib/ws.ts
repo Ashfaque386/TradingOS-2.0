@@ -8,7 +8,7 @@
 // connection, so the access token itself never sits in a URL, a proxy log or
 // the browser's history.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { API_BASE_URL, getWsTicket } from './api'
 
 // `new URL()` below requires an absolute string (unlike `fetch`, it has no
@@ -39,8 +39,8 @@ export function useWebSocketChannel<T = unknown>(
   onMessage: (data: T) => void,
 ): WsStatus {
   const [status, setStatus] = useState<WsStatus>('connecting')
-  const onMessageRef = useRef(onMessage)
-  onMessageRef.current = onMessage
+  // The handler from the latest render, without reconnecting when it changes.
+  const deliver = useEffectEvent((data: T) => onMessage(data))
 
   const paramsKey = JSON.stringify(params)
 
@@ -86,7 +86,7 @@ export function useWebSocketChannel<T = unknown>(
       socket.onmessage = (event) => {
         if (cancelled) return
         try {
-          onMessageRef.current(JSON.parse(event.data as string))
+          deliver(JSON.parse(event.data as string))
         } catch {
           // non-JSON payload -- ignore rather than crash the socket handler
         }

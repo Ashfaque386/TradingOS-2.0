@@ -53,25 +53,37 @@ function AgentWorkspace({ agent, onClose, canEdit, onChanged }: { agent: AgentSu
   const catalog = useQuery('skill-catalog', getSkillCatalog)
   const narration = useQuery(`narration:${agent.agent_id}`, () => getAgentNarration(agent.agent_id), { enabled: tab === 'Narration' })
 
-  useEffect(() => setHeartbeat(agent.heartbeat_enabled), [agent.heartbeat_enabled])
-  useEffect(() => setIdentityForm({ name: agent.identity_name, emoji: agent.emoji ?? '', avatar: agent.avatar ?? '', theme: agent.theme ?? '', voice: agent.voice ?? '' }), [agent.agent_id, agent.identity_name, agent.emoji, agent.avatar, agent.theme, agent.voice])
+  // When a reload brings new values for this agent, the form follows them (adjusted while rendering,
+  // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes).
+  const [shownHeartbeat, setShownHeartbeat] = useState(agent.heartbeat_enabled)
+  if (shownHeartbeat !== agent.heartbeat_enabled) {
+    setShownHeartbeat(agent.heartbeat_enabled)
+    setHeartbeat(agent.heartbeat_enabled)
+  }
+  const identityKey = JSON.stringify([agent.identity_name, agent.emoji, agent.avatar, agent.theme, agent.voice])
+  const [shownIdentity, setShownIdentity] = useState(identityKey)
+  if (shownIdentity !== identityKey) {
+    setShownIdentity(identityKey)
+    setIdentityForm({ name: agent.identity_name, emoji: agent.emoji ?? '', avatar: agent.avatar ?? '', theme: agent.theme ?? '', voice: agent.voice ?? '' })
+  }
 
   async function loadPromptVersions() {
     setPromptVersions(await listPromptVersions(agent.agent_id))
   }
 
   useEffect(() => {
-    if (tab === 'Prompt Versions') loadPromptVersions()
+    if (tab === 'Prompt Versions') void listPromptVersions(agent.agent_id).then(setPromptVersions)
     if (tab === 'Activity') {
-      setActivityError(null)
       getAgentActivity(agent.agent_id)
-        .then(setActivity)
+        .then((result) => {
+          setActivity(result)
+          setActivityError(null)
+        })
         .catch((err) => {
           setActivity(null)
           setActivityError(err instanceof Error && err.message ? err.message : 'Could not load the activity')
         })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, agent.agent_id])
 
   // Every change to this agent's settings names the config version the page read; the server refuses
@@ -190,13 +202,12 @@ export default function AgentFleetPage() {
   const { data: loadedAgents, error: loadError, refresh: reload } = usePolling(getAgents, { intervalMs: 15_000 })
   const agents: AgentSummary[] = useMemo(() => loadedAgents ?? [], [loadedAgents])
 
-  useEffect(() => {
-    if (agents.length > 0 && selectedId === null) setSelectedId(agents[0].agent_id)
-  }, [agents, selectedId])
+  // The first agent is shown until another is chosen.
+  const shownId = selectedId ?? agents[0]?.agent_id ?? null
 
   const filtered = useMemo(() => agents.filter((agent) => agent.display_name.toLowerCase().includes(query.toLowerCase())), [agents, query])
-  const selected = agents.find((a) => a.agent_id === selectedId) ?? null
+  const selected = agents.find((a) => a.agent_id === shownId) ?? null
   const ceo = agents.find((a) => a.agent_id === 'ceo-agent') ?? agents[0]
 
-  return <><div className="mx-auto flex w-full max-w-[1800px] flex-col gap-5"><header className="fleet-page-header"><div><p className="eyebrow">TRADINGOS // AGENT FLEET</p><h1>Organization intelligence map</h1><p>{agents.length ? `${agents.length} specialized agents` : 'Specialized agents'} · one governed execution layer</p></div><div className="fleet-header-actions"><div className="search-box"><Search /><input placeholder="Find an agent" value={query} onChange={(e) => setQuery(e.target.value)} /></div></div></header>{loadError && <ErrorNotice message={`Could not load the agents: ${loadError}`} onRetry={() => void reload()} />}<div className="fleet-layout"><section className="fleet-canvas"><div className="canvas-toolbar"><span className="live-pill"><span className="status-dot" /> {agents.length ? 'ROSTER LOADED' : 'NO ROSTER LOADED'}</span><div><button onClick={() => setZoom(Math.max(.75, zoom - .1))}>−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(Math.min(1.25, zoom + .1))}>+</button><button onClick={() => setZoom(1)}><RotateCcw /></button></div></div><div className="tree-viewport"><div className="tree-content" style={{ transform: `scale(${zoom})` }}>{ceo && <div className="tree-root"><Node agent={ceo} selected={selectedId === ceo.agent_id} onClick={() => setSelectedId(ceo.agent_id)} /></div>}<div className="tree-connector vertical" /><div className="department-row">{departments.map((department) => <div className="department-column" key={department.name}><div className="connector-line" style={{ background: department.color }} /><div className="department-label" style={{ '--dept-color': department.color } as React.CSSProperties}><span>{department.short}</span>{department.name}</div><div className="agent-stack">{filtered.filter((a) => a.department === department.name && a.agent_id !== ceo?.agent_id).map((agent) => <Node key={agent.agent_id} agent={agent} selected={selectedId === agent.agent_id} onClick={() => setSelectedId(agent.agent_id)} />)}</div></div>)}</div></div></div><div className="tree-legend"><span><StatusDot status="active" /> Active / idle</span><span><StatusDot status="executing" /> Executing</span><span><StatusDot status="degraded" /> Degraded</span><span><StatusDot status="disabled" /> Disabled</span></div></section>{selected && <AgentWorkspace key={selected.agent_id} agent={selected} onClose={() => setSelectedId(null)} canEdit={canEdit} onChanged={reload} />}</div><div className="fleet-footer"><span><Bot /> {agents.length} agents registered</span><span><ShieldCheck /> Governance policy enforced</span></div></div></>
+  return <><div className="mx-auto flex w-full max-w-[1800px] flex-col gap-5"><header className="fleet-page-header"><div><p className="eyebrow">TRADINGOS // AGENT FLEET</p><h1>Organization intelligence map</h1><p>{agents.length ? `${agents.length} specialized agents` : 'Specialized agents'} · one governed execution layer</p></div><div className="fleet-header-actions"><div className="search-box"><Search /><input placeholder="Find an agent" value={query} onChange={(e) => setQuery(e.target.value)} /></div></div></header>{loadError && <ErrorNotice message={`Could not load the agents: ${loadError}`} onRetry={() => void reload()} />}<div className="fleet-layout"><section className="fleet-canvas"><div className="canvas-toolbar"><span className="live-pill"><span className="status-dot" /> {agents.length ? 'ROSTER LOADED' : 'NO ROSTER LOADED'}</span><div><button onClick={() => setZoom(Math.max(.75, zoom - .1))}>−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(Math.min(1.25, zoom + .1))}>+</button><button onClick={() => setZoom(1)}><RotateCcw /></button></div></div><div className="tree-viewport"><div className="tree-content" style={{ transform: `scale(${zoom})` }}>{ceo && <div className="tree-root"><Node agent={ceo} selected={shownId === ceo.agent_id} onClick={() => setSelectedId(ceo.agent_id)} /></div>}<div className="tree-connector vertical" /><div className="department-row">{departments.map((department) => <div className="department-column" key={department.name}><div className="connector-line" style={{ background: department.color }} /><div className="department-label" style={{ '--dept-color': department.color } as React.CSSProperties}><span>{department.short}</span>{department.name}</div><div className="agent-stack">{filtered.filter((a) => a.department === department.name && a.agent_id !== ceo?.agent_id).map((agent) => <Node key={agent.agent_id} agent={agent} selected={shownId === agent.agent_id} onClick={() => setSelectedId(agent.agent_id)} />)}</div></div>)}</div></div></div><div className="tree-legend"><span><StatusDot status="active" /> Active / idle</span><span><StatusDot status="executing" /> Executing</span><span><StatusDot status="degraded" /> Degraded</span><span><StatusDot status="disabled" /> Disabled</span></div></section>{selected && <AgentWorkspace key={selected.agent_id} agent={selected} onClose={() => setSelectedId(null)} canEdit={canEdit} onChanged={reload} />}</div><div className="fleet-footer"><span><Bot /> {agents.length} agents registered</span><span><ShieldCheck /> Governance policy enforced</span></div></div></>
 }

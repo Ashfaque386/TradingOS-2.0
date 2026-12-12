@@ -488,7 +488,10 @@ function LiveOptionChainPanel() {
     try {
       const result = await getLiveOptionExpiries(underlying)
       setExpiries(result)
-      if (result.length > 0) setSelectedExpiry(result[0])
+      if (result.length > 0) {
+        setSelectedExpiry(result[0])
+        await loadChain(result[0])
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Failed to load expiries.')
     } finally {
@@ -511,11 +514,6 @@ function LiveOptionChainPanel() {
     }
   }
 
-  useEffect(() => {
-    if (selectedExpiry) loadChain(selectedExpiry)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedExpiry])
-
   return (
     <Panel
       title="Live option chain"
@@ -531,7 +529,7 @@ function LiveOptionChainPanel() {
           />
           <button onClick={loadExpiries} className="backtest-select" disabled={loading || !underlyingInput.trim()}>Load</button>
           {expiries && expiries.length > 0 && (
-            <select value={selectedExpiry} onChange={(e) => setSelectedExpiry(e.target.value)} className="backtest-select">
+            <select value={selectedExpiry} onChange={(e) => { setSelectedExpiry(e.target.value); void loadChain(e.target.value) }} className="backtest-select">
               {expiries.map((e) => <option key={e} value={e}>{e}</option>)}
             </select>
           )}
@@ -539,7 +537,7 @@ function LiveOptionChainPanel() {
       }
     >
       {!underlyingInput && expiries === null && (
-        <GapNotice>Enter a broker instrument key (the format your configured broker's API expects — e.g. Upstox's `NSE_INDEX|Nifty 50`) and click Load. Zerodha has no option-chain endpoint at all and honestly reports so rather than returning a fabricated result.</GapNotice>
+        <GapNotice>Enter a broker instrument key (the format your configured broker&apos;s API expects — e.g. Upstox&apos;s `NSE_INDEX|Nifty 50`) and click Load. Zerodha has no option-chain endpoint at all and honestly reports so rather than returning a fabricated result.</GapNotice>
       )}
       {error && <GapNotice>{error}</GapNotice>}
       {chain && (

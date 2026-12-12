@@ -53,8 +53,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // had a chance to resolve into a real session.
   const [sessionState, setSessionState] = useState<SessionState>('loading')
 
+  // The caller shows 'loading' first where it is not already showing (it is from the start).
   const rehydrate = useCallback(async (isCancelled: () => boolean) => {
-    setSessionState('loading')
     for (let attempt = 0; ; attempt++) {
       try {
         // A page load has no access token (it is kept in memory only): buy one
@@ -98,7 +98,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false
-    void rehydrate(() => cancelled)
+    // A task the effect starts: rehydrate sets state only once an answer arrives.
+    void (async () => {
+      await rehydrate(() => cancelled)
+    })()
     return () => {
       cancelled = true
     }
@@ -110,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (sessionState !== 'unreachable') return
     let cancelled = false
     const timer = setTimeout(() => {
+      setSessionState('loading')
       void rehydrate(() => cancelled)
     }, UNREACHABLE_AUTO_RETRY_MS)
     return () => {
@@ -119,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [sessionState, rehydrate])
 
   const retrySession = useCallback(() => {
+    setSessionState('loading')
     void rehydrate(() => false)
   }, [rehydrate])
 

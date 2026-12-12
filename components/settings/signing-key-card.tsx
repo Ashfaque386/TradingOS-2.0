@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { AlertTriangle, CheckCircle2, KeyRound, RefreshCw } from 'lucide-react'
 import { type JwtSigningKeyStatus, ApiError, getJwtSigningKeyStatus, rotateJwtSigningKey } from '@/lib/api'
 import { useAuth } from '@/components/auth/auth-provider'
@@ -17,6 +18,7 @@ const when = (iso: string) => new Date(iso).toLocaleString()
 
 export function SigningKeyCard() {
   const { role, signOut } = useAuth()
+  const router = useRouter()
   const isAdmin = can(role, 'POST /api/v1/system/jwt-signing-key/rotate')
   const [status, setStatus] = useState<JwtSigningKeyStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -34,7 +36,11 @@ export function SigningKeyCard() {
   }, [])
 
   useEffect(() => {
-    if (isAdmin) void load()
+    if (!isAdmin) return
+    // A task the effect starts: `load` sets state only once the answer arrives.
+    void (async () => {
+      await load()
+    })()
   }, [isAdmin, load])
 
   async function rotate() {
@@ -57,7 +63,7 @@ export function SigningKeyCard() {
     } catch {
       // the old session is already invalid -- that is the point of rotating
     }
-    window.location.assign('/login')
+    router.replace('/login')
   }
 
   return (

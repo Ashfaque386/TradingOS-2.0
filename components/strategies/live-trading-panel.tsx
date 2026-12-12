@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { ShieldAlert, SlidersHorizontal, Zap } from 'lucide-react'
 import {
   type EnrollLiveTradingInput,
@@ -50,7 +50,7 @@ export function LiveTradingPanel({ strategyId, canOperate, canSignOffLive }: { s
 
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  async function reload() {
+  const reload = useCallback(async () => {
     try {
       const subs = await listLiveSubscriptions()
       setSubscription(subs.find((s) => s.strategy_id === strategyId) ?? null)
@@ -59,11 +59,14 @@ export function LiveTradingPanel({ strategyId, canOperate, canSignOffLive }: { s
     } catch (err) {
       setLoadError(err instanceof Error && err.message ? err.message : 'Could not load the live trading status')
     }
-  }
+  }, [strategyId])
 
   useEffect(() => {
-    reload()
-  }, [strategyId])
+    // A task the effect starts: `reload` sets state only once the answer arrives.
+    void (async () => {
+      await reload()
+    })()
+  }, [reload])
 
   async function handleEnroll(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

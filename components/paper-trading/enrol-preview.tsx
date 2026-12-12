@@ -30,7 +30,7 @@ export function FitMeter({ value, limit, label }: { value: number; limit: number
 function Listing({ listing }: { listing: PaperEnrolPreview['listing'] }) {
   if (listing === 'listed') return <span className="pt-chip pt-chip-ok"><Check className="size-3" aria-hidden="true" />Listed by your broker</span>
   if (listing === 'not_listed') return <span className="pt-chip pt-chip-crit"><X className="size-3" aria-hidden="true" />Not listed</span>
-  return <span className="pt-chip pt-chip-warn"><CircleHelp className="size-3" aria-hidden="true" />Can't be checked: no broker</span>
+  return <span className="pt-chip pt-chip-warn"><CircleHelp className="size-3" aria-hidden="true" />Can&apos;t be checked: no broker</span>
 }
 
 function Scenario({ scenario, limit }: { scenario: PaperOptionScenario; limit: number }) {
@@ -83,7 +83,7 @@ export function EnrolPreviewPanel({
   loading: boolean
   error: string | null
 }) {
-  if (error) return <div className="ui-error" role="alert">Couldn't check this: {error}</div>
+  if (error) return <div className="ui-error" role="alert">Couldn&apos;t check this: {error}</div>
   if (preview === null) {
     return loading ? <div className="pt-preview pt-preview-idle" aria-busy="true">Checking…</div> : null
   }
@@ -127,7 +127,7 @@ export function EnrolPreviewPanel({
             <>
               <FitMeter value={future.margin} limit={future.margin_limit} label="Estimated margin" />
               <p className="pt-muted">
-                Margin is an estimate ({future.margin_pct}% of exposure), not the exchange's SPAN figure.
+                Margin is an estimate ({future.margin_pct}% of exposure), not the exchange&apos;s SPAN figure.
               </p>
             </>
           ) : null}
