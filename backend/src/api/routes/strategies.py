@@ -7,6 +7,7 @@ the ApprovalRequest this flow's /promote depends on).
 
 import uuid
 from dataclasses import asdict
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
@@ -31,8 +32,11 @@ from src.api.schemas import (
     SuggestionResponse,
 )
 from src.audit.service import write_audit_entry
+from src.brokers.base import BrokerAdapter
+from src.brokers.factory import build_configured_adapter
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
+from src.engine.paper_trading.market_hours import IST
 from src.engine.risk.go_live_gate import (
     DEFAULT_MAX_WIN_RATE_DIVERGENCE_PP,
     DEFAULT_MIN_CALENDAR_DAYS,
@@ -41,7 +45,7 @@ from src.engine.risk.go_live_gate import (
     GoLiveReadinessInput,
 )
 from src.memory.service import MemoryService, get_pipeline_memory
-from src.models.strategy import Strategy
+from src.models.strategy import InstrumentClass, Strategy
 from src.models.strategy_suggestion import StrategySuggestion
 from src.models.strategy_version import StrategyVersion
 from src.models.user import User
@@ -49,6 +53,7 @@ from src.orchestration import strategies as strategies_orch
 from src.orchestration import strategy_suggestions as suggestions_orch
 from src.orchestration.approvals import create_approval_request
 from src.orchestration.go_live_evidence import GoLiveEvidence, derive_go_live_evidence
+from src.orchestration.option_legs import LegsOutcome, bear_call_spread_at_market
 from src.orchestration.strategies import (
     LIVE_ELIGIBILITY_TRANSITION_TYPE,
     PROMOTION_TRANSITION_TYPE,
@@ -124,13 +129,33 @@ async def _load_strategy_response(db: AsyncSession, strategy_id: uuid.UUID) -> S
     )
 
 
+# The underlying of an options strategy made here: the objective is free text, and NIFTY is the
+# index the console's options pages are built around.
+OPTIONS_UNDERLYING = "NIFTY"
+
+
+def get_strategy_broker_adapter() -> BrokerAdapter | None:
+    """The configured broker, read for an options strategy's legs (the instrument master, the chain
+    and a quote; no order). A `Depends` seam, as `get_market_data_broker_adapter`, so tests inject
+    their own."""
+    return build_configured_adapter(sandbox=False)
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_strategy_endpoint(
     body: CreateStrategyRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role),
     memory_service: MemoryService = Depends(memory_service_dependency),
+    adapter: BrokerAdapter | None = Depends(get_strategy_broker_adapter),
 ) -> StrategyResponse:
+    # An options strategy's legs come from the broker's real chain (a bear call credit spread on
+    # NIFTY, src.orchestration.option_legs), or there are none and the version says why.
+    legs = LegsOutcome(None, None)
+    if body.instrument_class == InstrumentClass.OPTIONS.value:
+        legs = await bear_call_spread_at_market(
+            adapter, OPTIONS_UNDERLYING, datetime.now(IST).date()
+        )
     strategy, _version = await strategies_orch.run_strategy_pipeline(
         db,
         name=body.name,
@@ -138,6 +163,8 @@ async def create_strategy_endpoint(
         instrument_class=body.instrument_class,
         created_by=str(current_user.id),
         memory=get_pipeline_memory(memory_service),
+        option_plan=legs.plan,
+        option_legs_reason=legs.reason,
     )
     return await _load_strategy_response(db, strategy.id)
 

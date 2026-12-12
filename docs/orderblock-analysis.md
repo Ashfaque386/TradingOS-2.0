@@ -1110,3 +1110,37 @@ nothing to build).
     created by hand are unchanged and now labelled (`chain_source`).
   - The hand-off holds the broker as `OptionChainReader`: `get_option_contracts` and
     `get_option_chain` only (checked in `tests/test_screener_import_closure.py`).
+
+### Phase g11 — lint at zero, no stand-in option prices (2026-12-12)
+
+- **ESLint at zero.** The 57 warnings are fixed; `pnpm lint` runs with `--max-warnings 0`, so CI fails
+  on any new one. How each kind was fixed:
+  - *A ref written during render* (the "latest callback" pattern in `use-polling`, `ws`,
+    `use-focus-trap`, the modal): React 19.3's `useEffectEvent`. The symbol picker's `picked` is
+    state, and its "searching" is derived (the answer on screen is not for the text typed).
+  - *State set directly in an effect:* a reset when a prop changes is done while rendering
+    (agent fleet form, paper desk error) or in the event that causes it (command palette, chat);
+    a loading flag is derived from which request the answer on screen belongs to (close and enrol
+    dialogs); loads that set state only after an answer arrives are started as an async task in
+    the effect, or written as a promise chain; a Settings section loads once on mount through an
+    effect event. The analysis page loads a chain where the expiry is chosen, not in an effect.
+  - *Browser values read on mount:* `useSyncExternalStore` (`lib/use-media-query.ts` for
+    `prefers-*` queries and "hydrated"; the saved theme and power-save flag are a small store in
+    `preferences-provider.tsx`, written to localStorage and kept in memory too). Mission Control
+    and Settings read their address with `useSearchParams`, each inside a `Suspense` boundary as
+    Next requires.
+  - The rest: escaped quotes in text, unused variables, a typed gateway summary instead of `any`,
+    the signing-key card navigating with the router.
+  - The rule flags an effect that calls a named async function even when every state update in it
+    comes after an `await`. Those calls are made from an async task started in the effect.
+- **Ruff on `backend/scripts`.** CI's `ruff check` and `ruff format --check` now include it (one line
+  was too long).
+- **No stand-in option prices.** An options strategy made on the Strategies page used to get fixed
+  NIFTY legs priced from `mock_option_chain` and marked grounded. Now the route reads the configured
+  broker (`get_strategy_broker_adapter`): NIFTY's price, its instrument master and its chain, and
+  the strategy gets the same bear call spread the hand-offs get (`src/orchestration/option_legs.py`,
+  moved there from the hand-off). Without a broker, a price or a usable chain, the version records no
+  legs, the reason (`naked_scan_reasons`: "no option legs: ...") and `naked_scan_blocked`, and its
+  `sandbox_passed` is false, so it cannot be promoted. `mock_option_chain` remains only as the default
+  of `ground_option_legs` for the grounding tests; nothing in the app prices legs from it.
+

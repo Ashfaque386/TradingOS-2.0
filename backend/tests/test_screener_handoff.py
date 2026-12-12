@@ -51,7 +51,7 @@ from src.orchestration.screener_handoff import (
     refusal,
     run_handoff,
 )
-from src.orchestration.strategies import PLACEHOLDER_SOURCE, OptionLegPlan, run_strategy_pipeline
+from src.orchestration.strategies import OptionLegPlan, run_strategy_pipeline
 
 IST = ZoneInfo("Asia/Kolkata")
 # As far as run_strategy_pipeline takes any strategy; paper and live need promotion and approval.
@@ -381,7 +381,7 @@ async def test_a_bearish_handoff_with_a_broker_is_an_options_strategy_with_real_
         }
     legs = version.options_legs
     assert (legs["underlying"], legs["expiry"]) == ("SBIN", EXPIRY.isoformat())
-    assert legs["chain_source"] != PLACEHOLDER_SOURCE
+    assert legs["chain_source"] == "the broker's option chain, read on 2026-12-04"
     assert [
         (leg["strike"], leg["action"], leg["ltp"], leg["grounded"]) for leg in legs["legs"]
     ] == [
@@ -644,8 +644,10 @@ async def test_the_pipelines_options_path_reaches_no_order_or_subscription_eithe
         )
     assert version.options_legs is not None  # the options branch really ran
     # With no real chain given, the placeholder legs say what they are.
-    assert version.options_legs["chain_source"] == PLACEHOLDER_SOURCE
-    assert version.options_legs["underlying"] == "NIFTY"
+    # With no real chain given, no legs are made up: the version says so and is blocked.
+    assert version.options_legs["legs"] == []
+    assert version.options_legs["naked_scan_blocked"] is True
+    assert version.sandbox_passed is False
     assert strategy.status in PIPELINE_STATUSES
 
     async with db_session_factory() as db:

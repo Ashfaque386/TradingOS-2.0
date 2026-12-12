@@ -4,13 +4,12 @@
 against a live option chain before acceptance -- every leg has to resolve
 to a strike that actually exists on the chain, annotated with the chain's
 own market data (LTP) rather than trusting whatever an LLM proposed.
-`mock_option_chain()` is a deterministic, dependency-free stand-in for a
-live feed (the real one is a Phase 8 broker adapter / Phase 10 data
-ingestion concern) -- same honest-stub posture as every other
-not-yet-built external integration in this codebase. `chain_from_entries()` turns a
-broker's real chain (`get_option_chain`) into the same shape, for callers that have one (the
-Screener hand-off, phase g10); a strike the broker quotes no price for is never given one, and a
-leg on it is not grounded.
+`chain_from_entries()` turns a broker's real chain (`get_option_chain`) into
+the shape grounding reads; a strike the broker quotes no price for is never
+given one, and a leg on it is not grounded. Every production caller passes a
+real chain (src.orchestration.option_legs, phase g11). `mock_option_chain()`,
+the default when no chain is passed, is a deterministic stand-in kept for
+tests of the grounding rules; nothing in the app prices legs from it.
 
 **Naked-options scan**: Build Spec §8's stated rule -- "every sold option
 leg must have a same-underlying OTM hedge" -- implemented for real here

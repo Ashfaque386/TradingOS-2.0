@@ -35,22 +35,18 @@ blocks it. Nor is a short in the cash market, which cannot be held overnight. Th
 chosen when the strategy is enrolled in paper trading (`instrument_kind`), as for any strategy.
 
 Real option legs (phase g10): with a broker connected, a bearish setup's strategy is in the
-`options` class with real legs: a bear call credit spread on the stock's own options, planned by
-the paper engine's planner (`plan_entry`, src.engine.paper_trading.option_strategies) from the
-broker's instrument master, so it is the spread paper trading would open: the soonest expiry with
-at least `paper_options_min_days_to_expiry` days to run, the call nearest the board's last price
-sold, the call `HANDOFF_SPREAD_WIDTH` strikes higher bought as its hedge, one lot each. The legs
-are priced from the broker's own chain for that expiry (`chain_from_entries`), then grounded and
-put through the naked-options scan like any options strategy's. Legs are never invented: with no
-broker, no last price, no listed contract that fits, a chain that quotes no price for a leg, or a
-broker error, the strategy stays in the `equity` class and the audit row says why
-(`option_legs`). A bullish setup stays in the `equity` class.
+`options` class with real legs: a bear call credit spread on the stock's own options at the board's
+last price, built by src.orchestration.option_legs (the paper engine's own plan, priced from the
+broker's chain), then grounded and put through the naked-options scan like any options strategy's.
+Legs are never invented: with no broker, no last price, no listed contract that fits, a chain that
+quotes no price for a leg, or a broker error, the strategy stays in the `equity` class and the audit
+row says why (`option_legs`). A bullish setup stays in the `equity` class.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 import structlog
 from sqlalchemy import select
@@ -58,14 +54,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.agents.llm_router import configured_llm_providers
 from src.audit.service import write_audit_entry
-from src.brokers.base import OptionChainEntry, OptionContract
 from src.core.config import get_settings
-from src.engine.options_grounding import chain_from_entries, ground_option_legs
-from src.engine.paper_trading.option_strategies import plan_entry
 from src.engine.sandbox.factory import SandboxRuntime
 from src.engine.sandbox.process_runtime import RestrictedProcessSandboxRuntime
 from src.models.audit_log import AuditLog
 from src.models.strategy import InstrumentClass, Strategy
+from src.orchestration.option_legs import (
+    NO_BROKER,
+    SPREAD_WIDTH,
+    LegsOutcome,
+    OptionChainReader,
+    bear_call_spread,
+)
 from src.orchestration.screener import candidate_name
 from src.orchestration.strategies import OptionLegPlan, run_strategy_pipeline
 
@@ -90,86 +90,17 @@ BEARISH_CONSTRUCTS = (
 )
 
 
-# The paper desk's default spread width (`spread_width` in src.orchestration.paper_trading), so
-# the hand-off's legs are the spread a default paper enrolment opens.
-HANDOFF_SPREAD_WIDTH = 2
-NO_BROKER = "no broker is connected: there is no option chain to take legs from"
-
-
-class OptionChainReader(Protocol):
-    """The broker reads the hand-off makes for a bearish setup's legs: the instrument master and
-    the chain. No order method."""
-
-    async def get_option_contracts(self, underlying: str) -> list[OptionContract]: ...
-
-    async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]: ...
-
-
-@dataclass(frozen=True)
-class LegsOutcome:
-    """A bearish setup's real legs, or why it has none (and stays in the equity class)."""
-
-    plan: OptionLegPlan | None
-    reason: str | None
+HANDOFF_SPREAD_WIDTH = SPREAD_WIDTH
 
 
 async def bearish_option_legs(
     reader: OptionChainReader | None, symbol: str, last_price: float | None, day: str
 ) -> LegsOutcome:
-    """A bear call credit spread on `symbol`'s own options, from the broker's instrument master
-    and chain; or, when one cannot be built from real data, the reason."""
-    if reader is None:
-        return LegsOutcome(None, NO_BROKER)
-    if last_price is None or last_price <= 0:
+    """A bear call credit spread on `symbol`'s own options at the board's last price
+    (src.orchestration.option_legs); or, when one cannot be built from real data, the reason."""
+    if reader is not None and (last_price is None or last_price <= 0):
         return LegsOutcome(None, "the board has no last price to find the at-the-money strike by")
-    try:
-        contracts = await reader.get_option_contracts(symbol)
-        if not contracts:
-            return LegsOutcome(None, "the broker lists no options on it")
-        planned = plan_entry(
-            "vertical_spread",
-            "SELL",
-            spot=last_price,
-            contracts=contracts,
-            today=date.fromisoformat(day),
-            min_days=get_settings().paper_options_min_days_to_expiry,
-            lots=1,
-            width=HANDOFF_SPREAD_WIDTH,
-        )
-        if planned is None:
-            return LegsOutcome(None, "no listed expiry and strikes fit a bear call spread")
-        expiry = planned.expiry.isoformat()
-        chain = chain_from_entries(
-            await reader.get_option_chain(symbol, expiry), underlying=symbol, expiry=expiry
-        )
-    except Exception as exc:  # a broker error costs the legs, not the hand-off
-        return LegsOutcome(None, f"the option chain could not be read: {exc}")
-    legs = [
-        {
-            "option_type": leg.contract.option_type,
-            "strike": leg.contract.strike,
-            "action": leg.side,
-            "qty": leg.quantity,
-        }
-        for leg in planned.legs
-    ]
-    unpriced = [
-        f"{leg.option_type} {leg.strike:g}"
-        for leg in ground_option_legs(legs, underlying=symbol, expiry=expiry, chain=chain)
-        if not leg.grounded
-    ]
-    if unpriced:
-        return LegsOutcome(None, f"the broker's chain quotes no price for {', '.join(unpriced)}")
-    return LegsOutcome(
-        OptionLegPlan(
-            underlying=symbol,
-            expiry=expiry,
-            legs=legs,
-            chain=chain,
-            source=f"the broker's option chain, read at the hand-off of {day}",
-        ),
-        None,
-    )
+    return await bear_call_spread(reader, symbol, last_price, date.fromisoformat(day))
 
 
 def legs_text(plan: OptionLegPlan) -> str:
@@ -442,6 +373,7 @@ __all__ = [
     "HANDOFF_ACTOR",
     "FAILED_ACTION",
     "HANDOFF_SPREAD_WIDTH",
+    "NO_BROKER",
     "HandoffResult",
     "LegsOutcome",
     "OptionChainReader",

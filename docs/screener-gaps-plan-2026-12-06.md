@@ -243,10 +243,21 @@ option legs; add the weekly format check; keep the 07:30 filter.
   priced from the broker's chain. Without real data it stays `equity` and the audit row says why.
   Details in `docs/orderblock-analysis.md`, phase g10.
 
+### Phase g11 — lint at zero, no stand-in option prices (2026-12-12)
+
+**Done.**
+
+- **Lint:** the 57 ESLint warnings are fixed and CI allows none (`--max-warnings 0`). CI's ruff steps
+  now cover `backend/scripts` as well. How each kind was fixed is in `docs/orderblock-analysis.md`,
+  phase g11.
+- **Option legs:** an options strategy made on the Strategies page gets a real bear call spread on
+  NIFTY from the broker's chain (the same builder as the hand-offs, now in
+  `src/orchestration/option_legs.py`). Without real data it records no legs, says why, and is
+  blocked before paper trading. The placeholder NIFTY legs priced from a stand-in chain are gone.
+
 ### Later
 
 - Upstox streaming (the other half of D1), checkable only against a recorded Upstox session.
-- The 57 ESLint warnings, then CI's limit at 0.
 
 ## 3. Decisions needed before starting
 

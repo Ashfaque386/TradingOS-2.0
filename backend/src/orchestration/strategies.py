@@ -62,7 +62,6 @@ from src.core.config import get_settings
 from src.engine.options_grounding import (
     GroundedLeg,
     ground_option_legs,
-    mock_option_chain,
     naked_options_scan,
 )
 from src.engine.risk.correlation_constraint import (
@@ -210,34 +209,21 @@ async def _next_version_number(db: AsyncSession, strategy_id: uuid.UUID) -> int:
     return result.scalar_one()
 
 
-PLACEHOLDER_UNDERLYING = "NIFTY"
-PLACEHOLDER_EXPIRY = "2026-09-25"
-PLACEHOLDER_SOURCE = "placeholder legs priced from mock_option_chain, not a market chain"
+# What an options-class strategy records when no real legs were given (phase g11: never placeholder
+# legs priced from a stand-in chain).
+NO_LEGS = "no real option chain was read"
 
 
 @dataclass(frozen=True)
 class OptionLegPlan:
-    """Option legs taken from a real chain (the Screener hand-off, phase g10), in place of the
-    placeholder ones: the legs, the chain that priced them and where that chain came from."""
+    """Option legs taken from a real chain (src.orchestration.option_legs): the legs, the chain
+    that priced them and where that chain came from."""
 
     underlying: str
     expiry: str
     legs: list[dict[str, Any]]
     chain: dict[str, Any]
     source: str
-
-
-def _default_option_legs(objective: str) -> list[dict[str, Any]]:
-    """Deterministic fallback legs (no real Options Strategy Agent LLM
-    output parser yet) -- a simple bull call spread, grounded and scanned
-    just like a real proposal would be. Real leg proposals arrive the same
-    way generated code does: via the LLM router, wired in once the
-    Options Strategy Agent's structured-output contract is built out.
-    """
-    return [
-        {"option_type": "CE", "strike": 20100, "action": "sell", "qty": 50},
-        {"option_type": "CE", "strike": 20300, "action": "buy", "qty": 50},
-    ]
 
 
 async def create_version_with_validation(
@@ -284,6 +270,7 @@ async def run_version_in_sandbox(
     sandbox_runtime: SandboxRuntime | None = None,
     scratch_dir: Path | None = None,
     option_plan: OptionLegPlan | None = None,
+    option_legs_reason: str | None = None,
 ) -> StrategyVersion:
     if option_plan is not None and strategy.instrument_class != InstrumentClass.OPTIONS.value:
         raise ValueError("option legs were given for a strategy that is not in the options class")
@@ -320,31 +307,21 @@ async def run_version_in_sandbox(
 
     if strategy.instrument_class == InstrumentClass.OPTIONS.value:
         if option_plan is None:
-            # No real chain was given: the placeholder legs, labelled as such.
-            option_plan = OptionLegPlan(
-                underlying=PLACEHOLDER_UNDERLYING,
-                expiry=PLACEHOLDER_EXPIRY,
-                legs=_default_option_legs(strategy.objective),
-                chain=mock_option_chain(PLACEHOLDER_UNDERLYING, PLACEHOLDER_EXPIRY),
-                source=PLACEHOLDER_SOURCE,
-            )
-        grounded = ground_option_legs(
-            option_plan.legs,
-            underlying=option_plan.underlying,
-            expiry=option_plan.expiry,
-            chain=option_plan.chain,
-        )
-        scan = naked_options_scan(grounded)
-        version.options_legs = {
-            "underlying": option_plan.underlying,
-            "expiry": option_plan.expiry,
-            "chain_source": option_plan.source,
-            "legs": [_leg_to_dict(leg) for leg in grounded],
-            "naked_scan_blocked": scan.blocked,
-            "naked_scan_reasons": scan.reasons,
-        }
-        if scan.blocked:
+            # No legs from a real chain: none are made up. The version records why, and the
+            # naked-options scan's verdict blocks it, as it blocks legs that cannot be grounded.
+            version.options_legs = {
+                "underlying": None,
+                "expiry": None,
+                "chain_source": None,
+                "legs": [],
+                "naked_scan_blocked": True,
+                "naked_scan_reasons": [f"no option legs: {option_legs_reason or NO_LEGS}"],
+            }
             version.sandbox_passed = False
+        else:
+            version.sandbox_passed = _record_option_legs(version, option_plan) and bool(
+                version.sandbox_passed
+            )
 
     # Backtesting once a version has statically validated code and has at
     # least attempted a sandbox run -- regardless of the run's own
@@ -374,8 +351,8 @@ async def remember_code_failure(
     paper result carries a record of whether its data was real.
 
     Deliberately not lessons: the naked-options scan blocking a version (the
-    legs are fixed by `_default_option_legs`, not written by the model, so there
-    is nothing for it to learn), and an infrastructure fault in the sandbox
+    legs come from the broker's chain or are absent, never written by the model,
+    so there is nothing for it to learn), and an infrastructure fault in the sandbox
     (those raise out of `run_version_in_sandbox`; they say nothing about the
     code). At most one lesson per call: a version that failed static validation
     never reached the sandbox."""
@@ -411,6 +388,24 @@ async def remember_code_failure(
     )
 
 
+def _record_option_legs(version: StrategyVersion, plan: OptionLegPlan) -> bool:
+    """Grounds `plan`'s legs on its chain, scans them, and records both on the version. True when
+    the naked-options scan lets them through."""
+    grounded = ground_option_legs(
+        plan.legs, underlying=plan.underlying, expiry=plan.expiry, chain=plan.chain
+    )
+    scan = naked_options_scan(grounded)
+    version.options_legs = {
+        "underlying": plan.underlying,
+        "expiry": plan.expiry,
+        "chain_source": plan.source,
+        "legs": [_leg_to_dict(leg) for leg in grounded],
+        "naked_scan_blocked": scan.blocked,
+        "naked_scan_reasons": scan.reasons,
+    }
+    return not scan.blocked
+
+
 def _leg_to_dict(leg: GroundedLeg) -> dict[str, Any]:
     return {
         "option_type": leg.option_type,
@@ -434,6 +429,7 @@ async def run_strategy_pipeline(
     sandbox_runtime: SandboxRuntime | None = None,
     memory: AgentMemory | None = None,
     option_plan: OptionLegPlan | None = None,
+    option_legs_reason: str | None = None,
 ) -> tuple[Strategy, StrategyVersion]:
     """The synchronous, one-shot "submit an objective, get a strategy back"
     entrypoint (mirrors Phase 2/3's own "create and drive to completion"
@@ -447,8 +443,9 @@ async def run_strategy_pipeline(
     prompt and a failure of the generated code is remembered
     (`remember_code_failure`); without it, nothing changes.
 
-    With `option_plan` (an options-class strategy only), its legs and real chain are grounded and
-    scanned instead of the placeholder legs.
+    An options-class strategy records `option_plan`'s legs, grounded on its real chain and scanned;
+    without one it records no legs, `option_legs_reason` saying why, and is blocked by the scan's
+    verdict (phase g11: no placeholder legs priced from a stand-in chain).
     """
     if option_plan is not None and instrument_class != InstrumentClass.OPTIONS.value:
         raise ValueError("option legs were given for a strategy that is not in the options class")
@@ -460,7 +457,12 @@ async def run_strategy_pipeline(
 
     if version.static_validation_passed:
         version = await run_version_in_sandbox(
-            db, strategy, version, sandbox_runtime=sandbox_runtime, option_plan=option_plan
+            db,
+            strategy,
+            version,
+            sandbox_runtime=sandbox_runtime,
+            option_plan=option_plan,
+            option_legs_reason=option_legs_reason,
         )
 
     await remember_code_failure(memory, objective, version)

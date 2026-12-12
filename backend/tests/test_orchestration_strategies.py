@@ -20,6 +20,7 @@ from src.orchestration.approvals import create_approval_request, decide_approval
 from src.orchestration.strategies import (
     PROMOTION_TRANSITION_TYPE,
     CorrelationConstraintBreachedError,
+    OptionLegPlan,
     create_strategy,
     create_version_with_validation,
     promote_to_paper_trading,
@@ -200,7 +201,11 @@ async def test_rejected_approval_still_blocks_promotion(db_session_factory):
             await promote_to_paper_trading(db, strategy_id)
 
 
-async def test_options_strategy_runs_grounding_and_naked_scan(db_session_factory):
+async def test_an_options_strategy_without_real_legs_records_none_and_is_blocked(
+    db_session_factory,
+):
+    """Phase g11: no placeholder legs priced from a stand-in chain. Without legs from a real chain
+    the version records none, says why, and the scan's verdict blocks it."""
     async with db_session_factory() as db:
         strategy, version = await run_strategy_pipeline(
             db,
@@ -208,11 +213,92 @@ async def test_options_strategy_runs_grounding_and_naked_scan(db_session_factory
             objective="obj",
             instrument_class=InstrumentClass.OPTIONS.value,
             sandbox_runtime=RestrictedProcessSandboxRuntime(),
+            option_legs_reason="no broker is connected",
         )
 
-    assert version.options_legs is not None
-    assert "legs" in version.options_legs
-    assert "naked_scan_blocked" in version.options_legs
+    assert version.static_validation_passed is True
+    assert version.sandbox_result["success"] is True  # the code itself ran
+    assert version.sandbox_passed is False
+    assert version.options_legs == {
+        "underlying": None,
+        "expiry": None,
+        "chain_source": None,
+        "legs": [],
+        "naked_scan_blocked": True,
+        "naked_scan_reasons": ["no option legs: no broker is connected"],
+    }
+
+
+async def test_an_options_strategy_without_a_reason_still_says_why(db_session_factory):
+    async with db_session_factory() as db:
+        _strategy, version = await run_strategy_pipeline(
+            db,
+            name="Spread",
+            objective="obj",
+            instrument_class=InstrumentClass.OPTIONS.value,
+            sandbox_runtime=RestrictedProcessSandboxRuntime(),
+        )
+    assert version.options_legs["naked_scan_reasons"] == [
+        "no option legs: no real option chain was read"
+    ]
+
+
+def _plan(call_prices: dict[float, float | None]) -> OptionLegPlan:
+    return OptionLegPlan(
+        underlying="NIFTY",
+        expiry="2026-12-29",
+        legs=[
+            {"option_type": "CE", "strike": 24300.0, "action": "buy", "qty": 75},
+            {"option_type": "CE", "strike": 24200.0, "action": "sell", "qty": 75},
+        ],
+        chain={
+            "strikes": {
+                strike: {"ce_ltp": price, "pe_ltp": None} for strike, price in call_prices.items()
+            }
+        },
+        source="test chain",
+    )
+
+
+async def test_an_options_strategy_records_real_legs_grounded_on_their_chain(db_session_factory):
+    async with db_session_factory() as db:
+        _strategy, version = await run_strategy_pipeline(
+            db,
+            name="Spread",
+            objective="obj",
+            instrument_class=InstrumentClass.OPTIONS.value,
+            sandbox_runtime=RestrictedProcessSandboxRuntime(),
+            option_plan=_plan({24200.0: 61.5, 24300.0: 30.25}),
+        )
+
+    legs = version.options_legs
+    assert (legs["underlying"], legs["expiry"], legs["chain_source"]) == (
+        "NIFTY",
+        "2026-12-29",
+        "test chain",
+    )
+    assert [
+        (leg["strike"], leg["action"], leg["ltp"], leg["grounded"]) for leg in legs["legs"]
+    ] == [
+        (24300.0, "buy", 30.25, True),
+        (24200.0, "sell", 61.5, True),
+    ]
+    assert legs["naked_scan_blocked"] is False
+    assert version.sandbox_passed is True
+
+
+async def test_real_legs_the_chain_cannot_price_are_blocked(db_session_factory):
+    async with db_session_factory() as db:
+        _strategy, version = await run_strategy_pipeline(
+            db,
+            name="Spread",
+            objective="obj",
+            instrument_class=InstrumentClass.OPTIONS.value,
+            sandbox_runtime=RestrictedProcessSandboxRuntime(),
+            option_plan=_plan({24200.0: 61.5, 24300.0: None}),
+        )
+    assert version.options_legs["naked_scan_blocked"] is True
+    assert version.sandbox_passed is False
 
 
 _VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
