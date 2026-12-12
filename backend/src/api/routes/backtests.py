@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import (
+    BacktestMetricsResponse,
     BacktestRunResponse,
     CompareRunsRequest,
     ComparisonResponse,
@@ -104,7 +105,9 @@ def _run_response(run: BacktestRun) -> BacktestRunResponse:
         end_date=run.end_date,
         status=run.status,
         refusal_reason=run.refusal_reason,
-        metrics=run.metrics,
+        metrics=BacktestMetricsResponse.model_validate(run.metrics)
+        if run.metrics is not None
+        else None,
         daily_returns=run.daily_returns,
         trade_pnls=run.trade_pnls,
         walk_forward_result=run.walk_forward_result,

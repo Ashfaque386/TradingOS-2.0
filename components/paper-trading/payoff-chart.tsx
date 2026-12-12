@@ -41,10 +41,10 @@ export function PayoffChart({ summary, spot = null }: { summary: PayoffSummary; 
         <path d={area} fill="rgba(52,211,153,.16)" clipPath="url(#pt-above)" />
         <path d={area} fill="rgba(251,113,133,.16)" clipPath="url(#pt-below)" />
         <line x1={PAD.left} x2={W - PAD.right} y1={zero} y2={zero} stroke="rgba(255,255,255,.22)" strokeDasharray="3 4" />
-        <path d={line} fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinejoin="round" />
+        <path d={line} fill="none" stroke="var(--ink-text)" strokeWidth="2" strokeLinejoin="round" />
         {summary.breakevens.map((be) => (
           <g key={be}>
-            <circle cx={x(be)} cy={zero} r="3.5" fill="#0a111c" stroke="#fbbf24" strokeWidth="2" />
+            <circle cx={x(be)} cy={zero} r="3.5" fill="var(--background)" stroke="var(--ink-amber)" strokeWidth="2" />
             <text x={x(be)} y={H - 6} textAnchor="middle" fill="var(--ink-amber)" fontSize="10" fontFamily="JetBrains Mono, monospace">
               {Math.round(be)}
             </text>

@@ -249,11 +249,11 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
               <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={40} />
               <YAxis tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
               <Tooltip />
-              <Line type="monotone" dataKey="close" stroke="#e2e8f0" dot={false} strokeWidth={1.5} name="Close" />
-              {overlays.includes('sma') && <Line type="monotone" dataKey="sma" stroke="#22d3ee" dot={false} strokeWidth={1.25} name={`SMA(${used.smaWindow})`} connectNulls={false} />}
-              {overlays.includes('ema') && <Line type="monotone" dataKey="ema" stroke="#c084fc" dot={false} strokeWidth={1.25} name={`EMA(${used.emaSpan})`} connectNulls={false} />}
-              {overlays.includes('bollinger') && <Line type="monotone" dataKey="bollinger_upper" stroke="#fbbf24" dot={false} strokeWidth={1} strokeDasharray="3 3" name="Bollinger Upper" connectNulls={false} />}
-              {overlays.includes('bollinger') && <Line type="monotone" dataKey="bollinger_lower" stroke="#fbbf24" dot={false} strokeWidth={1} strokeDasharray="3 3" name="Bollinger Lower" connectNulls={false} />}
+              <Line type="monotone" dataKey="close" stroke="var(--ink-text)" dot={false} strokeWidth={1.5} name="Close" />
+              {overlays.includes('sma') && <Line type="monotone" dataKey="sma" stroke="var(--ink-cyan-bright)" dot={false} strokeWidth={1.25} name={`SMA(${used.smaWindow})`} connectNulls={false} />}
+              {overlays.includes('ema') && <Line type="monotone" dataKey="ema" stroke="var(--ink-violet)" dot={false} strokeWidth={1.25} name={`EMA(${used.emaSpan})`} connectNulls={false} />}
+              {overlays.includes('bollinger') && <Line type="monotone" dataKey="bollinger_upper" stroke="var(--ink-amber)" dot={false} strokeWidth={1} strokeDasharray="3 3" name="Bollinger Upper" connectNulls={false} />}
+              {overlays.includes('bollinger') && <Line type="monotone" dataKey="bollinger_lower" stroke="var(--ink-amber)" dot={false} strokeWidth={1} strokeDasharray="3 3" name="Bollinger Lower" connectNulls={false} />}
             </LineChart>
           </ChartContainer>
         )}
@@ -267,7 +267,7 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
                 <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
                 <YAxis domain={[0, 100]} tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} />
                 <Tooltip />
-                <Line type="monotone" dataKey="rsi" stroke="#f472b6" dot={false} strokeWidth={1.25} connectNulls={false} />
+                <Line type="monotone" dataKey="rsi" stroke="var(--ink-pink)" dot={false} strokeWidth={1.25} connectNulls={false} />
               </LineChart>
             </ChartContainer>
           )}
@@ -280,9 +280,9 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
                 <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
                 <YAxis tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} />
                 <Tooltip />
-                <Bar dataKey="macd_histogram" fill="#475569" />
-                <Line type="monotone" dataKey="macd" stroke="#22d3ee" dot={false} strokeWidth={1.25} connectNulls={false} />
-                <Line type="monotone" dataKey="macd_signal" stroke="#fbbf24" dot={false} strokeWidth={1.25} connectNulls={false} />
+                <Bar dataKey="macd_histogram" fill="var(--subtle-foreground)" />
+                <Line type="monotone" dataKey="macd" stroke="var(--ink-cyan-bright)" dot={false} strokeWidth={1.25} connectNulls={false} />
+                <Line type="monotone" dataKey="macd_signal" stroke="var(--ink-amber)" dot={false} strokeWidth={1.25} connectNulls={false} />
               </ComposedChart>
             </ChartContainer>
           )}

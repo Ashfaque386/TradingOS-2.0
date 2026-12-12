@@ -191,3 +191,59 @@ async def test_optimize_endpoint_persists_real_sweep(client, make_user):
     body = resp.json()
     assert body["n_trials"] == 6
     assert body["param_importance"] is None or "window" in body["param_importance"]
+
+
+METRIC_FIELDS = {
+    "total_return",
+    "cagr",
+    "sharpe",
+    "max_drawdown",
+    "win_rate",
+    "profit_factor",
+    "num_trades",
+}
+
+
+async def test_metrics_always_carry_every_field_even_when_stored_without_some(
+    client, make_user, db_session_factory
+):
+    """A stored metrics dictionary that lacks a field (a run kept before the field existed, or
+    written by a seed) is served with that field null, and keys outside the set are not served: the
+    Backtests page once crashed formatting a missing `sharpe`."""
+    import uuid
+
+    from sqlalchemy import update
+
+    from src.models.backtest_run import BacktestRun
+
+    await make_user("shape@example.com", "supersecret1", Role.SYSTEM_ADMINISTRATOR)
+    token = await _login(client, "shape@example.com", "supersecret1")
+    headers = {"Authorization": f"Bearer {token}"}
+    version_id = await _create_strategy_version(client, token)
+    bars = _bars()
+    run = (
+        await client.post(
+            "/api/v1/backtests",
+            json={
+                "strategy_version_id": version_id,
+                "symbol": "SHAPESTOCK",
+                "bars": bars,
+                "strategy": "sma_crossover",
+                "as_of": bars[-1]["date"],
+            },
+            headers=headers,
+        )
+    ).json()
+    assert set(run["metrics"]) == METRIC_FIELDS  # a fresh run: every field, as computed
+
+    async with db_session_factory() as db:
+        await db.execute(
+            update(BacktestRun)
+            .where(BacktestRun.id == uuid.UUID(run["id"]))
+            .values(metrics={"win_rate": 0.5, "simulated": True})
+        )
+        await db.commit()
+    served = (await client.get(f"/api/v1/backtests/{run['id']}", headers=headers)).json()
+    assert served["metrics"] == {field: None for field in METRIC_FIELDS} | {"win_rate": 0.5}
+    listed = (await client.get("/api/v1/backtests", headers=headers)).json()
+    assert next(r for r in listed if r["id"] == run["id"])["metrics"]["sharpe"] is None

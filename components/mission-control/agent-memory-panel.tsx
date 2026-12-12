@@ -212,7 +212,7 @@ export function AgentMemoryPanel({
             onChange={(e) => setModel(e.target.value)}
             placeholder={`e.g. ${MODEL_HINTS[provider] ?? 'an embedding model'}`}
             aria-label="Embedding model"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
           />
           <button type="submit" disabled={savingSettings || !provider || !model.trim()} className="button-primary">
             {savingSettings ? <RefreshCw className="size-3 animate-spin" /> : null}
@@ -254,7 +254,7 @@ export function AgentMemoryPanel({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search what the agents remember..."
               aria-label="Memory search"
-              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
             />
             <select
               value={queryKind}
@@ -283,7 +283,7 @@ export function AgentMemoryPanel({
                 onChange={(e) => setNewText(e.target.value)}
                 placeholder="Add a note for the agents to remember..."
                 aria-label="New memory"
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
               />
               <select
                 value={newKind}

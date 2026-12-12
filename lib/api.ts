@@ -1488,6 +1488,8 @@ export type BacktestSignalConfig = {
   source: 'lake' | 'supplied'
 }
 
+// Every field is always present (the API fills a missing one with null: BacktestMetricsResponse);
+// null means not computed, never zero.
 export type BacktestMetrics = {
   total_return: number | null
   cagr: number | null
@@ -1495,7 +1497,7 @@ export type BacktestMetrics = {
   max_drawdown: number | null
   win_rate: number | null
   profit_factor: number | null
-  num_trades: number
+  num_trades: number | null
 }
 export type WalkForwardWindow = {
   train_start: string

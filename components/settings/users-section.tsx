@@ -150,6 +150,7 @@ export function UsersSection() {
                       </td>
                       <td>
                         <select
+                          className="rounded border bg-transparent px-1.5 py-1"
                           aria-label={`Role of ${u.email}`}
                           value={u.role}
                           disabled={busy}

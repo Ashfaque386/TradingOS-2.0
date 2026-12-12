@@ -673,6 +673,21 @@ class RunBacktestFromLakeRequest(BaseModel):
         return self
 
 
+class BacktestMetricsResponse(BaseModel):
+    """A run's metrics, always with every field (src.engine.backtest.engine.BacktestMetrics): a
+    stored dictionary that lacks one (a run kept before a field existed, or written by a seed or
+    another path) reads as null for it, never as a missing key. None means not computed, never 0.
+    Keys outside these are not served."""
+
+    total_return: float | None = None
+    cagr: float | None = None
+    sharpe: float | None = None
+    max_drawdown: float | None = None
+    win_rate: float | None = None
+    profit_factor: float | None = None
+    num_trades: int | None = None
+
+
 class BacktestRunResponse(BaseModel):
     id: uuid.UUID
     strategy_version_id: uuid.UUID
@@ -681,7 +696,7 @@ class BacktestRunResponse(BaseModel):
     end_date: date_type
     status: str
     refusal_reason: str | None
-    metrics: dict[str, Any] | None
+    metrics: BacktestMetricsResponse | None
     daily_returns: list[Any] | None
     trade_pnls: list[float] | None
     walk_forward_result: dict[str, Any] | None

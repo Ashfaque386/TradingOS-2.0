@@ -245,10 +245,11 @@ export function build(css) {
   const out = postcss.root()
   const layer = postcss.atRule({ name: 'layer', params: 'base' })
   out.append(layer)
-  // Every --ink-* token in globals.css's :root is text set inline by a component: converted like text.
+  // Every --ink-* and --chart-* token in globals.css's :root colours text or a chart series set inline
+  // by a component: converted like text.
   const inks = {}
   source.walkRules(/^\s*:root\s*$/, (rule) => {
-    rule.walkDecls(/^--ink-/, (d) => {
+    rule.walkDecls(/^--(ink|chart)-/, (d) => {
       inks[d.prop] = convert(d.value, 'ink')
     })
   })

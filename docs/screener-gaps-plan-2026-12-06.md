@@ -195,6 +195,22 @@ not shipped: a contrast audit found light mode unreadable across most of the con
 measured text elements under AA, against 113 in dark), because the console's own styles are
 dark-only. Details and numbers are in `docs/orderblock-analysis.md`, phase g7.
 
+### Phase g8 — follow-ups from g7: graphics contrast, backtest metrics (2026-12-12)
+
+**Done.** Console-wide rather than Screener work, picked from what g7 turned up.
+
+- **Graphics, controls and focus at WCAG AA (1.4.11, 2.4.7).** `e2e/contrast-graphics.spec.ts`
+  measures, in both modes on 20 pages, chart marks (lines and solid fills; gridlines, axes and
+  translucent areas left out), the boundary of every form control (its border or fill, or the box
+  its wrapper draws), and the focus indicator of the first 12 tab stops, all at 3:1. Fixed:
+  `--chart-1` to `--chart-5` were never defined, so Recharts series drew black (Mission Control's task
+  trend, the Backtests equity curve); form controls had 10% white borders (about 1.3:1), now
+  `--control-border` through one unlayered rule; three borderless inputs in the agent memory panel and
+  the Users table's role select got a box; chart line colours moved to palette tokens.
+- **Backtest metrics with a fixed shape.** The API's `metrics` was a free-form dictionary; a run stored
+  with a partial one (the go-live seed writes `{"win_rate": 0.5}`) crashed the Backtests page.
+  `BacktestMetricsResponse` always carries every field, null when missing.
+
 ### Later
 
 - P5, only if you decide the trading layer should honour special sessions.

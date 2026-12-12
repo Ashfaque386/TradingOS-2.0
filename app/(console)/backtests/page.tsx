@@ -123,7 +123,7 @@ export default function BacktestsPage() {
     ['Max Drawdown', fmtPct(metrics.max_drawdown)],
     ['Win Rate', fmtPct(metrics.win_rate)],
     ['Profit Factor', fmtNum(metrics.profit_factor)],
-    ['Trades', String(metrics.num_trades)],
+    ['Trades', metrics.num_trades === null ? '—' : String(metrics.num_trades)],
   ] : []
   const source = selectedRun ? sourceNote(selectedRun.data_source ?? 'unknown') : null
   const wfSummary = selectedRun?.walk_forward_result ? walkForwardSummary(selectedRun.walk_forward_result) : null
@@ -162,7 +162,7 @@ export default function BacktestsPage() {
       <div className="metrics-grid">{metricCards.map(([name, value]) => <article className="backtest-metric" key={name}><span>{name}</span><strong>{value}</strong></article>)}</div>
       <div className="backtest-main-grid">
         <Panel title="Equity curve" eyebrow="DAILY RETURNS, COMPOUNDED" className="equity-panel">
-          {curve.length === 0 ? <p className="p-4 text-xs text-muted-foreground">No daily-return series recorded for this run.</p> : <ChartContainer config={{ equity: { label: 'Equity', color: 'var(--chart-1)' } }} className="h-[260px] w-full px-2"><AreaChart data={curve} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}><CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} /><XAxis dataKey="date" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip /><Area type="monotone" dataKey="equity" stroke="var(--color-equity)" fill="var(--color-equity)" fillOpacity={.18} /></AreaChart></ChartContainer>}
+          {curve.length === 0 ? <p className="p-4 text-xs text-muted-foreground">No daily-return series recorded for this run.</p> : <ChartContainer config={{ equity: { label: 'Equity', color: 'var(--chart-1)' } }} className="h-[260px] w-full px-2"><AreaChart data={curve} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}><CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} /><XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip /><Area type="monotone" dataKey="equity" stroke="var(--color-equity)" fill="var(--color-equity)" fillOpacity={.18} /></AreaChart></ChartContainer>}
         </Panel>
         <Panel title="Monte Carlo stress" eyebrow={selectedRun.monte_carlo_result ? `${selectedRun.monte_carlo_result.n_paths.toLocaleString('en-IN')} PATHS` : 'NOT RUN'} className="monte-panel">
           {selectedRun.monte_carlo_result ? (

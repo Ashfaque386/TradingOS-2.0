@@ -29,7 +29,12 @@
         --ink-red: #a7242f;
         --ink-amber: #6f5310;
         --ink-green: #176635;
-        --ink-emerald: #116547
+        --ink-emerald: #116547;
+        --chart-1: #15606c;
+        --chart-2: #a7242f;
+        --chart-3: #7638ab;
+        --chart-4: #6f5310;
+        --chart-5: #116547
     }
     [data-palette='light'] {
         --color-white: #0f172a;
