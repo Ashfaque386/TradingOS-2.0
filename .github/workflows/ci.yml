@@ -222,9 +222,27 @@ jobs:
       # bumped, or the finding is acknowledged with an explicit
       # `--ignore-vuln <ID>` here, with the reason beside it. It also blocks
       # the image jobs, which `need` this one.
+      #
+      # Acknowledged 2026-12-12 (operator's decision): four advisories against
+      # orjson 3.13.0, published after 2026-12-08, none with a fixed release.
+      #   PYSEC-2026-4404 / CVE-2026-111186  dumps(): list/tuple heap overflow
+      #   PYSEC-2026-4406 / CVE-2026-120506  dumps(): nested-array heap overflow
+      #   PYSEC-2026-4403 / CVE-2026-111182  loads(): key-hash collision
+      #   PYSEC-2026-4405 / CVE-2026-111189  loads(): released memoryview
+      # 3.13.0 is the newest release, and langgraph-sdk needs orjson>=3.11.5
+      # (inside the affected range), so it can be neither bumped nor
+      # downgraded. Our code never imports it; it comes in through
+      # langgraph-sdk and langsmith, which both require it. REMOVE these four
+      # flags as soon as orjson publishes a fixed version, and bump the pin in
+      # requirements.txt.
       - name: pip-audit
         working-directory: backend
-        run: pip-audit
+        run: >-
+          pip-audit
+          --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4406
+          --ignore-vuln PYSEC-2026-4403
+          --ignore-vuln PYSEC-2026-4405
 
       # Two coverage gates. The global floor (85, set 2026-10-13 against a
       # measured 87.1%) catches broad erosion; scripts/check_coverage.py then
