@@ -9,10 +9,13 @@ every response carries the disclaimer.
 - GET /screener/overview: the market map, breadth and sectors of the latest board.
 - GET /screener/symbol/{symbol}: one stock's bars, order blocks, structure, liquidity, levels and
   score: today's session while one is screened, else the last kept session.
+- GET /screener/feed-quality: for the last kept sessions, how the bars built during the session
+  compared with the official candles (`bar_check`), and how many samples each feed gave.
 
 With nothing ever screened, the boards are empty and `live` is false: no price is ever made up.
 """
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -22,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import (
     ScreenerBoardResponse,
+    ScreenerFeedQualityResponse,
     ScreenerOverviewResponse,
     ScreenerStatusResponse,
     ScreenerSymbolResponse,
@@ -41,7 +45,7 @@ from src.orchestration.screener_minute import (
 
 router = APIRouter(prefix="/screener", tags=["screener"])
 
-for _path in ("status", "board", "overview", "symbol/{symbol}"):
+for _path in ("status", "board", "overview", "symbol/{symbol}", "feed-quality"):
     register_policy("GET", f"/api/v1/screener/{_path}", roles=list(Role))
 
 
@@ -64,6 +68,15 @@ def _is_live(snapshot: dict[str, Any] | None) -> bool:
 @router.get("/status", response_model=ScreenerStatusResponse)
 async def screener_status(_user: User = Depends(require_role)) -> ScreenerStatusResponse:
     return _status()
+
+
+@router.get("/feed-quality", response_model=ScreenerFeedQualityResponse)
+async def screener_feed_quality(_user: User = Depends(require_role)) -> ScreenerFeedQualityResponse:
+    # Session files are large (every stock's minute bars): read off the event loop.
+    sessions = await asyncio.to_thread(get_minute_screener().store.feed_checks)
+    return ScreenerFeedQualityResponse.model_validate(
+        {"sessions": sessions, "disclaimer": DISCLAIMER}
+    )
 
 
 @router.get("/board", response_model=ScreenerBoardResponse)

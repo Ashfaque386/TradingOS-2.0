@@ -971,8 +971,10 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
 - **`bar_check`** (`agreement` in `src/engine/screener/bar_builder.py`). At each close, before the
   official candles replace the sampled bars, the two are compared per minute: the share of highs and
   lows caught exactly (within half a paisa) and the mean and largest gap, in percent of the official
-  close. It is kept in the session file with the sample count of each feed, and logged. It changes
-  no bar and no score; it is the evidence D1 asked for, from every session from now on.
+  close. It is logged and kept with the sample count of each feed: in g6 only in the day's final
+  board (the snapshot file, pruned after 90 days), since phase g7 in the session file too, which is
+  never pruned and is backed up nightly. It changes no bar and no score; it is the evidence D1
+  asked for, from every session from now on.
 - **The live check** (`scripts/record_kite_stream.py`, logic in `src/data/kite_stream_recording.py`).
   Records the stream for chosen stocks and their futures to a JSON-lines file (each message's
   arrival time and bytes; never a credential), then reports tick gaps per instrument, whether the
@@ -993,6 +995,54 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
   (every trade or snapshots); whether full-mode futures ticks carry OI (O5); whether a stale token
   is refused at the handshake with 401/403 or later with a text error. Every test frame is built
   from the published layout, not recorded. Upstox streaming is not built.
+
+
+### Phase g7 — feed quality on screen, the audit-exception watcher; P4 held back (2026-12-12)
+
+- **Feed quality** (Screener > Method, the **Feed quality** panel). Each kept session's `bar_check`,
+  newest first (the last 25), with the samples each feed gave, the share of minutes whose high and
+  low were caught exactly, and the mean and largest gaps; above it, the same measures per feed
+  (quotes, the stream, or both), weighted by the minutes compared, so a streamed session can be set
+  against the polled ones. A backfilled session or one rebuilt after a restart has nothing to
+  compare and says so. `GET /api/v1/screener/feed-quality` (every role; read only). It reads the
+  session files on a worker thread and parses each once per change (keyed by modification time and
+  size), since a session file holds every stock's minute bars.
+  - *A g6 gap closed:* `bar_check` was documented as kept in the session file but was only in the
+    day's final board (the snapshot file, pruned after 90 days). `save_session` now stores it, so it
+    is never pruned and is in the nightly backup. Sessions kept before this show "Kept before this
+    check existed".
+- **The audit-exception watcher.** `backend/scripts/check_audit_exceptions.py` reads the
+  `--ignore-vuln` IDs from the `pip-audit` step in `ci.yml` (that file stays the one list) and checks
+  each against a `pip-audit -f json` report: still reported with no fix (the exception stands), a fix
+  released (bump, then remove the flag), or no longer reported (remove the flag). The
+  `audit-exceptions` job runs it on the weekly schedule and on a manual run only; nothing `needs` it,
+  so it never blocks a push or the images, and a failed scheduled run is the signal. On 2026-12-12
+  all four orjson exceptions still stand.
+- **P4 (light/dark switch): built, tested, not shipped.** The switch itself works: a System / Dark /
+  Light mode over the existing palettes (Light is the Light palette, Dark the last dark palette
+  picked; earlier saved palettes keep working), a nonce-carrying `<head>` script that applies the
+  saved choice before the first paint (checked with every script bundle refused), a sun/moon button,
+  and the command palette. It was held back because a contrast audit of 18 pages in both modes
+  (every visible text element against the opaque background behind it, at 1280 px, as the admin
+  user) found light mode unreadable outside its own tokens: 547 of 1,179 measured text elements
+  under WCAG AA in light, against 113 in dark. Examples: the sidebar's links (2.7:1), the Settings
+  sections (1.03:1), and the Overview hero, which stays a dark card with dark text. The cause is
+  the console's dark-only design: about 1,460 hard-coded colours in `app/globals.css` and about 160
+  light-on-dark text classes (`text-cyan-300`, `text-rose-200` and the like) in the components. The
+  token check (`e2e/screener-logic.spec.ts`) passes because it measures the tokens, not what the
+  pages draw. A further 1,230 text elements sit on gradients or images and were not measured;
+  disabled controls, which WCAG exempts, were counted, so both totals are a little high. The
+  Light palette has been selectable from the palette menu all along with the same result; the
+  switch would only make it easier to reach. Whether to make light mode AA across the console
+  (about a week) is the operator's decision.
+  - *Also found, in dark mode (before this phase):* muted labels at 3.7–4.2:1 on the Paper Desk
+    (59 elements) and Settings (17), under the 4.5:1 the Phase 14 pass aimed for.
+- **Tests:** the session file keeps the check, and a recovered session's says nothing was
+  compared; `feed_checks` (newest first, the limit, an unreadable file left out, the cache);
+  the route for every role and its 401; `tests/test_check_audit_exceptions.py` (the IDs read from
+  ci.yml, each verdict, an alias match, an unreadable report fails); the logic spec
+  `e2e/screener-feed-quality-logic.spec.ts` (rows, reasons, the weighted summary); and the Screener
+  page spec (the fixture session's row says why it has no numbers).
 
 ---
 

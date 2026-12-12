@@ -35,11 +35,15 @@ whose exchange timestamp is more than 2 minutes old is not taken as a new sample
 
 **How close the bars came (`bar_check`).** At every close, before the official candles replace the
 sampled bars, the two are compared minute by minute and the result is kept in the session file
-(`final.bar_check`) with the number of samples each feed gave: the share of minutes whose high and
+(`bar_check`, and in the day's final board) with the number of samples each feed gave: the share of
+minutes whose high and
 low were caught exactly (within half a paisa), and the mean and largest gap, as a percent of the
 official close, by which the official high was above the sampled one or the official low below it.
 A sampled extreme beyond the official one counts as not exact with a gap of zero. It measures the
-feed; it changes no bar and no score.
+feed; it changes no bar and no score. The **Feed quality** panel below this page lists it for the
+last 25 kept sessions, with the same measures per feed weighted by the minutes compared. A session
+downloaded from the official candles (backfilled) or rebuilt after a restart has nothing to compare
+and says so.
 
 ## 2. Building blocks
 

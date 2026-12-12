@@ -159,15 +159,17 @@ token is refused at the handshake. Do this on a day after the first session went
      trade; about 1 s or more is a snapshot feed).
    - `bars.all`: the share of minutes whose high and low the stream caught exactly, and the mean
      and largest gap to the official candle, in percent of the price. Compare with the
-     `bar_check` of a polled session (the session file's `final.bar_check`).
+     `bar_check` of a polled session (Screener > Method, **Feed quality**, or the session file's
+     `bar_check`).
 3. **Keep the evidence.** Copy `kite-rec.jsonl`, `kite-rec.official.json` and
    `kite-rec.report.json` out of the container and send them back: committed under
    `backend/tests/fixtures/kite_stream/`, they make `tests/test_kite_stream_recorded.py` replay the
    real bytes on every CI run.
 4. **Only then, try the feed.** Settings > Operating values > `screener_feed`: **streaming**. The
    status line should say "live stream (Zerodha)" within a few seconds of the next sweep; switch back
-   to **polling** at any time, and the stream closes at once. After the close, the session file's
-   `final.bar_check.samples` shows how many samples each feed gave.
+   to **polling** at any time, and the stream closes at once. After the close, Screener > Method,
+   **Feed quality**, shows that session against the polled ones: the samples each feed gave, and
+   how often the high and low were caught exactly.
 
 ## Record
 

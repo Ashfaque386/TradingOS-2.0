@@ -1045,6 +1045,8 @@
   .screener-table th { padding: .45rem .5rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font: 600 .62rem 'JetBrains Mono', monospace; letter-spacing: .06em; text-align: left; text-transform: uppercase; white-space: nowrap; }
   .screener-table td { padding: .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
   .screener-table tr:last-child td { border-bottom: 0; }
+  .screener-table tbody th { padding: .5rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-family: inherit; font-size: .74rem; font-weight: 600; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+  .screener-table tr:last-child th { border-bottom: 0; }
   .screener-table .num { text-align: right; }
   .screener-table a { color: var(--foreground); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border); }
   .screener-table a:hover, .screener-table a:focus-visible { text-decoration-color: currentColor; }

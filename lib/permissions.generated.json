@@ -545,6 +545,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/screener/feed-quality": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/screener/journal": [
     "PortfolioManager",
     "ReadOnlyAuditor",

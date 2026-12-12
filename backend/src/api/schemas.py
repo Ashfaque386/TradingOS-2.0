@@ -2433,6 +2433,34 @@ class ScreenerStatusResponse(BaseModel):
     disclaimer: str
 
 
+class ScreenerBarCheckResponse(BaseModel):
+    """How one session's in-session bars compared with the official candles that replaced them
+    (`agreement`, src/engine/screener/bar_builder.py). Shares and gaps are None when no minute was
+    compared (a session recovered after a restart has no in-session bars)."""
+
+    samples: dict[str, int]  # samples fed to the bar builders, by feed: polling, streaming
+    minutes: int
+    high_exact_share: float | None
+    low_exact_share: float | None
+    high_gap_pct_mean: float | None
+    low_gap_pct_mean: float | None
+    high_gap_pct_max: float | None
+    low_gap_pct_max: float | None
+
+
+class ScreenerFeedCheckResponse(BaseModel):
+    day: str
+    recovered: bool
+    backfilled: bool  # downloaded official candles: never had in-session bars, so no check
+    stocks: int
+    bar_check: ScreenerBarCheckResponse | None  # None: backfilled, or kept before phase g6
+
+
+class ScreenerFeedQualityResponse(BaseModel):
+    sessions: list[ScreenerFeedCheckResponse]  # newest first, the last 25 kept sessions at most
+    disclaimer: str
+
+
 class ScreenerBoardRowResponse(BaseModel):
     rank: int
     previous_rank: int | None  # None: not on this board a minute before

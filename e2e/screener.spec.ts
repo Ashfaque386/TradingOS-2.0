@@ -194,6 +194,19 @@ test('the method page is the method document, tables and all', async ({ page }) 
   await expect(page.getByRole('region', { name: /^Table: Measure, Definition/ })).toContainText('Rank IC')
 })
 
+test('the method page shows each kept session\'s feed check, and says why the fixture has none', async ({ page }) => {
+  // Phase g7: the bar_check kept with each session. The fixture session was built after the close with
+  // no in-session samples, so there was nothing to compare: the row says so instead of showing numbers.
+  await login(page, E2E_USERS.auditor)
+  await page.goto('/screener/method')
+  const panel = page.getByTestId('feed-quality')
+  await expect(panel.getByRole('heading', { level: 2, name: 'Feed quality' })).toBeVisible()
+  const row = panel.getByRole('row', { name: new RegExp(formatDay(seed.day)) })
+  await expect(row).toContainText('No samples')
+  await expect(row).toContainText('No minute was both sampled and in the official candles.')
+  await expect(panel.getByRole('region', { name: 'Feed quality by session, scrolls sideways' })).toBeVisible()
+})
+
 test('the journal: add a trade linked to the board, close it, see its charges and net on the calendar, remove it', async ({ page }) => {
   await removeJournalResidue()
   await login(page, E2E_USERS.pm)

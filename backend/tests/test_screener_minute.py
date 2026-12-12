@@ -270,6 +270,9 @@ async def test_after_the_close_the_official_candles_make_the_final_board_and_are
     kept = store.last_session()
     assert kept is not None and kept["day"] == DAY.isoformat()
     assert len(kept["bars"]["UPCO"]) == len(_sessions()["UPCO"])
+    # how the sampled bars compared with the official candles is kept with the session (phase g7)
+    assert kept["bar_check"] == final["bar_check"]
+    assert kept["bar_check"]["samples"]["polling"] > 0 and kept["bar_check"]["minutes"] > 0
     assert kept["closing_oi"]["UPCO"] == 2 * (1_000_000.0 + 1000.0 * 69)
     # each sampled minute keeps its futures OI (near + next) for the validation replay; the
     # minutes only the official candles have carry none
@@ -330,6 +333,8 @@ async def test_a_restart_after_the_close_recovers_the_final_board_once(
     assert screener.status.state == "closed"
     kept = screener.store.last_session()
     assert kept is not None and kept["day"] == DAY.isoformat() and kept["recovered"] is True
+    # no in-session bars after a restart: nothing was compared, and the check says so
+    assert kept["bar_check"]["minutes"] == 0 and kept["bar_check"]["high_exact_share"] is None
     # closing OI from one quote call; the halted stock had no quote, so it has none (not a guess)
     assert set(kept["closing_oi"]) == {"UPCO", "DOWNCO", "CHOPCO"}
 
@@ -633,7 +638,7 @@ async def test_the_api_serves_the_live_board_overview_and_a_stocks_detail(
 
 
 async def test_the_screener_api_needs_a_signed_in_user(client, fresh_screener):
-    for path in ("status", "board", "overview", "symbol/UPCO"):
+    for path in ("status", "board", "overview", "symbol/UPCO", "feed-quality"):
         assert (await client.get(f"/api/v1/screener/{path}")).status_code == 401
 
 
@@ -748,3 +753,78 @@ async def test_the_minute_job_does_nothing_while_the_screener_is_not_running(tmp
         assert redis.values == {}
     finally:
         reset_minute_screener(None)
+
+
+# ---- feed quality: each kept session's bar_check (phase g7) ----
+
+CHECK = {
+    "samples": {"polling": 900, "streaming": 0},
+    "minutes": 74,
+    "high_exact_share": 0.6,
+    "low_exact_share": 0.55,
+    "high_gap_pct_mean": 0.02,
+    "low_gap_pct_mean": 0.03,
+    "high_gap_pct_max": 0.2,
+    "low_gap_pct_max": 0.25,
+}
+
+
+def test_feed_checks_list_the_kept_sessions_newest_first_and_name_what_has_no_check(tmp_path):
+    store = ScreenerStore(tmp_path)
+    bars = {"UPCO": _sessions()["UPCO"][:3]}
+    store.save_session(DAY - timedelta(days=2), bars, {}, {}, backfilled=True)
+    store.save_session(DAY - timedelta(days=1), bars, {}, {}, bar_check=CHECK)
+    store.save_session(DAY, bars, {}, {}, recovered=True, bar_check={**CHECK, "minutes": 0})
+    (tmp_path / "sessions" / "2026-11-30.json").write_text("{ not json")
+    checks = store.feed_checks()
+    assert [c["day"] for c in checks] == [
+        DAY.isoformat(),
+        (DAY - timedelta(days=1)).isoformat(),
+        (DAY - timedelta(days=2)).isoformat(),
+    ]  # the unreadable file is left out (and logged), not guessed at
+    assert checks[0]["recovered"] is True and checks[0]["bar_check"]["minutes"] == 0
+    assert checks[1]["bar_check"] == CHECK and checks[1]["stocks"] == 1
+    assert checks[2]["backfilled"] is True and checks[2]["bar_check"] is None
+    assert [c["day"] for c in store.feed_checks(limit=1)] == [DAY.isoformat()]
+
+
+def test_feed_checks_parse_a_session_file_once_until_it_changes(tmp_path, monkeypatch):
+    store = ScreenerStore(tmp_path)
+    store.save_session(DAY, {"UPCO": _sessions()["UPCO"][:3]}, {}, {}, bar_check=CHECK)
+    parsed: list[str] = []
+    real_loads = json.loads
+
+    def counting_loads(text: str, *args: Any, **kwargs: Any) -> Any:
+        parsed.append("x")
+        return real_loads(text, *args, **kwargs)
+
+    monkeypatch.setattr(sm.json, "loads", counting_loads)
+    store.feed_checks()
+    store.feed_checks()
+    assert len(parsed) == 1
+    store.save_session(DAY, {"UPCO": _sessions()["UPCO"][:4]}, {}, {}, bar_check=None)
+    assert store.feed_checks()[0]["bar_check"] is None and len(parsed) == 2
+
+
+def test_feed_checks_of_an_empty_store_are_empty(tmp_path):
+    assert ScreenerStore(tmp_path).feed_checks() == []
+
+
+async def test_the_api_serves_the_feed_checks_to_every_role(client, viewer, fresh_screener):
+    assert (await client.get("/api/v1/screener/feed-quality", headers=viewer)).json() == {
+        "sessions": [],
+        "disclaimer": DISCLAIMER,
+    }
+    fresh_screener.store.save_session(
+        DAY, {"UPCO": _sessions()["UPCO"][:3]}, {}, {}, bar_check=CHECK
+    )
+    body = (await client.get("/api/v1/screener/feed-quality", headers=viewer)).json()
+    assert body["sessions"] == [
+        {
+            "day": DAY.isoformat(),
+            "recovered": False,
+            "backfilled": False,
+            "stocks": 1,
+            "bar_check": CHECK,
+        }
+    ]

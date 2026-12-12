@@ -234,7 +234,8 @@ jobs:
       # downgraded. Our code never imports it; it comes in through
       # langgraph-sdk and langsmith, which both require it. REMOVE these four
       # flags as soon as orjson publishes a fixed version, and bump the pin in
-      # requirements.txt.
+      # requirements.txt. The weekly `audit-exceptions` job below fails when that
+      # day comes (scripts/check_audit_exceptions.py).
       - name: pip-audit
         working-directory: backend
         run: >-
@@ -560,6 +561,38 @@ jobs:
       # as in the e2e job so a rule broken in lib/ fails in about a minute.
       - name: Logic specs
         run: pnpm run test:logic
+
+  # Whether the advisories the pip-audit step above ignores are still worth ignoring
+  # (backend/scripts/check_audit_exceptions.py): fails when one has a fixed release, or is no longer
+  # reported, and says what to do. Weekly and on a manual run only, and nothing `needs` it, so it never
+  # blocks a push or the images; a failed scheduled run is how it gets noticed.
+  audit-exceptions:
+    name: pip-audit exceptions still needed
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/requirements.txt
+
+      - name: Install backend (+ dev extras, for pip-audit)
+        working-directory: backend
+        run: python -m pip install --upgrade pip && pip install -c requirements.txt ".[dev]"
+
+      # pip-audit exits non-zero whenever it reports anything, ignored advisories included; the
+      # check below reads the report and fails only on an exception that is no longer needed (or a
+      # report that is missing or unreadable).
+      - name: Review the ignored advisories
+        working-directory: backend
+        run: |
+          pip-audit -f json -o audit.json || true
+          python scripts/check_audit_exceptions.py audit.json
 
   # Docker images (docs/phase20-old-vs-new-comparison.md item 30). Every run
   # builds both images, so a broken Dockerfile fails here rather than the next

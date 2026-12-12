@@ -2444,6 +2444,32 @@ export type ScreenerStatus = {
   last_tick_at: string | null
   disclaimer: string
 }
+// One session's comparison of the in-session bars with the official candles (bar_check). The shares and
+// gaps are null when no minute was compared (a session recovered after a restart).
+export type ScreenerBarCheck = {
+  samples: Record<string, number>
+  minutes: number
+  high_exact_share: number | null
+  low_exact_share: number | null
+  high_gap_pct_mean: number | null
+  low_gap_pct_mean: number | null
+  high_gap_pct_max: number | null
+  low_gap_pct_max: number | null
+}
+export type ScreenerFeedCheck = {
+  day: string
+  recovered: boolean
+  // Downloaded official candles: never had in-session bars, so never a check
+  backfilled: boolean
+  stocks: number
+  // null: backfilled, or kept before the check existed
+  bar_check: ScreenerBarCheck | null
+}
+export type ScreenerFeedQuality = {
+  // Newest first, the last 25 kept sessions at most
+  sessions: ScreenerFeedCheck[]
+  disclaimer: string
+}
 export type ScreenerBoardRow = {
   rank: number
   // null: not on this board a minute before
@@ -2562,6 +2588,8 @@ export type ScreenerSymbol = {
 export const getScreenerStatus = () => apiGet<ScreenerStatus>('/api/v1/screener/status')
 export const getScreenerBoard = () => apiGet<ScreenerBoard>('/api/v1/screener/board')
 export const getScreenerOverview = () => apiGet<ScreenerOverview>('/api/v1/screener/overview')
+// How each kept session's bars, built during the session, compared with the official candles.
+export const getScreenerFeedQuality = () => apiGet<ScreenerFeedQuality>('/api/v1/screener/feed-quality')
 export const getScreenerSymbol = (symbol: string) =>
   apiGet<ScreenerSymbol>(`/api/v1/screener/symbol/${encodeURIComponent(symbol)}`)
 

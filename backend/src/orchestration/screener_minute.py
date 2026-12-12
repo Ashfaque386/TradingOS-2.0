@@ -173,6 +173,9 @@ class ScreenerStore:
 
     def __init__(self, root: Path):
         self.root = root
+        # Each session file's feed check, by file and its (mtime, size): a session file holds every
+        # stock's minute bars, so it is parsed once per change, not on every request.
+        self._checks: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
 
     def _session_path(self, day: date) -> Path:
         return self.root / "sessions" / f"{day.isoformat()}.json"
@@ -212,6 +215,7 @@ class ScreenerStore:
         *,
         recovered: bool = False,
         backfilled: bool = False,
+        bar_check: dict[str, Any] | None = None,
     ) -> None:
         path = self._session_path(day)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -219,6 +223,9 @@ class ScreenerStore:
             "day": day.isoformat(),
             "recovered": recovered,
             "backfilled": backfilled,
+            # How the in-session bars compared with the official candles (close_session); None
+            # for a backfilled session, which never had in-session bars.
+            "bar_check": bar_check,
             "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
             "closing_oi": closing_oi,
             "blocks": {s: [asdict(b) for b in rows] for s, rows in blocks.items()},
@@ -227,6 +234,37 @@ class ScreenerStore:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload), encoding="utf-8")
         tmp.replace(path)
+
+    def feed_checks(self, limit: int = STORED_SESSIONS) -> list[dict[str, Any]]:
+        """The kept sessions' feed checks, newest first: day, recovered, backfilled and
+        `bar_check` (None where the session has none: backfilled, or kept before phase g6)."""
+        folder = self.root / "sessions"
+        if not folder.is_dir():
+            return []
+        out: list[dict[str, Any]] = []
+        for path in sorted(folder.glob("*.json"), reverse=True)[:limit]:
+            try:
+                stat = path.stat()
+                key = (stat.st_mtime_ns, stat.st_size)
+                held = self._checks.get(path.name)
+                if held is None or held[0] != key:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    held = (
+                        key,
+                        {
+                            "day": payload.get("day", path.stem),
+                            "recovered": bool(payload.get("recovered", False)),
+                            "backfilled": bool(payload.get("backfilled", False)),
+                            "stocks": len(payload.get("bars", {})),
+                            "bar_check": payload.get("bar_check"),
+                        },
+                    )
+                    self._checks[path.name] = held
+            except (OSError, ValueError):
+                logger.warning("screener.session_file_unreadable", file=path.name)
+                continue
+            out.append(dict(held[1]))
+        return out
 
     def last_session(self) -> dict[str, Any] | None:
         stored = self.sessions_before(date.max, limit=1)
@@ -967,7 +1005,15 @@ class MinuteScreener:
             blocks[member.symbol] = [b for b in analysis.blocks if b.mitigated_at is None]
             if state.oi_now:
                 closing_oi[member.symbol] = state.oi_now
-        self.store.save_session(day, bars, closing_oi, blocks, baselines, recovered=recovered)
+        self.store.save_session(
+            day,
+            bars,
+            closing_oi,
+            blocks,
+            baselines,
+            recovered=recovered,
+            bar_check=final["bar_check"],
+        )
         self._closed_day = day
         logger.info("screener.session_kept", day=day.isoformat(), symbols=len(bars))
         return final
