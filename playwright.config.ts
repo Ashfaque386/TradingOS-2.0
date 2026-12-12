@@ -9,6 +9,8 @@ import { defineConfig, devices } from '@playwright/test'
 // `docker compose up`. baseURL/API port here must match e2e/README.md.
 export default defineConfig({
   testDir: './e2e',
+  // Puts config/tradingos.config.json back as it was before the run (the gateway specs edit it).
+  globalSetup: './e2e/global-setup.ts',
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
