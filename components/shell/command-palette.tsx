@@ -9,6 +9,8 @@ import {
   Bot,
   CornerDownLeft,
   Palette,
+  Moon,
+  Sun,
   Search,
   ShieldCheck,
   SquareArrowOutUpRight,
@@ -17,6 +19,7 @@ import { useAuth } from '@/components/auth/auth-provider'
 import { useFocusTrap } from '@/lib/use-focus-trap'
 import { type SearchEntity, navFor } from '@/lib/search-index'
 import { PALETTES, usePreferences } from '@/components/providers/preferences-provider'
+import { THEME_MODES, modeLabel } from '@/lib/theme'
 import { getAgents, isAuthenticated, listOrders, listStrategies } from '@/lib/api'
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'tradingos:open-command-palette'
@@ -36,7 +39,7 @@ const kindGroup = { strategy: 'Strategies', order: 'Orders', agent: 'Agents' } a
 
 export function CommandPalette() {
   const router = useRouter()
-  const { powerSave, togglePowerSave, setPalette, palette } = usePreferences()
+  const { powerSave, togglePowerSave, setPalette, palette, mode, setMode } = usePreferences()
   const { role } = useAuth()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -120,8 +123,21 @@ export function CommandPalette() {
       },
     }))
 
-    return [...actions, ...nav, ...entityCommands, ...themes]
-  }, [powerSave, palette, go, togglePowerSave, setPalette, close, entities, role])
+    const modes: Command[] = THEME_MODES.map((option) => ({
+      id: `theme-mode-${option}`,
+      label: option === 'system' ? 'Theme: Follow system' : `Theme: ${modeLabel(option)} mode`,
+      hint: mode === option ? 'Active' : 'Switch light or dark',
+      group: 'Themes',
+      icon: option === 'light' ? Sun : Moon,
+      keywords: `theme mode light dark system appearance ${option}`,
+      run: () => {
+        setMode(option)
+        close()
+      },
+    }))
+
+    return [...actions, ...nav, ...entityCommands, ...modes, ...themes]
+  }, [powerSave, palette, mode, go, togglePowerSave, setPalette, setMode, close, entities, role])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

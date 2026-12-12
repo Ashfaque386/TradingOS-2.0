@@ -170,7 +170,7 @@ export default function PaperTradingPage() {
         {notice && (
           <div className="pt-alert pt-alert-info" role="status" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
             <span aria-hidden="true" />
-            <div><p style={{ marginTop: 0, color: '#e2e8f0' }}>{notice}</p></div>
+            <div><p style={{ marginTop: 0, color: 'var(--ink-text)' }}>{notice}</p></div>
             <button type="button" className="button-secondary" onClick={() => setNotice(null)}>Dismiss</button>
           </div>
         )}

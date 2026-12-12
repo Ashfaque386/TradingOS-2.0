@@ -414,7 +414,7 @@ function SettingsTab({
         {rows.map(([label, value]) => (
           <div key={label} style={{ display: 'contents' }}>
             <dt className="pt-muted">{label}</dt>
-            <dd style={{ color: '#e2e8f0', overflowWrap: 'anywhere' }}>{value}</dd>
+            <dd style={{ color: 'var(--ink-text)', overflowWrap: 'anywhere' }}>{value}</dd>
           </div>
         ))}
       </dl>

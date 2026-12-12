@@ -246,8 +246,8 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
           <ChartContainer config={{ close: { label: 'Close', color: 'var(--chart-1)' } }} className="h-[300px] w-full px-2">
             <LineChart data={chartData} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}>
               <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} />
-              <XAxis dataKey="date" tick={{ fill: '#8090a6', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={40} />
-              <YAxis tick={{ fill: '#8090a6', fontSize: 10 }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
+              <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={40} />
+              <YAxis tick={{ fill: 'var(--subtle-foreground)', fontSize: 10 }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
               <Tooltip />
               <Line type="monotone" dataKey="close" stroke="#e2e8f0" dot={false} strokeWidth={1.5} name="Close" />
               {overlays.includes('sma') && <Line type="monotone" dataKey="sma" stroke="#22d3ee" dot={false} strokeWidth={1.25} name={`SMA(${used.smaWindow})`} connectNulls={false} />}
@@ -264,8 +264,8 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
             <ChartContainer config={{ rsi: { label: 'RSI', color: 'var(--chart-2)' } }} className="h-[160px] w-full px-2">
               <LineChart data={chartData} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} />
-                <XAxis dataKey="date" tick={{ fill: '#8090a6', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
-                <YAxis domain={[0, 100]} tick={{ fill: '#8090a6', fontSize: 9 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
+                <YAxis domain={[0, 100]} tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} />
                 <Tooltip />
                 <Line type="monotone" dataKey="rsi" stroke="#f472b6" dot={false} strokeWidth={1.25} connectNulls={false} />
               </LineChart>
@@ -277,8 +277,8 @@ function TechnicalTab({ symbol: chosen, onSymbol, params, onParams }: { symbol: 
             <ChartContainer config={{ macd: { label: 'MACD', color: 'var(--chart-3)' } }} className="h-[160px] w-full px-2">
               <ComposedChart data={chartData} margin={{ left: 0, right: 8, top: 12, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} />
-                <XAxis dataKey="date" tick={{ fill: '#8090a6', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
-                <YAxis tick={{ fill: '#8090a6', fontSize: 9 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="date" tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} minTickGap={60} />
+                <YAxis tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }} axisLine={false} tickLine={false} />
                 <Tooltip />
                 <Bar dataKey="macd_histogram" fill="#475569" />
                 <Line type="monotone" dataKey="macd" stroke="#22d3ee" dot={false} strokeWidth={1.25} connectNulls={false} />

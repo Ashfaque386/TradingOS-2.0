@@ -45,7 +45,7 @@ export function PayoffChart({ summary, spot = null }: { summary: PayoffSummary; 
         {summary.breakevens.map((be) => (
           <g key={be}>
             <circle cx={x(be)} cy={zero} r="3.5" fill="#0a111c" stroke="#fbbf24" strokeWidth="2" />
-            <text x={x(be)} y={H - 6} textAnchor="middle" fill="#fbbf24" fontSize="10" fontFamily="JetBrains Mono, monospace">
+            <text x={x(be)} y={H - 6} textAnchor="middle" fill="var(--ink-amber)" fontSize="10" fontFamily="JetBrains Mono, monospace">
               {Math.round(be)}
             </text>
           </g>
@@ -61,7 +61,7 @@ export function PayoffChart({ summary, spot = null }: { summary: PayoffSummary; 
               strokeWidth="1.5"
               strokeDasharray={spot.stale ? '4 3' : undefined}
             />
-            <text x={x(spot.price)} y={PAD.top - 2} textAnchor="middle" fill={spot.stale ? '#94a3b8' : '#22d3ee'} fontSize="10" fontFamily="JetBrains Mono, monospace">
+            <text x={x(spot.price)} y={PAD.top - 2} textAnchor="middle" fill={spot.stale ? 'var(--ink-slate)' : 'var(--ink-cyan-bright)'} fontSize="10" fontFamily="JetBrains Mono, monospace">
               {spot.stale ? 'last' : 'now'} {Math.round(spot.price)}
             </text>
           </g>

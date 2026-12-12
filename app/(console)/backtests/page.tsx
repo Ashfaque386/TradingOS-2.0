@@ -27,14 +27,16 @@ import { usePolling } from '@/lib/use-polling'
 import type { BacktestForm } from '@/lib/backtests'
 
 function Panel({ title, eyebrow, children, className = '' }: { title: string; eyebrow?: string; children: React.ReactNode; className?: string }) {
-  return <section className={`backtest-panel ${className}`}><div className="flex items-start justify-between gap-3 border-b border-white/8 px-4 py-3"><div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h2 className="mt-1 text-sm font-semibold text-white">{title}</h2></div><SlidersHorizontal className="size-4 text-slate-500" /></div>{children}</section>
+  return <section className={`backtest-panel ${className}`}><div className="flex items-start justify-between gap-3 border-b border-white/8 px-4 py-3"><div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h2 className="mt-1 text-sm font-semibold text-white">{title}</h2></div><SlidersHorizontal className="size-4 text-[var(--subtle-foreground)]" /></div>{children}</section>
 }
 
-function fmtPct(v: number | null): string {
-  return v === null ? '—' : `${(v * 100).toFixed(1)}%`
+// A metric the server left out (an older or refused run) reads as a dash, like one it sent as null; a
+// strict `=== null` here once took the whole page down on such a run.
+function fmtPct(v: number | null | undefined): string {
+  return v == null ? '—' : `${(v * 100).toFixed(1)}%`
 }
-function fmtNum(v: number | null, digits = 2): string {
-  return v === null ? '—' : v.toFixed(digits)
+function fmtNum(v: number | null | undefined, digits = 2): string {
+  return v == null ? '—' : v.toFixed(digits)
 }
 
 type Dialog =

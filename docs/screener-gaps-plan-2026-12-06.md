@@ -187,7 +187,8 @@ Kite actually sends (tick frequency, futures OI: O5) waits on one recorded sessi
 
 ### Phase g7 — feed quality, the audit-exception watcher, P4 (2026-12-12)
 
-**Feed quality and the watcher done; P4 held back for a decision.** The Method page shows each kept
+**Done, P4 included (2026-12-12).** P4 was first held back for a decision, then made AA in both modes
+on the operator's word (`docs/orderblock-analysis.md`, phase g7). The Method page shows each kept
 session's `bar_check` (now also kept in the session file, closing a g6 gap), and a weekly CI job
 fails when an ignored pip-audit advisory gets a fix. The light/dark switch is built and tested but
 not shipped: a contrast audit found light mode unreadable across most of the console (547 of 1,179
@@ -196,8 +197,6 @@ dark-only. Details and numbers are in `docs/orderblock-analysis.md`, phase g7.
 
 ### Later
 
-- P4 (light/dark switch): needs a decision first, either making light mode AA across the console
-  (about a week), or leaving it as it is.
 - P5, only if you decide the trading layer should honour special sessions.
 
 ## 3. Decisions needed before starting

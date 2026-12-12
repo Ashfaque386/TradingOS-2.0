@@ -24,7 +24,7 @@ type Department = 'Executive' | 'Market Intelligence' | 'Research' | 'Fundamenta
 // org chart entirely, since the department-column filter below never
 // matched any entry here. Every value must match that enum exactly.
 const departments: { name: Department; color: string; short: string }[] = [
-  { name: 'Executive', color: '#c084fc', short: 'EXE' }, { name: 'Market Intelligence', color: '#38bdf8', short: 'MKT' }, { name: 'Research', color: '#818cf8', short: 'RES' }, { name: 'Fundamental Research', color: '#f472b6', short: 'FND' }, { name: 'Quant', color: '#22d3ee', short: 'QNT' }, { name: 'Risk & Governance', color: '#fb7185', short: 'RSK' }, { name: 'Portfolio', color: '#34d399', short: 'PFM' }, { name: 'Operations', color: '#fbbf24', short: 'OPS' },
+  { name: 'Executive', color: 'var(--ink-violet)', short: 'EXE' }, { name: 'Market Intelligence', color: 'var(--ink-sky)', short: 'MKT' }, { name: 'Research', color: 'var(--ink-indigo)', short: 'RES' }, { name: 'Fundamental Research', color: 'var(--ink-pink)', short: 'FND' }, { name: 'Quant', color: 'var(--ink-cyan-bright)', short: 'QNT' }, { name: 'Risk & Governance', color: 'var(--ink-rose)', short: 'RSK' }, { name: 'Portfolio', color: 'var(--ink-emerald)', short: 'PFM' }, { name: 'Operations', color: 'var(--ink-amber)', short: 'OPS' },
 ]
 
 const tabs = ['Identity', 'Prompt Versions', 'Skills', 'Heartbeat', 'Activity', 'Narration', 'Enable / Disable']

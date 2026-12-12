@@ -26,7 +26,7 @@ export function LiveSubscriptions({ strategies }: { strategies: StrategySummary[
           <p className="eyebrow">LIVE SUBSCRIPTIONS · {rows.length}</p>
           <h2>{autonomous === 0 ? 'Nothing is trading on its own' : `${autonomous} ${autonomous === 1 ? 'is' : 'are'} trading with real money on their own`}</h2>
         </div>
-        <Zap className={`size-4 ${autonomous > 0 ? 'text-emerald-300' : 'text-slate-500'}`} aria-hidden="true" />
+        <Zap className={`size-4 ${autonomous > 0 ? 'text-emerald-300' : 'text-[var(--subtle-foreground)]'}`} aria-hidden="true" />
       </div>
       {error && <ErrorNotice className="m-3" message={`The list may be out of date: ${error}`} onRetry={() => void refresh()} />}
       <div className="overflow-x-auto">

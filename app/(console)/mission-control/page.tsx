@@ -376,7 +376,7 @@ function CanvasCard({
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-white/8 bg-black/20 p-3">
       <div className="flex items-center justify-between">
-        <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-cyan-200/80">
+        <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-cyan-200">
           <Icon className="size-3" />
           {eyebrow}
         </p>
@@ -519,12 +519,12 @@ function AgentAnalyticsPanel({
               <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false} />
               <XAxis
                 dataKey="date"
-                tick={{ fill: '#8090a6', fontSize: 9 }}
+                tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fill: '#8090a6', fontSize: 9 }}
+                tick={{ fill: 'var(--subtle-foreground)', fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
                 allowDecimals={false}
@@ -675,11 +675,12 @@ function agentInitials(run: OrganizationRun): string[] {
 }
 
 function accentFor(run: OrganizationRun): string {
-  if (run.status === 'failed' || run.status === 'cannot_plan') return '#f87171'
-  if (run.status === 'completed') return '#4ade80'
-  if (run.status === 'paused') return '#fbbf24'
-  if (run.status === 'cancelled') return '#94a3b8'
-  return '#67e8f9'
+  // Palette tokens, so the colours read in light mode too (scripts/build-light-palette.mjs).
+  if (run.status === 'failed' || run.status === 'cannot_plan') return 'var(--ink-red)'
+  if (run.status === 'completed') return 'var(--ink-green)'
+  if (run.status === 'paused') return 'var(--ink-amber)'
+  if (run.status === 'cancelled') return 'var(--ink-slate)'
+  return 'var(--ink-cyan)'
 }
 
 // Text label for the same run states accentFor() colors -- several terminal

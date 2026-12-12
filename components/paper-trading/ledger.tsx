@@ -52,7 +52,7 @@ export function Ledger({
           <span className="pt-op" aria-hidden="true">−</span>
           <div className="pt-term">
             <span className="pt-term-label">Costs</span>
-            <span className="pt-term-value" style={{ color: '#fbbf24' }}>{formatInr(today?.costs_total, { decimals: 2 })}</span>
+            <span className="pt-term-value" style={{ color: 'var(--ink-amber)' }}>{formatInr(today?.costs_total, { decimals: 2 })}</span>
           </div>
           <span className="pt-op" aria-hidden="true">=</span>
           <div className="pt-term pt-term-net">
@@ -74,7 +74,7 @@ export function Ledger({
           <span>Open positions <b>{openCount}</b></span>
           <span>Fills today <b>{today?.fill_count ?? '—'}</b></span>
           {unrealized && unrealized.positions_unpriced > 0 && (
-            <span>Unpriced <b style={{ color: '#fbbf24' }}>{unrealized.positions_unpriced}</b></span>
+            <span>Unpriced <b style={{ color: 'var(--ink-amber)' }}>{unrealized.positions_unpriced}</b></span>
           )}
         </div>
       </div>

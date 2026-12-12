@@ -1,15 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_USERS, login } from './utils'
 
-// WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in the console's default (dark)
-// palette. The colour-token test (e2e/screener-logic.spec.ts) checks the tokens; this checks every
-// visible text element against the opaque background behind it, so a hard-coded colour that slips
-// under 4.5:1 (3:1 for large text) fails here.
+// WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in both modes: dark (the default
+// palette) and light (the Light palette, lib/theme.ts). The colour-token test (e2e/screener-logic.spec.ts)
+// checks the tokens; this checks every visible text element against what is painted behind it, so a
+// hard-coded colour that slips under 4.5:1 (3:1 for large text) fails here.
 //
 // Measured: elements with their own text, visible, at least 2 px, not disabled (WCAG exempts inactive
-// controls). Colours are read through a canvas, so oklch() and named colours come back as sRGB, and
-// translucent backgrounds are composited from the page down. Text on a gradient or an image is left
-// out (its background has no single colour); the count of those is reported, not judged.
+// controls). Colours are read through a canvas, so oklch() and named colours come back as sRGB.
+// Backgrounds are composited from the page up: a translucent colour over what is below it, and a
+// gradient as each of its colour stops over what is below it, keeping the lightest and darkest result,
+// since text that crosses a gradient must be readable on all of it. Gradient text (background-clip:
+// text) is measured by its stops. Text on an image (url()) has no colour to compute and is left out.
 
 const PAGES = [
   '/',
@@ -74,6 +76,15 @@ async function misses(page: Page, path: string): Promise<{ checked: number; skip
       return parts.join(' > ')
     }
 
+    const STOP = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}\b|\btransparent\b/gi
+    const stops = (image: string) => (image.match(STOP) ?? []).map(rgba)
+    /** The lightest and darkest of a set of colours: contrast is worst at one of them. */
+    const extremes = (colours: Rgb[]): Rgb[] => {
+      if (colours.length <= 2) return colours
+      const sorted = [...colours].sort((a, b) => lum(a) - lum(b))
+      return [sorted[0], sorted[sorted.length - 1]]
+    }
+
     let checked = 0
     let skipped = 0
     const found: Miss[] = []
@@ -93,47 +104,74 @@ async function misses(page: Page, path: string): Promise<{ checked: number; skip
       for (let e: HTMLElement | null = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)
       if (opacity < 0.1) continue
 
+      // Gradient text paints its glyphs with its own background; what is behind it starts at the parent.
+      const clipped = style.backgroundClip === 'text' || style.getPropertyValue('-webkit-background-clip') === 'text'
       const chain: HTMLElement[] = []
       let image = false
-      for (let e: HTMLElement | null = el; e; e = e.parentElement) {
+      for (let e: HTMLElement | null = clipped ? el.parentElement : el; e; e = e.parentElement) {
         chain.push(e)
         const s = getComputedStyle(e)
-        if (s.backgroundImage !== 'none') image = true
+        if (/url\(/.test(s.backgroundImage)) image = true
         if (rgba(s.backgroundColor).a >= 1) break
+        const own = s.backgroundImage !== 'none' ? stops(s.backgroundImage) : []
+        if (own.length > 0 && own.every((c) => c.a >= 1)) break
       }
       if (image) {
         skipped++
         continue
       }
-      let bg: Rgb = { r: 255, g: 255, b: 255 }
+      let behind: Rgb[] = [{ r: 255, g: 255, b: 255 }]
       for (const e of chain.reverse()) {
-        const c = rgba(getComputedStyle(e).backgroundColor)
-        if (c.a > 0) bg = over(c, bg)
+        const s = getComputedStyle(e)
+        const c = rgba(s.backgroundColor)
+        if (c.a > 0) behind = behind.map((b) => over(c, b))
+        if (s.backgroundImage !== 'none') {
+          const layer = stops(s.backgroundImage)
+          if (layer.length > 0) behind = extremes(behind.flatMap((b) => layer.map((t) => over(t, b))))
+        }
       }
-      const fg0 = rgba(style.color)
-      const fg = over({ ...fg0, a: fg0.a * opacity }, bg)
+      const textColours = clipped ? stops(style.backgroundImage) : [rgba(style.color)]
       const size = parseFloat(style.fontSize)
       const bold = Number(style.fontWeight) >= 700
       const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5
-      const r = ratio(fg, bg)
+      let worst = { r: Infinity, fg: behind[0], bg: behind[0] }
+      for (const b of behind) {
+        for (const t of textColours) {
+          const fg = over({ ...t, a: t.a * opacity }, b)
+          const r = ratio(fg, b)
+          if (r < worst.r) worst = { r, fg, bg: b }
+        }
+      }
       checked++
-      if (r < need) {
-        found.push({ page: pagePath, text: text.slice(0, 50), ratio: Math.round(r * 100) / 100, need, fg: hex(fg), bg: hex(bg), where: where(el) })
+      if (worst.r < need) {
+        found.push({ page: pagePath, text: text.slice(0, 50), ratio: Math.round(worst.r * 100) / 100, need, fg: hex(worst.fg), bg: hex(worst.bg), where: where(el) })
       }
     }
     return { checked, skipped, found }
   }, path)
 }
 
-test('every page meets WCAG AA text contrast in the default palette', async ({ page }) => {
-  test.setTimeout(600_000) // the dev server compiles each page the first time it is visited
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await login(page, E2E_USERS.admin)
+for (const mode of ['dark', 'light'] as const) {
+  test(`every page meets WCAG AA text contrast in ${mode} mode`, async ({ page }) => {
+    test.setTimeout(600_000) // the dev server compiles each page the first time it is visited
+    await page.setViewportSize({ width: 1280, height: 900 })
+    // Contrast is judged at rest: a blinking alert measured mid-fade would make the result depend on timing.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await login(page, E2E_USERS.admin)
+    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
+    await auditPages(page, mode)
+  })
+}
+
+async function auditPages(page: Page, mode: 'dark' | 'light') {
   const all: Miss[] = []
   let checked = 0
   for (const path of PAGES) {
     await page.goto(path)
     await expect(page.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-palette'))).toBe(
+      mode === 'light' ? 'light' : 'nominal',
+    )
     await page.waitForTimeout(2_000) // let the page's own requests fill it
     const result = await misses(page, path)
     checked += result.checked
@@ -141,4 +179,4 @@ test('every page meets WCAG AA text contrast in the default palette', async ({ p
   }
   expect(checked).toBeGreaterThan(500) // the probe saw the pages, not an empty shell
   expect(all.map((m) => `${m.page} "${m.text}" ${m.ratio}:1 < ${m.need} (${m.fg} on ${m.bg}) ${m.where}`)).toEqual([])
-})
+}

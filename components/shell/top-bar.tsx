@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import { roleLabel } from '@/components/auth/auth-provider'
 import type { Role } from '@/lib/api'
-import { PALETTES } from '@/components/providers/preferences-provider'
+import { PALETTES, usePreferences } from '@/components/providers/preferences-provider'
+import { THEME_MODES, isLightPalette, modeLabel } from '@/lib/theme'
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/components/shell/command-palette'
 import { chipLabel } from '@/lib/engine-alerts'
 
@@ -55,6 +56,8 @@ export function TopBar({
   onLogout,
 }: TopBarProps) {
   const router = useRouter()
+  const { mode, setMode, toggleTheme } = usePreferences()
+  const lightShowing = isLightPalette(palette)
   const [showPaletteMenu, setShowPaletteMenu] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
 
@@ -141,10 +144,24 @@ export function TopBar({
           </span>
         </div>
 
+        {/* Light/dark switch (P4): one click to the other mode; the palette menu also offers Follow system */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          data-testid="theme-toggle"
+          aria-label={lightShowing ? 'Switch to dark mode' : 'Switch to light mode'}
+          title={lightShowing ? 'Switch to dark mode' : 'Switch to light mode'}
+          className="flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
+        >
+          {lightShowing ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
+        </button>
+
         {/* Palette switcher */}
         <div className="relative">
           <button
             onClick={() => setShowPaletteMenu(!showPaletteMenu)}
+            aria-label="Switch palette"
+            aria-expanded={showPaletteMenu}
             className="flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg bg-white/5 border border-[var(--glass-border)] text-muted-foreground hover:text-foreground transition-all duration-200"
             title="Switch palette"
           >
@@ -156,7 +173,25 @@ export function TopBar({
           </button>
 
           {showPaletteMenu && (
-            <div className="absolute right-0 mt-2 w-40 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-lg shadow-xl z-50">
+            <div className="absolute right-0 mt-2 w-44 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded-lg shadow-xl z-50">
+              <div role="group" aria-label="Mode" className="flex border-b border-[var(--glass-border)]" data-testid="theme-modes">
+                {THEME_MODES.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={mode === m}
+                    onClick={() => {
+                      setMode(m)
+                      setShowPaletteMenu(false)
+                    }}
+                    className={`flex-1 px-1 py-2 text-xs font-medium transition-all duration-200 ${
+                      mode === m ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:bg-white/5'
+                    }`}
+                  >
+                    {m === 'system' ? 'System' : modeLabel(m)}
+                  </button>
+                ))}
+              </div>
               {PALETTES.map((p) => (
                 <button
                   key={p.id}

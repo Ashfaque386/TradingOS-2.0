@@ -39,12 +39,14 @@ const PulseScene = dynamic(() => import('@/components/overview/pulse-scene'), {
 
 const ROUTINE_CHIP = 'Sign-ins and webhooks'
 
-const stateConfig: Record<PulseState, { color: string; glow: string; copy: string }> = {
-  IDLE: { color: '#67e8f9', glow: 'rgba(34,211,238,.35)', copy: 'All systems nominal' },
-  RESEARCHING: { color: '#60a5fa', glow: 'rgba(59,130,246,.38)', copy: 'Agents are scanning market signals' },
-  EXECUTING: { color: '#4ade80', glow: 'rgba(74,222,128,.38)', copy: 'Paper execution mesh active' },
-  'AWAITING APPROVAL': { color: '#fbbf24', glow: 'rgba(251,191,36,.42)', copy: 'Human sign-off required' },
-  'RISK ALERT': { color: '#f87171', glow: 'rgba(248,113,113,.52)', copy: 'Risk perimeter breached' },
+// `color` (a hex) is for the canvas scene and the glows; `ink` is the same colour as a palette token, for
+// text and borders, so it reads in light mode too (scripts/build-light-palette.mjs).
+const stateConfig: Record<PulseState, { color: string; ink: string; glow: string; copy: string }> = {
+  IDLE: { color: '#67e8f9', ink: 'var(--ink-cyan)', glow: 'rgba(34,211,238,.35)', copy: 'All systems nominal' },
+  RESEARCHING: { color: '#60a5fa', ink: 'var(--ink-blue)', glow: 'rgba(59,130,246,.38)', copy: 'Agents are scanning market signals' },
+  EXECUTING: { color: '#4ade80', ink: 'var(--ink-green)', glow: 'rgba(74,222,128,.38)', copy: 'Paper execution mesh active' },
+  'AWAITING APPROVAL': { color: '#fbbf24', ink: 'var(--ink-amber)', glow: 'rgba(251,191,36,.42)', copy: 'Human sign-off required' },
+  'RISK ALERT': { color: '#f87171', ink: 'var(--ink-red)', glow: 'rgba(248,113,113,.52)', copy: 'Risk perimeter breached' },
 }
 
 const NON_TERMINAL_RUN_STATUSES = new Set(['pending', 'planning', 'running'])
@@ -217,9 +219,9 @@ export default function Home() {
         <small>{autonomousSubscriptions.length > 0 ? `${autonomousSubscriptions.map((s) => s.symbol).join(', ')} — every real signal submits straight to the broker, gated only by the Kill Switch, Compliance Checker, Correlation Constraint, and each subscription's own standing rate/notional cap.` : 'Every live order requires a strategy’s master autonomy switch to be explicitly enabled first (Strategies page) — no per-order human approval exists once it is.'}</small>
       </div>
     </div>
-    <section className={`pulse-hero pulse-state-${state.toLowerCase().replaceAll(' ', '-')}`} style={{ '--pulse-color': config.color, '--pulse-glow': config.glow } as React.CSSProperties}>
-      <div className="pulse-header"><div><p className="eyebrow">TRADINGOS // ORGANIZATION PULSE</p><h1 className="mt-2 text-3xl font-semibold tracking-[-.04em]">The intelligence layer is <span style={{ color: config.color }}>{state.toLowerCase()}.</span></h1><p className="mt-2 text-sm text-muted-foreground">{config.copy} · NSE / BSE synchronized</p></div></div>
-      <div className="pulse-orb"><PulseScene state={state} color={config.color} reduceMotion={reduceMotion} /><div className="pulse-status" style={{ borderColor: config.color, color: config.color }}><span className="status-dot" />{state}<small>{state === 'AWAITING APPROVAL' ? `${pendingSignoffs} pending` : state === 'RISK ALERT' ? 'PERIMETER BREACH' : 'LIVE'}</small></div></div>
+    <section className={`pulse-hero pulse-state-${state.toLowerCase().replaceAll(' ', '-')}`} style={{ '--pulse-color': config.ink, '--pulse-glow': config.glow } as React.CSSProperties}>
+      <div className="pulse-header"><div><p className="eyebrow">TRADINGOS // ORGANIZATION PULSE</p><h1 className="mt-2 text-3xl font-semibold tracking-[-.04em]">The intelligence layer is <span style={{ color: config.ink }}>{state.toLowerCase()}.</span></h1><p className="mt-2 text-sm text-muted-foreground">{config.copy} · NSE / BSE synchronized</p></div></div>
+      <div className="pulse-orb"><PulseScene state={state} color={config.color} reduceMotion={reduceMotion} /><div className="pulse-status" style={{ borderColor: config.ink, color: config.ink }}><span className="status-dot" />{state}<small>{state === 'AWAITING APPROVAL' ? `${pendingSignoffs} pending` : state === 'RISK ALERT' ? 'PERIMETER BREACH' : 'LIVE'}</small></div></div>
       <div className="kpi-strip">
         <div><Bot /><span>ACTIVE AGENTS<strong>{agents.length ? `${activeAgentsCount} / ${agents.length}` : '—'}</strong></span></div>
         <div><Radio /><span>LIVE RUNS<strong>{liveRunsCount.toString().padStart(2, '0')}</strong></span></div>

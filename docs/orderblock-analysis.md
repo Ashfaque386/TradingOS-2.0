@@ -412,7 +412,7 @@ Effort: S ≤ 1 day, M 2–4 days, L ≥ 1 week. Risk is delivery/correctness ri
 | 20 | Hand-off to strategy agents | Daily screener → LLM pipeline | Optional: top setups as objectives to the existing pipeline, paper only, import-closure test | M | Med | Done (f), off by default |
 | 21 | Learning videos, blog | — | Out of scope; the Method page and docs cover the need | — | — | Skip |
 | 22 | Community, testimonials, pricing, checkout, Google/WhatsApp login, device limits | — | Not meaningful for a self-hosted single-operator system | — | — | Skip |
-| 23 | Light/dark switch | Palettes exist | New tokens defined for every palette; a switch is separate work | S | Low | Later |
+| 23 | Light/dark switch | Palettes exist | New tokens defined for every palette; a switch is separate work | S | Low | Done (g7, 2026-12-12): System / Dark / Light, AA in both |
 
 ---
 
@@ -1018,23 +1018,22 @@ the phase also adds that measurement to every close (`bar_check`, below), for bo
   `audit-exceptions` job runs it on the weekly schedule and on a manual run only; nothing `needs` it,
   so it never blocks a push or the images, and a failed scheduled run is the signal. On 2026-12-12
   all four orjson exceptions still stand.
-- **P4 (light/dark switch): built, tested, not shipped.** The switch itself works: a System / Dark /
-  Light mode over the existing palettes (Light is the Light palette, Dark the last dark palette
-  picked; earlier saved palettes keep working), a nonce-carrying `<head>` script that applies the
-  saved choice before the first paint (checked with every script bundle refused), a sun/moon button,
-  and the command palette. It was held back because a contrast audit of 18 pages in both modes
-  (every visible text element against the opaque background behind it, at 1280 px, as the admin
-  user) found light mode unreadable outside its own tokens: 547 of 1,179 measured text elements
-  under WCAG AA in light, against 113 in dark. Examples: the sidebar's links (2.7:1), the Settings
-  sections (1.03:1), and the Overview hero, which stays a dark card with dark text. The cause is
-  the console's dark-only design: about 1,460 hard-coded colours in `app/globals.css` and about 160
-  light-on-dark text classes (`text-cyan-300`, `text-rose-200` and the like) in the components. The
-  token check (`e2e/screener-logic.spec.ts`) passes because it measures the tokens, not what the
-  pages draw. A further 1,230 text elements sit on gradients or images and were not measured;
-  disabled controls, which WCAG exempts, were counted, so both totals are a little high. The
-  Light palette has been selectable from the palette menu all along with the same result; the
-  switch would only make it easier to reach. Whether to make light mode AA across the console
-  (about a week) is the operator's decision.
+- **P4 (light/dark switch): shipped the same day, on the operator's word, with light mode at AA.** The
+  switch: a System / Dark / Light mode over the existing palettes (Light is the Light palette, Dark the
+  last dark palette picked; earlier saved palettes keep working), a nonce-carrying `<head>` script
+  that applies the saved choice before the first paint (checked with every script bundle refused),
+  a sun/moon button and the command palette. It was first held back because a contrast audit found
+  light mode unreadable outside its own tokens (547 of 1,179 measured text elements under AA, against
+  113 in dark): the console's styles were dark-only, with about 1,460 literal colours in
+  `app/globals.css` and about 160 light-on-dark text classes in the components. Light mode now comes
+  from `scripts/build-light-palette.mjs`, which writes `app/light-palette.generated.css` from
+  `globals.css`: a `[data-palette='light']` copy of every rule that sets a literal colour, each colour
+  converted by what it paints (text darkened in its hue to 7:1 on white; dark panels turned
+  near-white; neutral lines flipped; accent fills kept), light values for the tokens the palette
+  missed, and Tailwind's light shades pointed at darker ones. `globals.css` itself is unchanged by it,
+  so the dark palettes are not touched. Colours set inline in components moved to `--ink-*` tokens.
+  `e2e/contrast.spec.ts` now measures 20 pages in both modes, text on gradients included (each colour
+  stop over what is beneath it, the worst counting), and passes in both.
   - *Also found, in dark mode (before this phase), and fixed on the operator's word the same day:*
     138 text elements under AA across 10 pages (disabled controls left out, as WCAG allows). Nearly
     all were one grey, `#64748b`, used as the text colour of 115 rules (3.98–4.24:1); it is now the

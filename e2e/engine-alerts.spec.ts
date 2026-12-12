@@ -70,6 +70,7 @@ test.describe('on a phone', () => {
     const controls = [
       bar.getByRole('button', { name: 'Open command palette' }),
       page.getByTestId('engine-alerts-chip'),
+      bar.getByRole('button', { name: 'Switch to light mode' }),
       bar.getByRole('button', { name: 'Switch palette' }),
       bar.getByRole('button', { name: 'Power save mode' }),
       bar.getByRole('button', { name: E2E_USERS.risk.email, exact: true }),

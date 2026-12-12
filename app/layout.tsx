@@ -6,6 +6,7 @@ import { AuthProvider } from '@/components/auth/auth-provider'
 import { NonceProvider } from '@/components/providers/nonce-provider'
 import { PreferencesProvider } from '@/components/providers/preferences-provider'
 import { CommandPalette } from '@/components/shell/command-palette'
+import { themeScript } from '@/lib/theme'
 
 export const metadata: Metadata = {
   title: 'TradingOS 2.0',
@@ -51,8 +52,15 @@ export default async function RootLayout({
   await connection()
   // The same nonce for the few <style> elements the console renders itself (the chart theme).
   const nonce = (await headers()).get('x-nonce') ?? undefined
+  // The saved light/dark choice is applied by a script in <head> that runs before the first paint
+  // (node_modules/next/dist/docs/01-app/02-guides/preventing-flash-before-hydration.md). It changes
+  // <html>'s attributes before React hydrates, hence suppressHydrationWarning there; it carries the
+  // response's nonce, as the CSP requires of every script.
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript() }} />
+      </head>
       <body className="antialiased">
         <NonceProvider nonce={nonce}>
           <PreferencesProvider>
