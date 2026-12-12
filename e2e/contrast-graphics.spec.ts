@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { E2E_USERS, login } from './utils'
+import { E2E_USERS, api, login, parseSeedOutput, runSeedScript, tokenFor } from './utils'
 
 // WCAG 2.1 AA non-text contrast (1.4.11) and visible focus (2.4.7) on what the pages draw, in both
 // modes. e2e/contrast.spec.ts measures text; this measures, at 3:1 against what is painted behind:
@@ -11,6 +11,11 @@ import { E2E_USERS, login } from './utils'
 //   radios), the stronger of its border and its own fill against what surrounds it;
 // - focus: the first tab stops of each page (12 at most) must show an outline or a ring, and it must
 //   reach 3:1 against what surrounds the control.
+//
+// A fresh test database draws few charts, so a second test per mode seeds data and visits each chart
+// the console has (Market Analysis with every overlay, the Screener's order-block chart, a backtest's
+// equity and Monte Carlo panels, the paper desk's payoff, Mission Control's trend), and requires each
+// to have drawn something before judging it.
 //
 // Disabled controls are exempt, as WCAG allows. Colours are read through a canvas, so oklch() and
 // named colours come back as sRGB; backgrounds are composited from the page up, gradients by their
@@ -219,6 +224,44 @@ async function graphicsAndControls(page: Page, path: string): Promise<{ checked:
   }, path)
 }
 
+/** The chart marks measured on the page (and how many), without the controls. */
+async function chartMarks(page: Page, label: string): Promise<{ checked: number; found: Miss[] }> {
+  const result = await graphicsAndControls(page, label)
+  return { checked: result.checked, found: result.found.filter((m) => m.kind.startsWith('chart')) }
+}
+
+type Seeded = { analysisSymbol: string; paperUnderlying: string; backtestRunId: string }
+
+/** Data for every chart, made once: the same seeds the feature specs use, and a backtest with a
+ * Monte Carlo result made through the API (as e2e/backtests.spec.ts does). */
+async function seedCharts(): Promise<Seeded> {
+  const bars = parseSeedOutput(runSeedScript('seed_e2e_recent_bars.py'))
+  runSeedScript('seed_e2e_screener.py', [], { TRADINGOS_E2E_SEED: '1' })
+  const desk = parseSeedOutput(runSeedScript('seed_e2e_paper_desk.py'))
+  runSeedScript('seed_e2e_paused_run.py')
+  const token = await tokenFor(E2E_USERS.pm)
+  const created = await api<{ versions: Array<{ id: string }> }>(token, '/api/v1/strategies', {
+    method: 'POST',
+    body: { name: `E2E contrast charts ${Date.now()}`, objective: 'E2E chart contrast seed' },
+  })
+  expect(created.status).toBe(201)
+  const series = []
+  let close = 100
+  for (let i = 0; i < 80; i += 1) {
+    close *= 1 + (((i * 7919) % 13) - 6) / 600
+    const date = new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10)
+    series.push({ date, open: close, high: close * 1.01, low: close * 0.99, close, volume: 25_000 })
+  }
+  const ran = await api<{ id: string }>(token, '/api/v1/backtests', {
+    method: 'POST',
+    body: { strategy_version_id: created.body.versions[0].id, symbol: 'E2ECHARTS', bars: series, strategy: 'always_long', as_of: series[series.length - 1].date },
+  })
+  expect(ran.status).toBe(201)
+  const mc = await api(token, `/api/v1/backtests/${ran.body.id}/monte-carlo`, { method: 'POST', body: { n_paths: 500, seed: 7 } })
+  expect(mc.status).toBe(200)
+  return { analysisSymbol: bars.symbol, paperUnderlying: desk.underlying, backtestRunId: ran.body.id }
+}
+
 async function focusIndicator(page: Page, path: string): Promise<Miss | null> {
   return page.evaluate((pagePath) => {
     const p = (window as unknown as { __probe: Probe }).__probe
@@ -238,7 +281,80 @@ async function focusIndicator(page: Page, path: string): Promise<Miss | null> {
   }, path)
 }
 
+let seeded: Seeded | null = null
+
+test.afterAll(() => {
+  if (seeded) runSeedScript('seed_e2e_screener.py', ['--remove'], { TRADINGOS_E2E_SEED: '1' })
+})
+
 for (const mode of ['dark', 'light'] as const) {
+  test(`every chart, drawn with seeded data, meets WCAG AA 3:1 in ${mode} mode`, async ({ page }) => {
+    test.setTimeout(600_000)
+    seeded ??= await seedCharts()
+    const s = seeded
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await login(page, E2E_USERS.admin)
+    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
+
+    const stops: Array<{ label: string; open: () => Promise<void> }> = [
+      {
+        label: 'Market Analysis, every overlay',
+        open: async () => {
+          await page.goto(`/analysis?tab=technical&symbol=${s.analysisSymbol}`)
+          await expect(page.getByRole('heading', { name: 'RSI(14)' })).toBeVisible({ timeout: 30_000 })
+          const bollinger = page.getByRole('button', { name: 'Bollinger', exact: true })
+          if ((await bollinger.getAttribute('aria-pressed')) !== 'true') await bollinger.click()
+        },
+      },
+      {
+        label: 'Screener order-block chart',
+        open: async () => {
+          await page.goto('/screener/chart?symbol=E2EUPA')
+          await expect(page.locator('svg.screener-svg')).toBeVisible({ timeout: 30_000 })
+        },
+      },
+      {
+        label: 'Backtest equity and Monte Carlo',
+        open: async () => {
+          await page.goto('/backtests')
+          await page.locator('select.backtest-select').nth(1).selectOption(s.backtestRunId)
+          await expect(page.getByText('95th percentile drawdown')).toBeVisible({ timeout: 30_000 })
+        },
+      },
+      {
+        label: 'Paper desk payoff',
+        open: async () => {
+          await page.goto('/paper-trading')
+          const lane = page.getByTestId(`lane-${s.paperUnderlying}`)
+          await lane.getByRole('button', { name: new RegExp(`${s.paperUnderlying} credit spread`) }).click()
+          await lane.getByRole('tab', { name: 'Payoff' }).click()
+          await expect(lane.getByRole('img', { name: /Payoff at expiry/ })).toBeVisible()
+        },
+      },
+      {
+        label: 'Mission Control trend',
+        open: async () => {
+          await page.goto('/mission-control')
+          await expect(page.locator('svg.recharts-surface').first()).toBeVisible({ timeout: 30_000 })
+        },
+      },
+    ]
+
+    const all: Miss[] = []
+    const empty: string[] = []
+    for (const stop of stops) {
+      await stop.open()
+      await page.waitForTimeout(1_500) // charts animate in; reduced motion shortens it
+      await installProbe(page)
+      const result = await chartMarks(page, stop.label)
+      if (result.checked === 0) empty.push(stop.label)
+      all.push(...result.found)
+    }
+    expect(empty, 'every stop drew marks to judge').toEqual([])
+    expect([...new Set(all.map((m) => `${m.page}: ${m.kind} ${m.ratio}:1 < 3 (${m.fg} on ${m.bg}) ${m.where}`))]).toEqual([])
+  })
+
   test(`charts, form controls and focus meet WCAG AA 3:1 in ${mode} mode`, async ({ page }) => {
     test.setTimeout(600_000)
     await page.setViewportSize({ width: 1280, height: 900 })

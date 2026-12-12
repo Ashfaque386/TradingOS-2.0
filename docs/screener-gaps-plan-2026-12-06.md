@@ -211,6 +211,24 @@ dark-only. Details and numbers are in `docs/orderblock-analysis.md`, phase g7.
   with a partial one (the go-live seed writes `{"win_rate": 0.5}`) crashed the Backtests page.
   `BacktestMetricsResponse` always carries every field, null when missing.
 
+### Phase g9 — every chart judged, every layout checked (2026-12-12)
+
+**Done.** Console-wide, following g8.
+
+- **Every chart drawn with data.** `e2e/contrast-graphics.spec.ts` gained a chart tour per mode: it
+  seeds data (recent lake bars, a Screener session, the paper desk's credit spread, a paused run's
+  tasks, a backtest with a Monte Carlo result through the API) and visits Market Analysis with every
+  overlay, the Screener chart, the backtest's equity and Monte Carlo panels, the paper desk payoff and
+  Mission Control's trend, requiring each to draw marks before judging them at 3:1. Shown to fail on
+  a dim line (`#1e293b`, 1.22:1).
+- **Layout at 390, 768 and 1280 px, both modes.** `e2e/layout.spec.ts` fails on a page scrolling
+  sideways, content off the window outside a sideways-scrolling box, content sticking out of its
+  panel, and a control cut off by a box that hides its overflow (judged per direction). Fixed: the
+  Orders pre-trade form (cut at every width), the Users matrix (its role select and buttons were out of
+  reach on a phone: `overflow: hidden` won over `.table-scroll`), the strategy board (it widened the
+  page by 112 px at 1280: it now scrolls inside itself), the Audit filters and the Backtests header
+  (off a phone screen), the equity readings table and the gateway version rows.
+
 ### Later
 
 - P5, only if you decide the trading layer should honour special sessions.

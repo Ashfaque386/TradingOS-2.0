@@ -428,6 +428,26 @@
     --zone-demand: rgba(4, 120, 87, 0.12);
     --zone-supply: rgba(190, 18, 60, 0.12);
   }
+  /* Layout at phone, tablet and desktop widths (e2e/layout.spec.ts). A box that hides what overflows it
+     must not cut off a control, and nothing may widen the page:
+     - the strategy board (seven stages of at least 150 px) scrolls sideways inside itself;
+     - the Orders pre-trade form's two columns may shrink below their inputs' natural width;
+     - a select as wide as its longest option, or a field, never grows past its column;
+     - the Users matrix and the equity readings scroll sideways (.set-matrix's overflow: hidden used to
+       win over .table-scroll and cut the role select and the buttons off on a phone);
+     - a gateway version row wraps its Rollback button under it when there is no room. */
+  .strategy-board { overflow-x: auto; padding-bottom: .35rem; }
+  .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-field { min-width: 0; }
+  .order-field input, .order-field select { width: 100%; min-width: 0; }
+  .audit-filter-field { min-width: 0; max-width: 100%; }
+  .audit-filter-field input, .audit-filter-field select { max-width: 100%; min-width: 0; }
+  .backtest-header > div { max-width: 100%; }
+  .backtest-select { max-width: 100%; }
+  .set-matrix.table-scroll { overflow-x: auto; }
+  .eq-readings { overflow-x: auto; }
+  .set-versions li { flex-wrap: wrap; }
+
   /* Light mode, by hand: the few cases scripts/build-light-palette.mjs cannot see (it converts literal
      colours only). Text that dark mode dims with opacity reads at full strength; the department chips'
      colour-mix tint stays light; the avatar badges keep their dark gradient and light letters; the
