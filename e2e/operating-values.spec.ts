@@ -119,7 +119,7 @@ test('a special session added in Settings is listed, refused on a trading day, a
   await section.getByRole('combobox').selectOption('2027')
   const sessions = section.getByTestId('nse-special-sessions')
   await expect(sessions.getByRole('table', { name: 'Special sessions in 2027' })).toContainText('No special sessions entered for 2027.')
-  await expect(sessions).toContainText('Only the Screener watches the market in them')
+  await expect(sessions).toContainText('the Screener, the paper engine and live trading all run')
 
   // On a trading day the regular session is open anyway: the server refuses, in words.
   await sessions.getByLabel('Day of the session').fill(HOLIDAY)

@@ -1,9 +1,11 @@
 """Settings > NSE holidays > special sessions: sessions NSE announces outside its regular hours
 (Muhurat trading on Diwali, Saturday disaster-recovery sessions ...), entered from its circular.
 
-A session added here is one the Screener's session clock sees at once. The trading layer's market
-hours, which the live-order path and the schedulers read, do not change: that is pinned below.
-All dates here are test dates, not claims about any NSE circular.
+A session added here is one both clocks see at once: the Screener's session clock and, since gap P5
+(the operator's decision of 2026-12-12), the trading layer's market hours, which the paper and live
+engines and the schedulers read. Pinned below: both open at the session's hours only, and every
+safety check still applies in a special session. All dates here are test dates, not claims about
+any NSE circular.
 """
 
 from datetime import UTC, date, datetime, time
@@ -86,9 +88,9 @@ def test_a_special_session_opens_the_screener_clock_at_its_hours_only():
     assert session_at(datetime(2027, 3, 20, 4, 0)) == window
 
 
-def test_a_special_session_never_opens_the_trading_layer_clock():
-    # The live-order path, the paper desk and the schedulers read market_hours. A session entered in
-    # Settings is analytics only: it must not open a window for orders on a closed day.
+def test_a_special_session_opens_the_trading_layer_clock_at_its_hours_only():
+    # Gap P5: the paper and live engines trade in a special session. Both clocks agree, the day
+    # stays a holiday (only the session's own hours open), and outside them the market is shut.
     set_special_sessions(
         [
             SpecialSession(SATURDAY, time(9, 15), time(10, 0), "DR session"),
@@ -98,18 +100,70 @@ def test_a_special_session_never_opens_the_trading_layer_clock():
     for day, hh, mm in ((SATURDAY, 9, 30), (REPUBLIC_DAY, 18, 30)):
         moment = _ist(day, hh, mm)
         assert session_at(moment) is not None
-        assert is_market_open_ist(moment) is False
+        assert is_market_open_ist(moment) is True
         assert is_nse_trading_day(day) is False
-        assert session_is_complete(moment) is False
-    # the next open the trading layer reports skips the special sessions
-    assert next_market_event(_ist(SATURDAY, 9, 0)) == _ist(date(2027, 3, 22), 9, 15)
+        assert session_is_complete(moment) is False  # the day's bar is still forming
+    for day, hh, mm in (
+        (SATURDAY, 10, 1),
+        (SATURDAY, 9, 14),
+        (REPUBLIC_DAY, 11, 0),
+        (REPUBLIC_DAY, 19, 16),
+    ):
+        assert is_market_open_ist(_ist(day, hh, mm)) is False
+        assert session_at(_ist(day, hh, mm)) is None
+    assert session_is_complete(_ist(SATURDAY, 10, 0)) is True
+    assert session_is_complete(_ist(date(2027, 3, 21), 12, 0)) is False  # a Sunday with no session
+    # the next boundary counts the special sessions: the open, then the close, then Monday's open
+    assert next_market_event(_ist(SATURDAY, 9, 0)) == _ist(SATURDAY, 9, 15)
+    assert next_market_event(_ist(SATURDAY, 9, 30)) == _ist(SATURDAY, 10, 0)
+    assert next_market_event(_ist(SATURDAY, 10, 30)) == _ist(date(2027, 3, 22), 9, 15)
+    assert next_market_event(_ist(date(2027, 1, 25), 16, 0)) == _ist(REPUBLIC_DAY, 18, 15)
 
 
 def test_a_special_session_after_the_close_of_a_trading_day_follows_the_regular_one():
     set_special_sessions([SpecialSession(TUESDAY, time(18, 0), time(19, 0), "Muhurat trading")])
     assert [w.kind for w in sessions_on(TUESDAY)] == ["regular", "special"]
     assert session_at(_ist(TUESDAY, 16, 0)) is None
-    assert is_market_open_ist(_ist(TUESDAY, 18, 30)) is False
+    assert is_market_open_ist(_ist(TUESDAY, 16, 0)) is False
+    assert is_market_open_ist(_ist(TUESDAY, 18, 30)) is True
+    # the day's bar is complete only after the evening session, not at the regular close
+    assert session_is_complete(_ist(TUESDAY, 16, 0)) is False
+    assert session_is_complete(_ist(TUESDAY, 19, 0)) is True
+    assert next_market_event(_ist(TUESDAY, 16, 0)) == _ist(TUESDAY, 18, 0)
+
+
+def test_without_special_sessions_the_trading_clock_is_the_regular_one():
+    set_special_sessions([])
+    assert is_market_open_ist(_ist(TUESDAY, 9, 15)) is True
+    assert is_market_open_ist(_ist(TUESDAY, 15, 30)) is True
+    assert is_market_open_ist(_ist(TUESDAY, 15, 31)) is False
+    assert is_market_open_ist(_ist(SATURDAY, 10, 0)) is False
+    assert session_is_complete(_ist(TUESDAY, 15, 30)) is True
+    assert next_market_event(_ist(TUESDAY, 15, 31)) == _ist(date(2027, 3, 24), 9, 15)
+
+
+def test_no_safety_check_consults_the_clock():
+    """A special session widens when the engines run, never what stops an order: the kill switch,
+    the risk gate, the compliance checker, the correlation constraint, the naked-options scanner
+    and the live caps decide without reading the market clock."""
+    import inspect
+
+    from src.engine import options_grounding
+    from src.engine.risk import compliance, correlation_constraint, kill_switch
+    from src.orchestration import kill_switch as kill_switch_orch
+    from src.orchestration import live_subscription_limits, risk_gate
+
+    for module in (
+        kill_switch,
+        kill_switch_orch,
+        compliance,
+        correlation_constraint,
+        risk_gate,
+        live_subscription_limits,
+        options_grounding,
+    ):
+        source = inspect.getsource(module)
+        assert "market_hours" not in source and "is_market_open" not in source, module.__name__
 
 
 # ---- through the API ----
@@ -132,7 +186,7 @@ async def test_an_added_session_is_listed_audited_and_seen_by_the_clock_at_once(
         "name": "DR session",
     }
     assert session_at(_ist(SATURDAY, 9, 30)) is not None
-    assert is_market_open_ist(_ist(SATURDAY, 9, 30)) is False
+    assert is_market_open_ist(_ist(SATURDAY, 9, 30)) is True  # both clocks, at once (gap P5)
 
     listed = (await client.get("/api/v1/market-data/holidays?year=2027", headers=admin)).json()
     assert listed["special_sessions"] == [

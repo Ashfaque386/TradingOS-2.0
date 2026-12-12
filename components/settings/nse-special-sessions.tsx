@@ -52,8 +52,9 @@ export function NseSpecialSessions({
       <h3 className="text-sm font-semibold">Special sessions</h3>
       <p className="set-inbound-note mb-2">
         Sessions outside the regular {REGULAR_OPENS} to {REGULAR_CLOSES} IST that NSE announces by circular, such as Muhurat
-        trading on Diwali. Only the Screener watches the market in them; the order checks and the schedulers keep to the
-        regular hours.
+        trading on Diwali. The market counts as open in them, at their own hours only: the Screener, the paper engine and
+        live trading all run, and every order check (the kill switch, the risk gate, the caps) applies as in the regular
+        session.
       </p>
       <div className="set-matrix table-scroll">
         <table aria-label={`Special sessions in ${year}`}>

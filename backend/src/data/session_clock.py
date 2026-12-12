@@ -4,10 +4,10 @@ A day's sessions are the regular one, 09:15-15:30 IST on an NSE trading day, and
 session an administrator entered in Settings > NSE holidays from NSE's circular (Muhurat trading on
 Diwali, a Saturday disaster-recovery session ...), which can fall on a holiday or a weekend.
 
-**Analytics only.** The trading layer's own clock, `src.engine.paper_trading.market_hours`, is what
-the live-order path, the paper desk and the schedulers consult, and it is deliberately left alone:
-a special session entered in Settings tells the Screener to watch the market, and never opens a
-window in which an order could be placed. `tests/test_nse_special_sessions.py` pins that.
+Since 2026-12-12 (gap P5, the operator's decision) the trading layer's clock,
+`src.engine.paper_trading.market_hours`, opens in the same sessions: the paper and live engines
+trade in a special session too. `tests/test_nse_special_sessions.py` pins both clocks to the same
+windows, and pins that every safety check still applies in a special session.
 """
 
 from dataclasses import dataclass

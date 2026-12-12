@@ -436,3 +436,57 @@ async def test_the_reconciliation_job_looks_the_broker_up_each_time(db_session_f
     await scheduler_module.run_reconciliation_job(db_session_factory, adapter_factory=factory)
 
     assert len(asked) == 2
+
+
+async def test_a_special_session_opens_the_live_intent_job_without_any_patch(
+    db_session_factory, redis_client, monkeypatch
+):
+    """Gap P5: a special session entered in Settings opens the trading layer's clock, so the live
+    intent job runs in it on the real clock (no stand-in for `is_market_open_ist`). With the
+    session removed and the day not a trading day, the same job does nothing. What stops an order
+    (the kill switch first, then the risk gate) is checked inside `generate_live_order_intent`,
+    whatever the time: tests/test_nse_special_sessions.py pins that none of it reads the clock."""
+    from datetime import time as clock_time
+
+    from src.data import nse_calendar
+    from src.data.nse_calendar import SpecialSession, set_special_sessions, special_sessions
+    from src.engine.paper_trading import market_hours
+    from src.engine.paper_trading.market_hours import IST
+    from src.models.live_trading_subscription import LiveTradingSubscription
+
+    subscription = await _make_subscription(db_session_factory)
+    await redis_client.delete(tick_stream_key("SCHEDLIVESTOCK"))
+    await scheduler_module.run_live_daily_signal_job(
+        db_session_factory, FakeDailyPriceProvider(seed_by_symbol={"SCHEDLIVESTOCK": 1})
+    )
+
+    # Not a trading day today, whatever the real date is: only a special session can open the clock.
+    monkeypatch.setattr(market_hours, "is_nse_trading_day", lambda _day: False)
+    now_ist = datetime.now(UTC).astimezone(IST)
+    opens = (now_ist - timedelta(minutes=30)).time() if now_ist.hour >= 1 else clock_time(0, 0)
+    closes = (now_ist + timedelta(minutes=30)).time() if now_ist.hour < 23 else clock_time(23, 59)
+    saved = special_sessions()
+    jobs = dict(
+        adapter_factory=lambda: None,
+        regulatory_provider=ReferenceTableRegulatoryDataProvider(),
+    )
+    try:
+        set_special_sessions([SpecialSession(now_ist.date(), opens, closes, "Test session")])
+        assert scheduler_module.is_market_open_ist() is True
+        await publish_ticks_once(redis_client, MockTickSource(), ["SCHEDLIVESTOCK"])
+        await scheduler_module.run_intent_generation_job(db_session_factory, redis_client, **jobs)
+        async with db_session_factory() as db:
+            cursor = (await db.get(LiveTradingSubscription, subscription.id)).tick_cursor
+        assert cursor != "0", "the job ran in the special session and consumed the ticks"
+
+        set_special_sessions([])
+        assert scheduler_module.is_market_open_ist() is False
+        await publish_ticks_once(redis_client, MockTickSource(), ["SCHEDLIVESTOCK"])
+        await scheduler_module.run_intent_generation_job(db_session_factory, redis_client, **jobs)
+        async with db_session_factory() as db:
+            after = (await db.get(LiveTradingSubscription, subscription.id)).tick_cursor
+        assert after == cursor, "outside every session the job does nothing"
+    finally:
+        set_special_sessions(saved)
+        nse_calendar.set_special_sessions(saved)
+        await redis_client.delete(tick_stream_key("SCHEDLIVESTOCK"))

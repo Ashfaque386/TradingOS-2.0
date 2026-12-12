@@ -80,9 +80,10 @@ class SpecialSession:
 
 
 # The special sessions entered in Settings > NSE holidays. Replaced whole by
-# `set_special_sessions` (src.data.nse_special_session_store loads it from the database). Only the
-# Screener's session clock (src.data.session_clock) reads them: `is_nse_trading_day` and the
-# trading layer's market hours do not.
+# `set_special_sessions` (src.data.nse_special_session_store loads it from the database). Both
+# clocks read them, the Screener's (src.data.session_clock) and, since gap P5, the trading layer's
+# market hours; `is_nse_trading_day` does not (a special session does not make a holiday a
+# trading day: only its own hours are open).
 _special_sessions: tuple[SpecialSession, ...] = ()
 
 
