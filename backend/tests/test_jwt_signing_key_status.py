@@ -66,7 +66,8 @@ class _RecordingLogger:
         ("short", True),
         ("x" * (MIN_SIGNING_KEY_BYTES - 1), True),
         ("x" * MIN_SIGNING_KEY_BYTES, False),
-        (secrets.token_urlsafe(48), False),
+        # A stable id: a random key in the name would differ between parallel workers.
+        pytest.param(secrets.token_urlsafe(48), False, id="random-urlsafe-48"),
     ],
 )
 def test_what_counts_as_a_weak_signing_key(key: str, weak: bool):

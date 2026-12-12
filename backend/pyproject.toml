@@ -115,6 +115,9 @@ local-embeddings = ["sentence-transformers>=3.0,<7.0"]
 dev = [
     "pytest>=9.0.3,<10.0",
     "pytest-asyncio>=1.3,<2.0",
+    # The push lane runs the suite in parallel (`pytest -n auto --dist loadfile`); tests/conftest.py
+    # gives each worker its own test database and Redis database.
+    "pytest-xdist>=3.6,<4.0",
     # Build Spec §21-22 hardening pass: mutation testing (actual
     # mutation-kill rate, not just line coverage) for the risk-critical
     # modules -- run with `mutmut run`, see [tool.mutmut] below for scope

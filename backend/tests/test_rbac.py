@@ -180,7 +180,9 @@ def _registered_mutating_policies() -> list[tuple[str, str, frozenset[Role]]]:
 @pytest.mark.parametrize(
     "method, path, allowed_roles",
     _registered_mutating_policies(),
-    ids=lambda v: f"{v[0]}:{v[1]}" if isinstance(v, tuple) else str(v),
+    # A frozenset prints its members in hash order, which differs between processes: name the
+    # roles sorted, so every parallel worker collects the same test ids.
+    ids=lambda v: "+".join(sorted(r.value for r in v)) if isinstance(v, frozenset) else str(v),
 )
 async def test_mutating_policy_enforces_exactly_its_allowed_roles(method, path, allowed_roles):
     from types import SimpleNamespace

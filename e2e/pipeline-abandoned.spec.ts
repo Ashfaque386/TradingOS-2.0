@@ -10,7 +10,7 @@ import { E2E_USERS, login, runSeedScript, API_BASE_URL, tokenFor } from './utils
 //
 // Two halves, because they need different fixtures:
 //  - the sweep: a run planted *before the backend started* (the e2e job seeds it,
-//    see ci.yml) must have been ended by the startup sweep -- checked through
+//    see .github/workflows/e2e.yml) must have been ended by the startup sweep -- checked through
 //    the API, against the real backend;
 //  - the panel: a run already ended that way, planted now so it is the most
 //    recent, must render as interrupted with its stuck step marked, not as a

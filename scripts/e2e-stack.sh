@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts (or stops) the local stack the browser specs run against, set up as CI's e2e job sets it
-# up (.github/workflows/ci.yml, job "Frontend E2E (Playwright)"; e2e/README.md "Running locally").
+# up (.github/workflows/e2e.yml; e2e/README.md "Running locally").
 #
 #   scripts/e2e-stack.sh up      migrate, seed the fixture users and the dead pipeline run, start the
 #                                backend on :8000 and the frontend on :3010, wait until both answer
@@ -26,7 +26,7 @@ LOG_DIR="${E2E_LOG_DIR:-${TMPDIR:-/tmp}/tradingos-e2e}"
 SECRETS_DIR="secrets/e2e"  # relative to backend/, where the backend runs
 API_PORT=8000
 WEB_PORT=3010
-# The run pipeline-abandoned.spec.ts expects the backend's startup sweep to have ended (ci.yml).
+# The run pipeline-abandoned.spec.ts expects the backend's startup sweep to have ended (e2e.yml).
 DEAD_RUN_ID="00000000-0000-4000-8000-0000000000e2"
 
 die() { echo "e2e-stack: $*" >&2; exit 1; }

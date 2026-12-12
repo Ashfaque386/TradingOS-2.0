@@ -142,7 +142,7 @@ flows named in that pass and has grown since:
 The suite runs against services started directly (below), not through
 `docker compose up`. It was first written in a sandbox with no reachable Docker
 daemon (the same constraint `src/engine/sandbox/factory.py`'s gVisor fallback
-documents elsewhere); CI's `e2e` job (`.github/workflows/ci.yml`) starts the
+documents elsewhere); CI's browser job (`.github/workflows/e2e.yml`, the smoke set on every push and every spec nightly) starts the
 same services directly on the runner, and doing it by hand needs no image
 build.
 
@@ -226,7 +226,7 @@ fixture Zerodha credentials through the real API.
 
 `backend/scripts/seed_e2e_pipeline_run.py` plants the dead pipeline run for
 `pipeline-abandoned.spec.ts`. Its default mode must run **before the backend
-starts** (the e2e job in `ci.yml` does, with a fixed run id the spec knows --
+starts** (the e2e job in `e2e.yml` does, with a fixed run id the spec knows --
 add the same line before step 3 when running by hand), because the backend's
 startup sweep is what the first test exercises; the spec itself calls it with
 `--abandoned` for the panel test.

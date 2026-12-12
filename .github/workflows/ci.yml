@@ -1,25 +1,15 @@
 name: CI
 
+# The push lane: what every push and pull request must pass, in about ten minutes. Lint, types,
+# the backend suite in parallel (pytest-xdist, a database per worker), the console's checks, and
+# the browser smoke set. The heavy suites (every browser spec, the mutation gates, the Docker
+# images, the dependency-exception and NSE-format checks) run nightly in ci-nightly.yml.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
-    # A `v*` tag publishes a versioned image too (see the `images` job).
-    tags: ['v*']
   workflow_dispatch:
-  # Everything, weekly: a change-based run only checks what a change touched, so this is what
-  # catches drift nothing in the repo caused (a new dependency advisory, a base-image change) and
-  # anything a skipped job would have said.
-  #
-  # Twice, on purpose: Monday 03:17 UTC is 08:47 in Mumbai, before the NSE opens; Wednesday 06:30 UTC
-  # is 12:00 there, in the middle of the session (and a trading day unless NSE has a holiday). The
-  # push runs happen at whatever hour a commit is made, so without the second one the browser suite
-  # could go weeks without once running while the market is open, and the engine behaves differently
-  # then (its tick, signal and intent jobs only act inside the session).
-  schedule:
-    - cron: '17 3 * * 1'
-    - cron: '30 6 * * 3'
 
 # Only a pull request's superseded run is cancelled. A push to main runs to the end: the change
 # plan below diffs against the *previous* commit, so cancelling a run would let the next
@@ -31,19 +21,13 @@ concurrency:
 permissions:
   contents: read
 
-# Runners are pinned to ubuntu-24.04 instead of `ubuntu-latest`. GitHub starts
-# moving the `ubuntu-latest` label to Ubuntu 26 on 2026-10-19 (gradually, until
-# 2026-11-19), and this pipeline depends on things that change between
-# releases: the AppArmor user-namespace sysctl the strategy sandbox needs,
-# Playwright's system libraries, and the apt packages. Moving to 26 should be a
-# deliberate, tested change, not something that happens to a passing main on
-# the date GitHub picks. (Today `ubuntu-latest` *is* 24.04, so the pin changes
-# nothing yet.) To try 26 early, change one job's label to `ubuntu-26.04` on a
-# branch and watch it run.
+# Runners are pinned to ubuntu-24.04 instead of `ubuntu-latest`: this pipeline depends on things
+# that change between releases (the AppArmor user-namespace sysctl the strategy sandbox needs,
+# Playwright's system libraries, the apt packages). Moving to 26 should be a deliberate change.
 jobs:
   # Decides which of the jobs below have anything to say about this change
   # (backend/scripts/ci_plan.py; its docstring has the rules). Everything runs for a tag, a
-  # manual run, the weekly run, a change to this file, or a diff it cannot read.
+  # manual run, a change to this file or to e2e.yml, or a diff it cannot read.
   changes:
     name: What changed
     runs-on: ubuntu-24.04
@@ -107,6 +91,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -234,7 +219,7 @@ jobs:
       # downgraded. Our code never imports it; it comes in through
       # langgraph-sdk and langsmith, which both require it. REMOVE these four
       # flags as soon as orjson publishes a fixed version, and bump the pin in
-      # requirements.txt. The weekly `audit-exceptions` job below fails when that
+      # requirements.txt. The nightly `audit-exceptions` job (ci-nightly.yml) fails when that
       # day comes (scripts/check_audit_exceptions.py).
       - name: pip-audit
         working-directory: backend
@@ -245,7 +230,9 @@ jobs:
           --ignore-vuln PYSEC-2026-4403
           --ignore-vuln PYSEC-2026-4405
 
-      # Two coverage gates. The global floor (85, set 2026-10-13 against a
+      # In parallel (pytest-xdist): each worker gets its own database and Redis database
+      # (tests/conftest.py), and `--dist loadfile` keeps a file's tests on one worker. Two coverage
+      # gates. The global floor (85, set 2026-10-13 against a
       # measured 87.1%) catches broad erosion; scripts/check_coverage.py then
       # holds the safety layer and every top-level package to its own floor
       # from `[tool.tradingos.coverage]` in pyproject.toml, because an average
@@ -255,276 +242,18 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test
           REDIS_URL: redis://localhost:6379/0
-        run: pytest -q --cov=src --cov-report=term-missing --cov-report=json --cov-fail-under=85
+        run: pytest -q -n auto --dist loadfile --cov=src --cov-report=term-missing --cov-report=json --cov-fail-under=85
 
       - name: per-module coverage floors
         working-directory: backend
         run: python scripts/check_coverage.py
-
-  # Mutation testing of the deterministic safety layer. Line coverage shows a
-  # test ran a line; this shows it would notice the line being wrong (mutmut
-  # rewrites `<` to `<=`, `and` to `or`, `* 100` to `* 101` and re-runs that
-  # module's own tests). One job per module so they run in parallel -- mutmut
-  # has no parallel mode and a module takes minutes. Each fails if more mutants
-  # survive than the baseline in `[[tool.tradingos.mutation.module]]`
-  # (pyproject.toml), which is also where the module list comes from (ci_plan.py
-  # picks the ones a change touched). Deliberately not a prerequisite of the image jobs: a slow gate should
-  # not delay publishing, though a red run still says the safety tests slipped.
-  mutation:
-    name: Mutation (${{ matrix.module }})
-    needs: changes
-    if: needs.changes.outputs.mutation_modules != '[]'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        # Only the modules this change touched (their source or their own tests), or all of
-        # them when the baselines/gate/CI changed or on the weekly run: see ci_plan.py.
-        module: ${{ fromJSON(needs.changes.outputs.mutation_modules) }}
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: tradingos
-          POSTGRES_PASSWORD: tradingos
-          POSTGRES_DB: tradingos_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            backend/pyproject.toml
-            backend/requirements.txt
-
-      - name: Install backend (+ dev extras, which carry mutmut)
-        working-directory: backend
-        run: python -m pip install --upgrade pip && pip install -c requirements.txt ".[dev]"
-
-      - name: Make repo-root config reachable at backend/config
-        run: cp -r config backend/config
-
-      - name: Mutate ${{ matrix.module }} and compare with the baseline
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test
-          REDIS_URL: redis://localhost:6379/0
-        run: python scripts/mutation_gate.py ${{ matrix.module }}
-
-  e2e:
-    name: Frontend E2E (Playwright)
-    needs: changes
-    if: needs.changes.outputs.e2e == 'true'
-    runs-on: ubuntu-24.04
-    # A real backend+frontend+Postgres+Redis stack, driven by the actual
-    # Playwright specs in e2e/ (Phase 26, docs/phase20-old-vs-new-comparison.md
-    # item 29) -- these already existed but were never wired into CI.
-    # Every env var/port/database name below matches e2e/README.md's own
-    # documented local setup exactly, since that's the one place this
-    # suite's real requirements are recorded.
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: tradingos
-          POSTGRES_PASSWORD: tradingos
-          POSTGRES_DB: tradingos
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            backend/pyproject.toml
-            backend/requirements.txt
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install frontend deps
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright + Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      # The nightly Postgres backup shells out to pg_dump and pg_restore (src/data/pg_backup.py), as
-      # the backend image does with its own postgresql-16. pg_dump refuses a server newer than
-      # itself, so the runner's client is pinned to the service's major version rather than left to
-      # whatever the image carries; tests/test_pg_backup.py fails in CI if the tools are missing.
-      - name: Install the Postgres 16 client tools (pg_dump, pg_restore)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
-
-      # e2e/utils.ts::runSeedScript hardcodes `backend/.venv/bin/python` --
-      # live-autonomy.spec.ts calls it mid-test, so this exact venv path
-      # has to exist, not just "python installed somewhere on PATH".
-      - name: Create backend venv and install
-        working-directory: backend
-        run: |
-          python -m venv .venv
-          .venv/bin/pip install -c requirements.txt -e ".[dev]"
-
-      - name: Make repo-root config reachable at backend/config
-        run: cp -r config backend/config
-
-      # Same real constraint as the backend job's own sandbox step --
-      # strategy-lifecycle.spec.ts drives the actual strategy pipeline
-      # through the real sandbox.
-      - name: Allow unprivileged user namespaces (needed by the strategy sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-
-      - name: Migrate the e2e database to head
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos
-        run: .venv/bin/python -m alembic upgrade head
-
-      - name: Seed e2e fixture users
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos
-          JWT_SECRET_KEY: dev-only-secret-do-not-use-in-production
-          TRADINGOS_E2E_SEED: "1"  # this is the CI service database; the script refuses without it
-        run: .venv/bin/python scripts/seed_e2e_users.py
-
-      # A pipeline run whose process "died": events that just stop, ten minutes
-      # old. It is planted before the backend starts on purpose, so that the
-      # backend's startup sweep is what ends it -- e2e/pipeline-abandoned.spec.ts
-      # checks the `pipeline.abandoned` event is there. The id must match the spec.
-      - name: Seed a pipeline run left behind by a dead process
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos
-          JWT_SECRET_KEY: dev-only-secret-do-not-use-in-production
-        run: >-
-          .venv/bin/python scripts/seed_e2e_pipeline_run.py
-          --run-id 00000000-0000-4000-8000-0000000000e2
-          --objective "E2E run left behind by a dead process"
-
-      - name: Generate a fresh secrets-encryption key for this run
-        working-directory: backend
-        run: |
-          echo "SECRETS_ENCRYPTION_KEY=$(.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
-
-      - name: Start backend (port 8000)
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos
-          JWT_SECRET_KEY: dev-only-secret-do-not-use-in-production
-          CORS_ORIGINS: http://localhost:3010
-          AGENT_GATEWAY_CONFIG_PATH: ../config/tradingos.config.json
-          NSE_HOLIDAYS_PATH: ../config/nse_holidays.json
-          SECRETS_STORE_PATH: secrets/e2e_broker_credentials.enc
-          # The suite drives a Next dev server that polls dozens of
-          # endpoints per page, all from one IP (127.0.0.1) -- measured at
-          # ~300 requests/minute, exactly the blanket API limiter's default
-          # ceiling (settings.api_rate_limit_per_minute). Once it trips, a
-          # 429 on the page's session check bounces the browser to /login
-          # and every later spec fails. tests/conftest.py disables the same
-          # limiter for the pytest suite for the same reason.
-          API_RATE_LIMIT_PER_MINUTE: 100000
-          # The same for the per-address ceiling on sign-in attempts (default 20 a minute): every spec
-          # signs in through the page, from this one address.
-          LOGIN_RATE_LIMIT_PER_MINUTE: 100000
-          # The specs drive paper/live signals for demo symbols (live-autonomy.spec.ts
-          # posts /live-trading/daily-signal-run). Real paper trading refuses to invent
-          # price history, so this test backend opts in to the generated demo data. The
-          # product default is off; see PAPER_TRADING_SYNTHETIC in src/core/config.py.
-          PAPER_TRADING_SYNTHETIC: "true"
-          # A test backend never calls NSE, MOSPI or RBI for company and macro data (gap G28).
-          COMPANY_DATA_FETCH: "off"
-          # Nor NSE or NSE Indices for the Screener's F&O universe: the specs upload fixture files.
-          FO_UNIVERSE_FETCH: "off"
-        run: |
-          mkdir -p secrets
-          nohup .venv/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &
-          for _ in $(seq 1 30); do
-            curl -sf http://localhost:8000/health && exit 0
-            sleep 1
-          done
-          echo "backend never became healthy"; cat /tmp/backend.log; exit 1
-
-      - name: Start frontend (port 3010)
-        env:
-          PORT: 3010
-          NEXT_PUBLIC_API_URL: http://localhost:8000
-        run: |
-          nohup pnpm dev > /tmp/frontend.log 2>&1 &
-          for _ in $(seq 1 60); do
-            curl -sf http://localhost:3010 && exit 0
-            sleep 1
-          done
-          echo "frontend never became healthy"; cat /tmp/frontend.log; exit 1
-
-      - name: Resolve the installed Chromium path for playwright.config.ts
-        run: |
-          echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
-
-      - name: Playwright E2E
-        env:
-          E2E_BASE_URL: http://localhost:3010
-        run: pnpm exec playwright test
-
-      - name: Upload Playwright report on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-            /tmp/backend.log
-            /tmp/frontend.log
-          retention-days: 7
 
   frontend:
     name: Frontend (tsc, lint, logic specs)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v7
@@ -542,7 +271,7 @@ jobs:
       # Advisories against what the console ships (not the dev tools: shadcn's CLI alone brings a
       # hundred). The backend's equivalent is pip-audit. A moderate or worse advisory fails the
       # build; the fix is a version bump (package.json, or `overrides` in pnpm-workspace.yaml for a
-      # package Next carries inside itself). The weekly run catches an advisory published later.
+      # package Next carries inside itself). Any later push catches an advisory published later.
       - name: pnpm audit (production dependencies)
         run: pnpm audit --prod --audit-level moderate
 
@@ -562,190 +291,13 @@ jobs:
       - name: Logic specs
         run: pnpm run test:logic
 
-  # Whether the advisories the pip-audit step above ignores are still worth ignoring
-  # (backend/scripts/check_audit_exceptions.py): fails when one has a fixed release, or is no longer
-  # reported, and says what to do. Weekly and on a manual run only, and nothing `needs` it, so it never
-  # blocks a push or the images; a failed scheduled run is how it gets noticed.
-  audit-exceptions:
-    name: pip-audit exceptions still needed
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            backend/pyproject.toml
-            backend/requirements.txt
-
-      - name: Install backend (+ dev extras, for pip-audit)
-        working-directory: backend
-        run: python -m pip install --upgrade pip && pip install -c requirements.txt ".[dev]"
-
-      # pip-audit exits non-zero whenever it reports anything, ignored advisories included; the
-      # check below reads the report and fails only on an exception that is no longer needed (or a
-      # report that is missing or unreadable).
-      - name: Review the ignored advisories
-        working-directory: backend
-        run: |
-          pip-audit -f json -o audit.json || true
-          python scripts/check_audit_exceptions.py audit.json
-
-  # Whether NSE's live files still read the way the app reads them (gap D4,
-  # backend/scripts/check_nse_formats.py): the F&O list and the sector file, downloaded the way the
-  # app downloads them and run through the same parsers. A changed layout fails; a refused download
-  # (NSE often refuses cloud addresses) only warns. Weekly and on a manual run only, and nothing
-  # `needs` it, so it never blocks a push or the images.
-  nse-formats:
-    name: NSE file formats still read
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            backend/pyproject.toml
-            backend/requirements.txt
-
-      - name: Install backend
-        working-directory: backend
-        run: python -m pip install --upgrade pip && pip install -c requirements.txt .
-
-      - name: Download and parse the live files
-        working-directory: backend
-        run: python scripts/check_nse_formats.py
-
-  # Docker images (docs/phase20-old-vs-new-comparison.md item 30). Every run
-  # builds both images, so a broken Dockerfile fails here rather than the next
-  # time someone runs `docker compose build` -- nothing in CI built them
-  # before. Only a push to main (or a `v*` tag) that has passed every job
-  # above publishes them to GHCR; pull requests build and discard.
-  #
-  # Published: the backend image (Postgres + API, host-agnostic) and the
-  # all-in-one image (frontend + backend + Postgres + Redis + nginx behind
-  # one port; Dockerfile.allinone bakes an EMPTY NEXT_PUBLIC_API_URL on
-  # purpose so the same image works on any host). NOT published: the root
-  # frontend-only image -- it inlines NEXT_PUBLIC_API_URL at build time
-  # (default http://localhost:8000), so a registry copy would only ever work
-  # for someone running the backend on localhost:8000; build that one locally
-  # (`docker compose build frontend`) with the URL you actually need.
-  images:
-    name: Docker image (${{ matrix.image.name }})
-    needs: [changes, secrets-scan, backend, e2e, frontend]
-    # A job skipped by the change plan counts as passed; a failed or cancelled one does not.
-    # (`!cancelled()` is what lets this run at all when a need was skipped.)
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.images == 'true'
-      && needs.secrets-scan.result == 'success'
-      && contains(fromJSON('["success","skipped"]'), needs.backend.result)
-      && contains(fromJSON('["success","skipped"]'), needs.e2e.result)
-      && contains(fromJSON('["success","skipped"]'), needs.frontend.result)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - name: backend
-            context: ./backend
-            file: ./backend/Dockerfile
-          - name: allinone
-            context: .
-            file: ./Dockerfile.allinone
-
-    steps:
-      - uses: actions/checkout@v7
-
-      # GHCR image names must be lowercase; the repo name is not.
-      - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.image.name }}" >> "$GITHUB_ENV"
-
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GHCR
-        if: github.event_name == 'push'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # sha-<short> for every published build, `latest` only from the default
-      # branch, and <version> / <major.minor> for a `v*` tag.
-      - name: Tags and labels
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=sha,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-
-      # Scan what is about to be published. The image is built once into the local daemon (the layer
-      # cache makes the publishing build below nearly free), then Trivy reads it. A CRITICAL
-      # vulnerability that has a fix fails the job, so it is not published; HIGH ones are listed in
-      # the log for a person to read and do not fail it, since most arrive with the base image and
-      # wait for its next build. The action is pinned to a commit, not a tag: several of this action's
-      # release tags were re-created on 2026-03-20 (the releases page shows it), and a scanner runs with
-      # the access of the job it is in.
-      - name: Build for scanning
-        uses: docker/build-push-action@v7
-        with:
-          context: ${{ matrix.image.context }}
-          file: ${{ matrix.image.file }}
-          load: true
-          push: false
-          tags: scan-${{ matrix.image.name }}:ci
-          # A new value each run rebuilds the apt layer (APT_REFRESH in the Dockerfiles), so the scan reads
-          # today's Debian packages; the publishing build below passes the same value and reuses the layer.
-          build-args: APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
-          cache-from: type=gha,scope=${{ matrix.image.name }}
-
-      - name: Trivy, HIGH (for reading, does not fail)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan-${{ matrix.image.name }}:ci
-          version: v0.76.0
-          scanners: vuln
-          severity: HIGH
-          ignore-unfixed: true
-          exit-code: '0'
-
-      - name: Trivy, CRITICAL with a fix (fails the job)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan-${{ matrix.image.name }}:ci
-          version: v0.76.0
-          scanners: vuln
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-
-      # What a published image carries: an SBOM (every package inside it) and build provenance (which
-      # commit and workflow built it), attached to the image in the registry. Only for a push; a pull
-      # request builds and discards.
-      - name: Build${{ github.event_name == 'push' && ' and push' || '' }}
-        uses: docker/build-push-action@v7
-        with:
-          context: ${{ matrix.image.context }}
-          file: ${{ matrix.image.file }}
-          push: ${{ github.event_name == 'push' }}
-          sbom: ${{ github.event_name == 'push' }}
-          provenance: ${{ github.event_name == 'push' && 'mode=max' || 'false' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
-          cache-from: type=gha,scope=${{ matrix.image.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}
+  # The browser smoke set (playwright.config.ts SMOKE_SPECS): each main screen, sign-in and the
+  # kill switch, against the real stack. The whole suite runs nightly (ci-nightly.yml).
+  e2e:
+    name: Frontend E2E (smoke)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yml
+    with:
+      smoke: true
+      label: smoke

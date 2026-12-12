@@ -56,7 +56,9 @@ def test_network_namespace_blocks_outbound_connections_at_the_os_level():
         [*UNSHARE_NET_ARGS, sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        timeout=10,
+        # Only a guard against a hang: the socket's own 2 s timeout decides the
+        # result. Interpreter start-up alone passed 10 s with parallel workers.
+        timeout=60,
     )
     assert "BLOCKED" in result.stdout
     assert "CONNECTED" not in result.stdout

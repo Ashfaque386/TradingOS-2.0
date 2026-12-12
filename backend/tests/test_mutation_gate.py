@@ -89,7 +89,8 @@ def test_the_repositorys_own_module_list_is_well_formed():
 def test_the_ci_matrix_is_built_from_the_planner_which_reads_the_pyproject_list():
     """There is no second module list to keep in step: the workflow's matrix comes from the
     change plan, and the plan lists modules from pyproject.toml. Fail if someone hard-codes one."""
-    text = (_BACKEND.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    workflow = _BACKEND.parent / ".github" / "workflows" / "ci-nightly.yml"
+    text = workflow.read_text(encoding="utf-8")
 
     assert "module: ${{ fromJSON(needs.changes.outputs.mutation_modules) }}" in text
     assert "- src/" not in text, "a hard-coded module list would drift from pyproject.toml"

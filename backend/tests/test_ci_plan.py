@@ -120,7 +120,10 @@ def test_changing_the_baselines_or_the_gate_remeasures_every_module(path):
     assert cp.plan([path], MODULES).mutation_modules == ALL
 
 
-@pytest.mark.parametrize("path", [".github/workflows/ci.yml", "backend/scripts/ci_plan.py"])
+@pytest.mark.parametrize(
+    "path",
+    [".github/workflows/ci.yml", ".github/workflows/e2e.yml", "backend/scripts/ci_plan.py"],
+)
 def test_changing_ci_itself_runs_everything(path):
     plan = cp.plan([path, "docs/CLAUDE.md"], MODULES)
 

@@ -54,7 +54,13 @@ def test_the_python_dependencies_are_pinned_where_every_build_reads_them():
     pins = [line for line in lock.splitlines() if line and not line.startswith("#")]
 
     assert pins and all("==" in line for line in pins)
-    for build_file in ("backend/Dockerfile", "Dockerfile.allinone", ".github/workflows/ci.yml"):
+    for build_file in (
+        "backend/Dockerfile",
+        "Dockerfile.allinone",
+        ".github/workflows/ci.yml",
+        ".github/workflows/ci-nightly.yml",
+        ".github/workflows/e2e.yml",
+    ):
         text = (root / build_file).read_text(encoding="utf-8")
         commands = " ".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         assert "-c requirements.txt" in commands, build_file
@@ -74,7 +80,9 @@ def test_the_apt_layer_is_rebuilt_on_every_ci_run(dockerfile):
 
 
 def test_ci_gives_both_image_builds_a_new_apt_refresh_each_run():
-    workflow = yaml.safe_load((COMPOSE_PATH.parent / ".github/workflows/ci.yml").read_text("utf-8"))
+    workflow = yaml.safe_load(
+        (COMPOSE_PATH.parent / ".github/workflows/ci-nightly.yml").read_text("utf-8")
+    )
     steps = [
         step
         for job in workflow["jobs"].values()

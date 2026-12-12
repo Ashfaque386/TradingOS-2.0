@@ -1,10 +1,12 @@
+import asyncio
 import os
 import tempfile
 import time
 
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test"
-)
+# DATABASE_URL and REDIS_URL are settled in tests/__init__.py, which runs first: with their
+# defaults, and a database of its own for each parallel worker.
+from tests import XDIST_WORKER
+
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-do-not-use-in-production")
 
 # Saving a notification channel rewrites the Alertmanager configuration beside the webhook token
@@ -53,6 +55,33 @@ def pytest_configure(config: pytest.Config) -> None:
             "use that default.",
             returncode=4,
         )
+    if XDIST_WORKER:
+        asyncio.run(_ensure_database_exists(url))
+
+
+async def _ensure_database_exists(url: str) -> None:
+    """Creates a worker's test database on the same server if it is not there yet (the tables are
+    made by each test, as in a plain run)."""
+    import asyncpg
+
+    target = make_url(url)
+    name = target.database or ""
+    connection = await asyncpg.connect(
+        host=target.host,
+        port=target.port or 5432,
+        user=target.username,
+        password=target.password,
+        database="postgres",
+    )
+    try:
+        exists = await connection.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name)
+        if not exists:
+            # A database name cannot be a bind parameter; this one is the configured test
+            # database's name plus the xdist worker id, quoted as an identifier.
+            quoted = '"' + name.replace('"', '""') + '"'
+            await connection.execute(f"CREATE DATABASE {quoted}")  # nosec B608: identifier, quoted
+    finally:
+        await connection.close()
 
 
 @pytest_asyncio.fixture
@@ -105,6 +134,20 @@ async def redis_client() -> AsyncIterator[Redis]:
     client = Redis.from_url(settings.redis_url, decode_responses=True)
     yield client
     await client.aclose()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_shared_redis_client():
+    """`src.core.redis_client.get_redis` is a process-wide `lru_cache`d client, and a Redis client
+    belongs to the event loop it was first used on. Each test has its own loop, so a client cached
+    by an earlier test hangs or fails in a later one. Which test ran earlier depends on the order,
+    and in a parallel run (`-n auto`) on which worker a file lands: `test_agents_pipeline_cancel`
+    timed out that way. Every test starts with no client cached."""
+    from src.core.redis_client import get_redis
+
+    get_redis.cache_clear()
+    yield
+    get_redis.cache_clear()
 
 
 @pytest.fixture(autouse=True)

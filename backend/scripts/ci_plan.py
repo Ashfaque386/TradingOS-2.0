@@ -3,7 +3,8 @@
 CI used to run everything on every push: the backend suite (10-15 min), Playwright, both Docker
 image builds and ten mutation jobs (4-9 min each) -- for a one-line docs change as much as for a
 change to the risk gate. This looks at the files a push or pull request touched and says which
-jobs have something to say about them; the workflow runs only those.
+jobs have something to say about them; the push lane (ci.yml) runs only those. The nightly lane
+(ci-nightly.yml) uses it only for the mutation module list, which a scheduled run makes complete.
 
 The rule that makes this safe: **when in doubt, run everything.** Everything runs for a tag, a
 manual dispatch, the weekly scheduled run (which also catches drift nothing in the repo caused:
@@ -37,7 +38,9 @@ DOC_SUFFIXES = (".md",)
 DOC_FILES = frozenset({"LICENSE", ".gitignore", ".github/dependabot.yml"})
 
 # Changing CI itself, or this planner, re-runs everything: the old plan cannot vouch for the new.
-CI_DEFINITION = frozenset({".github/workflows/ci.yml", "backend/scripts/ci_plan.py"})
+CI_DEFINITION = frozenset(
+    {".github/workflows/ci.yml", ".github/workflows/e2e.yml", "backend/scripts/ci_plan.py"}
+)
 
 # What the Python/Postgres side depends on. `deploy/` holds the seccomp profile the sandbox tests
 # and the e2e backend run under; `config/` is the gateway config the backend loads.
