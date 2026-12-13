@@ -398,3 +398,28 @@ def test_the_recorded_days_come_from_both_stores(tmp_path, monkeypatch):
     ]
     assert replay_module.store_for(DAY - timedelta(days=3)).name.endswith("download")
     assert replay_module.store_for(date(2020, 1, 1)) is None
+
+
+async def test_the_lanes_of_a_recorded_day_and_of_today(client, make_user, tmp_path, monkeypatch):
+    src = fake_day()
+    write_store(tmp_path / "rec", DAY, src.bars)
+    monkeypatch.setattr(replay_module, "stores", lambda: [StoreSource(tmp_path / "rec", "test")])
+    auditor = await _token(client, make_user, "orch-aud4@example.com", Role.READ_ONLY_AUDITOR)
+    url = "/api/v1/orchestrator/lanes"
+    resp = await client.get(f"{url}?day=2026-12-14&symbols=upco, flatco,NOPE", headers=auditor)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "test" and [ln["symbol"] for ln in body["lanes"]] == [
+        "UPCO", "FLATCO", "NOPE"]  # fmt: skip
+    up = body["lanes"][0]
+    assert len(up["bars"]) == 75 and up["bars"][0][0] == "09:15" and up["bars"][-1][0] == "15:25"
+    assert up["opening_range"][0] < up["opening_range"][1]
+    assert body["lanes"][2] == {"symbol": "NOPE", "opening_range": None, "bars": []}
+    missing = await client.get(f"{url}?day=2026-12-11&symbols=UPCO", headers=auditor)
+    assert missing.status_code == 404
+    import src.orchestration.screener_minute as sm
+
+    monkeypatch.setattr(sm, "get_minute_screener", lambda: _Screener(None))
+    live = (await client.get(f"{url}?symbols=UPCO", headers=auditor)).json()
+    assert live["source"] == "live" and live["lanes"] == [
+        {"symbol": "UPCO", "opening_range": None, "bars": []}]  # fmt: skip

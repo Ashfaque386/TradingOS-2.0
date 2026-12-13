@@ -267,6 +267,8 @@ async function focusIndicator(page: Page, path: string): Promise<Miss | null> {
     const p = (window as unknown as { __probe: Probe }).__probe
     const el = document.activeElement as HTMLElement | null
     if (!el || el === document.body || el.matches(':disabled')) return null
+    // Next's development tools button: in `next dev` only, never in the built console.
+    if (el.tagName === 'NEXTJS-PORTAL') return null
     const s = getComputedStyle(el)
     const bgs = p.behind(el.parentElement)
     const colours: { r: number; g: number; b: number; a: number }[] = []

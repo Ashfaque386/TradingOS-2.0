@@ -50,9 +50,10 @@ async function noSidewaysScroll(page: Page) {
 }
 
 for (const [name, user] of Object.entries(E2E_USERS)) {
-  test(`the ${name} role opens the Screener from the sidebar`, async ({ page }) => {
+  test(`the ${name} role opens the Screener from the navigation`, async ({ page }) => {
     await login(page, user)
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Screener' }).first().click()
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
+    await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' }).click()
     await expect(page).toHaveURL('/screener')
     await expect(page.getByRole('heading', { level: 1, name: 'Liquidity Board' })).toBeVisible()
   })
@@ -297,10 +298,10 @@ test('watching a stock from its chart', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('the Screener is in the menu and no view scrolls sideways', async ({ page }) => {
+  test('the Screener is in the navigation and no view scrolls sideways', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.getByRole('button', { name: 'More sections' }).click()
-    await page.getByRole('navigation', { name: 'All sections' }).getByRole('link', { name: 'Screener' }).click()
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
+    await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' }).click()
     await expect(page).toHaveURL('/screener')
     await expect(page.getByRole('region', { name: 'Bullish board, scrolls sideways' })).toBeVisible()
     await noSidewaysScroll(page)

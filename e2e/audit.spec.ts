@@ -246,9 +246,12 @@ test('the auditor can export the log as a file', async ({ page }) => {
   expect(download.suggestedFilename()).toBe('audit_log_export.csv')
 })
 
-test('a portfolio manager is told the log is restricted, and the sidebar does not offer it', async ({ page }) => {
+test('a portfolio manager is told the log is restricted, and the navigation does not offer it', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Audit Log' })).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'System' }).click()
+  const pages = page.getByRole('navigation', { name: 'Section pages' })
+  await expect(pages.getByRole('link', { name: 'Settings' })).toBeVisible()
+  await expect(pages.getByRole('link', { name: 'Audit Log' })).toHaveCount(0)
 
   await page.goto('/audit')
 

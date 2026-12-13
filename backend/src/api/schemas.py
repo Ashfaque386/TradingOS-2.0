@@ -2775,3 +2775,15 @@ class OrchestratorReplayResponse(BaseModel):
 class RecordedDayResponse(BaseModel):
     day: str
     source: str
+
+
+class LaneResponse(BaseModel):
+    symbol: str
+    opening_range: list[float] | None  # [low, high], once its 15 minutes are complete
+    bars: list[list[Any]]  # [start "HH:MM", open, high, low, close], 5-minute bars, oldest first
+
+
+class LanesResponse(BaseModel):
+    day: str
+    source: str
+    lanes: list[LaneResponse]

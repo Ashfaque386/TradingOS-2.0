@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today: design direction (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<style>
+/* Token plan, v1 (docs/design/README.md). Dark first; a light set follows the same names. */
+:root {
+  --night: #1b1a17;      /* the page: warm charcoal */
+  --panel: #23211d;      /* a raised area */
+  --rule: #3a3630;       /* hairlines and band edges */
+  --paper: #ede7dc;      /* text */
+  --dim: #a8a093;        /* secondary text, 6.6:1 on --night */
+  --marigold: #f0a830;   /* now, and anything that needs the operator */
+  --up: #4cc38a;         /* above the range, gains */
+  --down: #f06a5a;       /* below the range, losses */
+  --steel: #8fb3d9;      /* information, links */
+  --band-pre: #2b2925; --band-open: #2a3329; --band-wind: #3a3122; --band-post: #2b2a30;
+  --radius: 6px;
+  --wide: "wdth" 118;
+  --narrow: "wdth" 88;
+}
+:root[data-theme="light"] {
+  --night: #f6f6f4; --panel: #ffffff; --rule: #d9d6cf; --paper: #1b1a17; --dim: #5d574d;
+  --marigold: #a5650a; --up: #1d7f52; --down: #b23a2c; --steel: #2f5f92;
+  --band-pre: #ecebe7; --band-open: #e3ecdf; --band-wind: #f3e6cd; --band-post: #e7e6ee;
+}
+* { box-sizing: border-box; }
+html { background: var(--night); color: var(--paper); font-family: "Archivo", system-ui, sans-serif; font-variation-settings: "wdth" 100; }
+body { margin: 0; font-size: 15px; line-height: 1.5; font-feature-settings: "tnum" 1; }
+a { color: var(--steel); }
+button { font: inherit; color: inherit; }
+
+/* ---- the shell ---- */
+.top { display: flex; align-items: center; gap: 28px; padding: 14px 32px; border-bottom: 1px solid var(--rule); }
+.brand { font-variation-settings: var(--wide); font-weight: 700; letter-spacing: 0.01em; }
+.nav { display: flex; gap: 4px; }
+.nav a { color: var(--dim); text-decoration: none; padding: 6px 12px; border-radius: var(--radius); }
+.nav a[aria-current="page"] { color: var(--paper); background: var(--panel); }
+.nav a:hover { color: var(--paper); }
+.top .right { margin-left: auto; display: flex; align-items: center; gap: 16px; color: var(--dim); font-size: 14px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 1px; }
+.theme { background: none; border: 1px solid var(--rule); border-radius: var(--radius); padding: 4px 10px; cursor: pointer; color: var(--dim); }
+
+main { padding: 28px 32px 64px; max-width: 1440px; margin: 0 auto; }
+
+/* ---- the hero: where the day stands ---- */
+.day { display: grid; grid-template-columns: 1fr auto; gap: 8px 32px; align-items: end; }
+.state { font-variation-settings: var(--wide); font-weight: 650; font-size: clamp(34px, 4.4vw, 56px); line-height: 1; letter-spacing: -0.01em; margin: 0; }
+.state .until { font-weight: 400; color: var(--dim); font-size: 0.42em; letter-spacing: 0; margin-left: 14px; vertical-align: 0.5em; }
+.date { color: var(--dim); margin: 0 0 8px; }
+.control { display: flex; align-items: center; gap: 12px; }
+.switch { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; padding: 3px; background: var(--panel); }
+.switch button { border: 0; background: none; padding: 7px 18px; border-radius: 999px; cursor: pointer; color: var(--dim); }
+.switch button[aria-pressed="true"] { background: var(--paper); color: var(--night); font-weight: 600; }
+.mode { color: var(--dim); font-size: 14px; }
+.mode b { color: var(--paper); font-weight: 600; }
+
+.ribbon { grid-column: 1 / -1; position: relative; margin-top: 40px; }
+.bands { position: relative; height: 54px; border-radius: var(--radius); overflow: hidden; display: flex; }
+.band { min-width: 0; height: 100%; position: relative; border-right: 1px solid var(--night); display: flex; align-items: flex-start; padding: 7px 10px; font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.band.pre { background: var(--band-pre); } .band.open { background: var(--band-open); } .band.wind { background: var(--band-wind); } .band.post { background: var(--band-post); }
+.band.past { opacity: 0.55; }
+.pin { position: absolute; bottom: 7px; width: 9px; height: 9px; border-radius: 50%; transform: translateX(-50%); cursor: pointer; border: 1.5px solid var(--night); }
+.pin.up { background: var(--up); } .pin.down { background: var(--down); } .pin.info { background: var(--steel); }
+.now { position: absolute; top: -26px; bottom: -6px; width: 2px; background: var(--marigold); transform: translateX(-1px); }
+.now::after { content: attr(data-time); position: absolute; bottom: calc(100% + 2px); left: 6px; color: var(--marigold); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.scale { position: relative; height: 22px; margin-top: 4px; color: var(--dim); font-size: 12px; }
+.scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.scale span.first { transform: none; } .scale span.last { transform: translateX(-100%); }
+
+/* ---- the two columns ---- */
+.cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 48px; margin-top: 52px; }
+h2 { font-variation-settings: var(--wide); font-weight: 600; font-size: 17px; margin: 0 0 4px; }
+.sub { color: var(--dim); font-size: 14px; margin: 0 0 18px; }
+
+/* the why feed */
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { display: grid; grid-template-columns: 64px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--rule); }
+.feed li:first-child { border-top: 0; }
+.feed time { color: var(--dim); font-size: 14px; padding-top: 1px; }
+.feed .what { margin: 0; }
+.feed .who { color: var(--dim); font-size: 13px; margin-top: 3px; }
+.feed .sym { font-weight: 650; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; margin-right: 6px; vertical-align: 1px; }
+.tag.up { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
+.tag.down { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
+.tag.info { color: var(--steel); background: color-mix(in srgb, var(--steel) 14%, transparent); }
+.feed li.new { animation: arrive 600ms ease-out; }
+@keyframes arrive { from { background: color-mix(in srgb, var(--marigold) 16%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .feed li.new { animation: none; } }
+
+/* the watchlist with range bars */
+.watch { width: 100%; border-collapse: collapse; }
+.watch th { text-align: left; font-weight: 500; color: var(--dim); font-size: 13px; padding: 0 0 8px; }
+.watch th.num, .watch td.num { text-align: right; }
+.watch td { padding: 10px 0; border-top: 1px solid var(--rule); vertical-align: middle; }
+.watch td.sym { font-weight: 650; width: 30%; }
+.watch td.sym small { display: block; font-weight: 400; color: var(--dim); font-size: 12px; }
+.watch td.bar { width: 42%; padding: 10px 14px; }
+.rangebar { position: relative; height: 18px; }
+.rangebar .track { position: absolute; top: 8px; left: 0; right: 0; height: 2px; background: var(--rule); }
+.rangebar .or { position: absolute; top: 4px; height: 10px; background: color-mix(in srgb, var(--paper) 22%, transparent); border-radius: 2px; }
+.rangebar .px { position: absolute; top: 0; width: 3px; height: 18px; border-radius: 2px; transform: translateX(-1.5px); background: var(--paper); }
+.rangebar .px.up { background: var(--up); } .rangebar .px.down { background: var(--down); }
+.watch td.num { width: 28%; font-size: 14px; }
+.watch td.num small { display: block; color: var(--dim); font-size: 12px; }
+.up-t { color: var(--up); } .down-t { color: var(--down); }
+
+.later { margin-top: 40px; padding-top: 22px; border-top: 1px solid var(--rule); }
+.budget { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 14px; align-items: center; font-size: 14px; }
+.budget .meter { height: 8px; background: var(--panel); border-radius: 999px; position: relative; overflow: hidden; border: 1px solid var(--rule); }
+.budget .meter i { position: absolute; inset: 0 auto 0 0; background: var(--dim); width: 0%; }
+.empty { color: var(--dim); font-size: 14px; margin: 10px 0 0; }
+
+.replay { display: flex; gap: 12px; align-items: center; color: var(--dim); font-size: 14px; margin-top: 30px; }
+.replay select, .replay button { background: var(--panel); border: 1px solid var(--rule); color: var(--paper); border-radius: var(--radius); padding: 6px 10px; }
+.replay button { cursor: pointer; }
+
+:focus-visible { outline: 2px solid var(--marigold); outline-offset: 2px; }
+
+@media (max-width: 980px) {
+  .cols { grid-template-columns: 1fr; gap: 40px; }
+  .day { grid-template-columns: 1fr; }
+  .top { flex-wrap: wrap; gap: 12px 20px; padding: 12px 18px; }
+  main { padding: 22px 18px 48px; }
+  .scale span.minor { display: none; }
+  .nav { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+  .nav a { white-space: nowrap; }
+  .band.narrow span { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">TradingOS</span>
+  <nav class="nav" aria-label="Main">
+    <a href="#" aria-current="page">Today</a>
+    <a href="#">Trades</a>
+    <a href="#">Research</a>
+    <a href="#">Playbooks</a>
+    <a href="#">Settings</a>
+  </nav>
+  <div class="right">
+    <span><span class="dot"></span>Kill switch not tripped</span>
+    <span>Zerodha connected</span>
+    <button class="theme" id="theme" type="button">Light</button>
+  </div>
+</header>
+
+<main>
+  <section class="day" aria-label="Where the day stands">
+    <div>
+      <p class="date">Replay of Friday 4 December 2026 · NSE regular session</p>
+      <h1 class="state">Open<span class="until">3 h 40 min to the last entry, 2:45 PM</span></h1>
+    </div>
+    <div class="control">
+      <div class="switch" role="group" aria-label="Run the trading day">
+        <button type="button" aria-pressed="true" id="on">On</button>
+        <button type="button" aria-pressed="false" id="off">Off</button>
+      </div>
+      <span class="mode">Trading on <b>paper</b></span>
+    </div>
+    <div class="ribbon" id="ribbon" aria-hidden="true">
+      <div class="bands" id="bands"></div>
+      <div class="scale" id="scale"></div>
+    </div>
+  </section>
+
+  <div class="cols">
+    <section aria-labelledby="why">
+      <h2 id="why">What it did, and why</h2>
+      <p class="sub">Newest first. Every step the orchestrator takes is written here with its reason. A breakout is a match, not a buy: no playbook is on yet.</p>
+      <ol class="feed" id="feed"></ol>
+    </section>
+
+    <section aria-labelledby="watching">
+      <h2 id="watching">Watching</h2>
+      <p class="sub">The 10 most traded F&amp;O stocks of the first 15 minutes. The band is the opening range, the mark is the price now.</p>
+      <table class="watch">
+        <thead><tr><th>Stock</th><th>Opening range and price</th><th class="num">Price</th></tr></thead>
+        <tbody id="watch"></tbody>
+      </table>
+
+      <div class="later">
+        <h2>Today's risk budget</h2>
+        <p class="sub">Set in Settings. Exits are never blocked by these limits.</p>
+        <div class="budget">
+          <span>Loss at the stops</span><span class="meter"><i></i></span><span>₹0 of ₹15,000</span>
+          <span>Trades</span><span class="meter"><i></i></span><span>0 of 5</span>
+        </div>
+        <p class="empty">No playbook is on yet, so nothing is traded. Breakouts are noted as matches, not buys.</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="replay">
+    <label for="day">Replay a recorded session</label>
+    <select id="day"><option>Fri 4 Dec 2026</option><option>Thu 3 Dec 2026</option><option>Wed 2 Dec 2026</option></select>
+    <button type="button">Play</button>
+  </div>
+</main>
+
+<script>
+// Real data: the 2026-12-04 session from the Screener validation download, replayed through
+// the orchestrator's loop (backend/src/orchestrator), as of 11:05 AM.
+const NOW = "11:05";
+const PHASES = [["pre", "08:30", "09:15", "Pre-open"], ["open", "09:15", "14:45", "Open"],
+                ["wind", "14:45", "15:30", "Wind-down"], ["post", "15:30", "18:00", "After the close"]];
+const DECISIONS = [
+  ["08:30", "info", "Pre-open: the session opens at 9:15 AM. The stocks to watch are chosen at 9:30 AM, once the 15-minute opening range is set.", "scheduler-agent"],
+  ["09:15", "info", "The session is open until 3:30 PM; new entries until 2:45 PM.", "scheduler-agent"],
+  ["09:30", "info", "Watching the 10 most traded F&O stocks of the first 15 minutes: ICICIBANK, HDFCBANK, INFY, RELIANCE, DIVISLAB, MCX, TCS, BSE, KAYNES, DIXON.", "screener-agent"],
+  ["09:35", "up", "DIVISLAB closed above its opening range (12,807.00, 0.03% above 12,803.00).", "market-analyst", "DIVISLAB"],
+  ["09:35", "down", "KAYNES closed below its opening range (2,795.00, 0.47% below 2,808.20).", "market-analyst", "KAYNES"],
+  ["09:50", "up", "TCS closed above its opening range (2,559.00, 0.06% above 2,557.50).", "market-analyst", "TCS"],
+  ["10:05", "down", "BSE closed below its opening range (4,038.00, 0.07% below 4,041.00).", "market-analyst", "BSE"],
+  ["10:10", "up", "ICICIBANK closed above its opening range (1,655.80, 0.54% above 1,646.90).", "market-analyst", "ICICIBANK"],
+  ["10:10", "up", "HDFCBANK closed above its opening range (866.40, 0.79% above 859.60).", "market-analyst", "HDFCBANK"],
+  ["10:45", "up", "RELIANCE closed above its opening range (1,340.40, 0.28% above 1,336.70).", "market-analyst", "RELIANCE"],
+];
+const WATCH = {"ICICIBANK": {"or": [1630.7, 1646.9], "last": 1660.8, "lo": 1630.7, "hi": 1664.9, "t": "up", "at": "10:10"}, "HDFCBANK": {"or": [846.55, 859.6], "last": 865.1, "lo": 846.0, "hi": 869.0, "t": "up", "at": "10:10"}, "INFY": {"or": [1159.9, 1180.9], "last": 1166.2, "lo": 1159.9, "hi": 1180.9}, "RELIANCE": {"or": [1324.0, 1336.7], "last": 1341.1, "lo": 1322.6, "hi": 1344.8, "t": "up", "at": "10:45"}, "DIVISLAB": {"or": [12651.0, 12803.0], "last": 12869.0, "lo": 12651.0, "hi": 12926.0, "t": "up", "at": "09:35"}, "MCX": {"or": [4043.1, 4109.5], "last": 4093.8, "lo": 4043.1, "hi": 4109.5}, "TCS": {"or": [2519.9, 2557.5], "last": 2533.0, "lo": 2519.9, "hi": 2562.7, "t": "up", "at": "09:50"}, "BSE": {"or": [4041.0, 4072.5], "last": 4057.2, "lo": 4034.0, "hi": 4078.0, "t": "down", "at": "10:05"}, "KAYNES": {"or": [2808.2, 2951.0], "last": 2795.5, "lo": 2781.1, "hi": 2951.0, "t": "down", "at": "09:35"}, "DIXON": {"or": [12682.0, 13139.0], "last": 12821.0, "lo": 12682.0, "hi": 13139.0}};
+
+const mins = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+const START = mins("08:30"), END = mins("18:00"), SPAN = END - START;
+const pct = (hm) => ((mins(hm) - START) / SPAN) * 100;
+const clock = (hm) => { let [h, m] = hm.split(":").map(Number); const ap = h < 12 ? "AM" : "PM"; h = h % 12 || 12; return `${h}:${String(m).padStart(2, "0")} ${ap}`; };
+const fmt = (x) => x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const bands = document.getElementById("bands");
+for (const [cls, a, b, label] of PHASES) {
+  const d = document.createElement("div");
+  d.className = `band ${cls}` + (mins(b) <= mins(NOW) ? " past" : "");
+  d.style.width = `${((mins(b) - mins(a)) / SPAN) * 100}%`;
+  d.innerHTML = `<span>${label}</span>`;
+  bands.appendChild(d);
+}
+for (const [t, kind, , , sym] of DECISIONS) {
+  const p = document.createElement("span");
+  p.className = `pin ${kind}`;
+  p.style.left = `${pct(t)}%`;
+  p.title = `${clock(t)}${sym ? " " + sym : ""}`;
+  bands.appendChild(p);
+}
+const now = document.createElement("div");
+now.className = "now"; now.dataset.time = `Now ${clock(NOW)}`; now.style.left = `${pct(NOW)}%`;
+document.getElementById("ribbon").appendChild(now);
+const scale = document.getElementById("scale");
+const TICKS = [["08:30", "first"], ["09:15", ""], ["11:00", "minor"], ["13:00", "minor"], ["14:45", "minor"], ["15:30", ""], ["18:00", "last"]];
+for (const [t, cls] of TICKS) {
+  const s = document.createElement("span"); s.className = cls; s.style.left = `${pct(t)}%`; s.textContent = clock(t).replace(":00", ""); scale.appendChild(s);
+}
+new ResizeObserver(() => document.querySelectorAll(".band").forEach((b) => b.classList.toggle("narrow", b.offsetWidth < 70))).observe(bands);
+
+const feed = document.getElementById("feed");
+DECISIONS.slice().reverse().forEach(([t, kind, text, agent, sym], i) => {
+  const li = document.createElement("li");
+  if (i === 0) li.className = "new";
+  const tag = kind === "up" ? '<span class="tag up">Above the range</span>' : kind === "down" ? '<span class="tag down">Below the range</span>' : "";
+  const body = sym ? text.replace(sym, `<span class="sym">${sym}</span>`) : text;
+  li.innerHTML = `<time>${clock(t)}</time><div><p class="what">${tag}${body}</p><div class="who">${agent}${sym ? " · opening-range breakout" : ""}</div></div>`;
+  feed.appendChild(li);
+});
+
+const tbody = document.getElementById("watch");
+for (const [sym, w] of Object.entries(WATCH)) {
+  const lo = Math.min(w.lo, w.or[0]), hi = Math.max(w.hi, w.or[1]), pad = (hi - lo) * 0.08;
+  const x = (v) => ((v - (lo - pad)) / (hi - lo + 2 * pad)) * 100;
+  const vs = w.last > w.or[1] ? (w.last / w.or[1] - 1) * 100 : w.last < w.or[0] ? (w.last / w.or[0] - 1) * 100 : 0;
+  const where = vs > 0 ? `<span class="up-t">${vs.toFixed(2)}% above</span>` : vs < 0 ? `<span class="down-t">${Math.abs(vs).toFixed(2)}% below</span>` : "inside the range";
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="sym">${sym}<small>${w.t ? `${w.t === "up" ? "broke out above" : "broke below"} at ${clock(w.at)}${vs === 0 ? ", back inside" : ""}` : "no breakout yet"}</small></td>
+    <td class="bar"><div class="rangebar" role="img" aria-label="Opening range ${fmt(w.or[0])} to ${fmt(w.or[1])}, price ${fmt(w.last)}"><div class="track"></div>
+      <div class="or" style="left:${x(w.or[0])}%;width:${x(w.or[1]) - x(w.or[0])}%"></div>
+      <div class="px ${vs > 0 ? "up" : vs < 0 ? "down" : ""}" style="left:${x(w.last)}%"></div></div></td>
+    <td class="num">₹${fmt(w.last)}<small>${where}</small></td>`;
+  tbody.appendChild(tr);
+}
+
+document.getElementById("theme").addEventListener("click", (e) => {
+  const light = document.documentElement.dataset.theme === "light";
+  document.documentElement.dataset.theme = light ? "" : "light";
+  e.target.textContent = light ? "Light" : "Dark";
+});
+for (const id of ["on", "off"]) document.getElementById(id).addEventListener("click", () => {
+  document.getElementById("on").setAttribute("aria-pressed", String(id === "on"));
+  document.getElementById("off").setAttribute("aria-pressed", String(id === "off"));
+});
+</script>
+</body>
+</html>

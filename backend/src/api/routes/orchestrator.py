@@ -9,13 +9,15 @@ manager or portfolio manager may start one.
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.schemas import (
+    LaneResponse,
+    LanesResponse,
     OrchestratorControlRequest,
     OrchestratorDecisionResponse,
     OrchestratorReplayRequest,
@@ -29,13 +31,15 @@ from src.core.config import get_settings
 from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
 from src.data.session_clock import sessions_on
+from src.engine.daytrade.market import NSE, aggregate
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.user import User
 from src.orchestrator.loop import Orchestrator
 from src.orchestrator.replay import recorded_days, replay_day, store_for
 from src.orchestrator.scheduler import get_orchestrator
-from src.orchestrator.sources import IST, LiveScreenerSource
+from src.orchestrator.sources import IST, BarSource, LiveScreenerSource
 from src.orchestrator.states import state_at
+from src.orchestrator.watch import OR_MINUTES
 
 router = APIRouter(prefix="/orchestrator", tags=["orchestrator"])
 
@@ -46,6 +50,7 @@ register_policy("GET", "/api/v1/orchestrator/status", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/decisions", roles=list(Role))
 register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
 register_policy("POST", "/api/v1/orchestrator/replays", roles=_REPLAY_ROLES)
 
 
@@ -189,3 +194,42 @@ async def orchestrator_replay(
     )
     await db.commit()
     return OrchestratorReplayResponse(**result)
+
+
+MAX_LANES = 20
+
+
+@router.get("/lanes")
+async def orchestrator_lanes(
+    symbols: str = Query(min_length=1, max_length=600),
+    day: date | None = None,
+    _current_user: User = Depends(require_role),
+) -> LanesResponse:
+    """Each symbol's 5-minute bars and opening range: today's from the minute Screener so far, or a
+    recorded day's whole session (for a replay on the Today screen)."""
+    today = _now().date()
+    wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()][:MAX_LANES]
+    source: BarSource
+    if day is None or day == today:
+        day, now, source = today, _now(), LiveScreenerSource()
+    else:
+        store = store_for(day)
+        if store is None:
+            raise HTTPException(status_code=404, detail=f"No recorded session for {day}.")
+        source, now = store, datetime.combine(day, time(18, 0))
+    range_end = datetime.combine(day, NSE.opens) + timedelta(minutes=OR_MINUTES)
+    lanes = []
+    for symbol in wanted:
+        five = aggregate(source.minute_bars(day, symbol, now), NSE)
+        first = [b for b in five if b.start < range_end]
+        complete = len(first) == OR_MINUTES // NSE.bar_minutes and now >= range_end
+        lanes.append(
+            LaneResponse(
+                symbol=symbol,
+                opening_range=[min(b.low for b in first), max(b.high for b in first)]
+                if complete
+                else None,
+                bars=[[f"{b.start:%H:%M}", b.open, b.high, b.low, b.close] for b in five],
+            )
+        )
+    return LanesResponse(day=day.isoformat(), source=source.name, lanes=lanes)

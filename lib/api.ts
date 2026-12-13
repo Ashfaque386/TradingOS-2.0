@@ -3116,3 +3116,15 @@ export const setOrchestrator = (on: boolean) =>
 export const getRecordedDays = () => apiGet<{ day: string; source: string }[]>('/api/v1/orchestrator/replays/days')
 export const replayRecordedDay = (day: string, watchCount = 10) =>
   apiPost<OrchestratorReplay>('/api/v1/orchestrator/replays', { day, watch_count: watchCount })
+
+export interface Lane {
+  symbol: string
+  opening_range: [number, number] | null
+  /** [start "HH:MM", open, high, low, close], 5-minute bars, oldest first */
+  bars: [string, number, number, number, number][]
+}
+export const getLanes = (symbols: string[], day?: string) => {
+  const q = new URLSearchParams({ symbols: symbols.join(',') })
+  if (day) q.set('day', day)
+  return apiGet<{ day: string; source: string; lanes: Lane[] }>(`/api/v1/orchestrator/lanes?${q.toString()}`)
+}

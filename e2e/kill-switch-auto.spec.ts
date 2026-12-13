@@ -56,7 +56,7 @@ test('the monitor trips the paper switch on a real drawdown, the banner says why
   expect(after.body.tripped).toBe(false)
 })
 
-test('the Overview shows the equity panel for the paper account', async ({ page }) => {
+test('Today shows the equity panel for the paper account', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
 

@@ -1,10 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Sidebar } from './sidebar'
 import { TopBar } from './top-bar'
-import { MobileNav } from './mobile-nav'
+import { SectionNav } from './section-nav'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/components/auth/auth-provider'
 import { usePreferences } from '@/components/providers/preferences-provider'
@@ -18,7 +17,6 @@ interface ShellLayoutProps {
 
 export function ShellLayout({ children }: ShellLayoutProps) {
   const { palette, setPalette, powerSave, setPowerSave } = usePreferences()
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false)
   const { user, role, isAuthenticated, isLoading, isUnreachable, retrySession, signOut } = useAuth()
   const router = useRouter()
 
@@ -52,8 +50,6 @@ export function ShellLayout({ children }: ShellLayoutProps) {
         setPalette={setPalette}
         powerSave={powerSave}
         setPowerSave={setPowerSave}
-        sidebarCollapsed={sidebarCollapsed}
-        setSidebarCollapsed={setSidebarCollapsed}
         userName={user?.email ?? 'User'}
         role={role}
         onLogout={() => {
@@ -72,8 +68,6 @@ function ShellFrame({
   setPalette,
   powerSave,
   setPowerSave,
-  sidebarCollapsed,
-  setSidebarCollapsed,
   userName,
   role,
   onLogout,
@@ -83,8 +77,6 @@ function ShellFrame({
   setPalette: (palette: string) => void
   powerSave: boolean
   setPowerSave: (enabled: boolean) => void
-  sidebarCollapsed: boolean
-  setSidebarCollapsed: (collapsed: boolean) => void
   userName: string
   role: Role
   onLogout: () => void
@@ -117,22 +109,15 @@ function ShellFrame({
         onLogout={onLogout}
       />
 
-      {/* Sidebar (desktop) */}
-      <Sidebar isCollapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} />
+      {/* The five sections and the current section's pages (the bottom tab bar on a phone). */}
+      <SectionNav />
 
-      {/* Main Content */}
-      <main
-        className="shell-main transition-all duration-300"
-        data-collapsed={sidebarCollapsed}
-      >
+      <main className="shell-main">
         <div className="shell-main-inner">
           <KillSwitchBanner role={role} />
           {children}
         </div>
       </main>
-
-      {/* Bottom tab bar + drawer (mobile) */}
-      <MobileNav />
     </div>
   )
 }

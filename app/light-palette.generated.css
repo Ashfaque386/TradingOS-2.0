@@ -2330,17 +2330,6 @@
     [data-palette='light'] .shell-topbar {
         box-shadow: inset 0 -1px 0 rgba(103,232,249,.07), 0 14px 36px -18px rgba(0, 0, 0, 0.227)
     }
-    [data-palette='light'] .mobile-drawer-overlay {
-        background: rgba(236, 240, 246, 0.6)
-    }
-    [data-palette='light'] .mobile-drawer {
-        background: linear-gradient(180deg, rgba(228, 234, 243, 0.98), rgba(234, 238, 245, 0.99));
-        box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.175)
-    }
-    [data-palette='light'] .mobile-drawer-item {
-        background: rgba(234, 239, 248, 0.4);
-        color: #505963
-    }
     [data-palette='light'] .cmdk-overlay {
         background: rgba(236, 240, 246, 0.62)
     }

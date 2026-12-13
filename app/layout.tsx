@@ -1,12 +1,17 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import { connection } from 'next/server'
+import { Schibsted_Grotesk } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '@/components/auth/auth-provider'
 import { NonceProvider } from '@/components/providers/nonce-provider'
 import { PreferencesProvider } from '@/components/providers/preferences-provider'
 import { CommandPalette } from '@/components/shell/command-palette'
 import { themeScript } from '@/lib/theme'
+
+// The console's typeface (the Phase 2 design direction, docs/design/today-options.html): served from
+// this app's own origin by next/font, so it needs no third-party request and no CSP exception.
+const sans = Schibsted_Grotesk({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
 
 export const metadata: Metadata = {
   title: 'TradingOS 2.0',
@@ -33,7 +38,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   colorScheme: 'dark light',
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#05070a' },
+    { media: '(prefers-color-scheme: dark)', color: '#121624' },
     { media: '(prefers-color-scheme: light)', color: '#f5f5f5' },
   ],
   width: 'device-width',
@@ -57,7 +62,7 @@ export default async function RootLayout({
   // <html>'s attributes before React hydrates, hence suppressHydrationWarning there; it carries the
   // response's nonce, as the CSP requires of every script.
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={sans.variable} suppressHydrationWarning>
       <head>
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript() }} />
       </head>

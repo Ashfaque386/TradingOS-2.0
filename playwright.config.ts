@@ -13,6 +13,7 @@ import { defineConfig, devices } from '@playwright/test'
 // screen has none.
 // layout.spec.ts runs nightly only: its page sweeps took 4.4 of the smoke run's 8.7 minutes.
 export const SMOKE_SPECS = [
+  'today',
   'register',
   'kill-switch',
   'paper-trading-desk',

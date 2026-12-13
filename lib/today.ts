@@ -1,0 +1,181 @@
+// The Today screen's arithmetic: the day ribbon, the agent floor's counts, the replay clock and the
+// lanes' scales. Nothing here touches React, the network or the clock (`now` is passed in), so it is
+// tested directly (e2e/today-logic.spec.ts).
+
+import type { DayState, Lane, OrchestratorDecision, OrchestratorStatus } from './api'
+
+export const RIBBON_FROM = '08:30'
+export const RIBBON_TO = '18:00'
+export const NO_ENTRIES_AFTER = '14:45'
+export type SessionShape = { opens: string; closes: string; kind?: 'regular' | 'special' }
+export const REGULAR: SessionShape = { opens: '09:15', closes: '15:30', kind: 'regular' }
+
+/** Minutes after midnight of "HH:MM" (or of the time in an ISO stamp). */
+export function minutesOf(hhmm: string): number {
+  const time = hhmm.includes('T') ? hhmm.slice(11, 16) : hhmm.slice(0, 5)
+  const [h, m] = time.split(':').map(Number)
+  return h * 60 + m
+}
+
+/** "9:15 AM" from minutes after midnight or "HH:MM". */
+export function clock12(at: number | string): string {
+  const total = typeof at === 'number' ? at : minutesOf(at)
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+/** Where a time sits on the ribbon, 0 to 100. */
+export function ribbonPct(at: number | string, from = RIBBON_FROM, to = RIBBON_TO): number {
+  const m = typeof at === 'number' ? at : minutesOf(at)
+  const a = minutesOf(from)
+  const b = minutesOf(to)
+  return Math.max(0, Math.min(100, ((m - a) / (b - a)) * 100))
+}
+
+export interface RibbonPhase {
+  state: DayState
+  label: string
+  from: number
+  to: number
+}
+
+const PHASE_LABEL: Record<DayState, string> = {
+  pre_open: 'Pre-open',
+  open: 'Open',
+  wind_down: 'Wind-down',
+  post: 'After the close',
+  off: 'Market shut',
+}
+
+/** The day's phases, as the backend works them out (src/orchestrator/states.py): a regular session
+ * from its 08:30 pre-open to 18:00; a special one (Muhurat) with 45 minutes of pre-open, its last
+ * quarter of an hour as the wind-down and an hour after it. The regular session when none is known. */
+export function ribbonPhases(session: SessionShape | null = REGULAR): RibbonPhase[] {
+  const s = session ?? REGULAR
+  const opens = minutesOf(s.opens)
+  const closes = minutesOf(s.closes)
+  const special = s.kind === 'special'
+  const pre = special ? opens - 45 : Math.min(minutesOf(RIBBON_FROM), opens)
+  const cutoff = special ? Math.max(closes - 15, opens) : Math.min(Math.max(minutesOf(NO_ENTRIES_AFTER), opens), closes)
+  const post = special ? closes + 60 : Math.max(minutesOf(RIBBON_TO), closes)
+  const phases: RibbonPhase[] = [
+    { state: 'pre_open', label: PHASE_LABEL.pre_open, from: pre, to: opens },
+    { state: 'open', label: PHASE_LABEL.open, from: opens, to: cutoff },
+    { state: 'wind_down', label: PHASE_LABEL.wind_down, from: cutoff, to: closes },
+    { state: 'post', label: PHASE_LABEL.post, from: closes, to: post },
+  ]
+  return phases.filter((p) => p.to > p.from)
+}
+
+/** The ribbon's span: 8:30 AM to 6 PM, stretched to take in a session outside them. */
+export function ribbonBounds(phases: RibbonPhase[]): { from: string; to: string } {
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  const from = Math.min(minutesOf(RIBBON_FROM), ...phases.map((p) => p.from))
+  const to = Math.max(minutesOf(RIBBON_TO), ...phases.map((p) => p.to))
+  return { from: hhmm(from), to: hhmm(to) }
+}
+
+/** The line under the state: how long until it changes, in words. */
+export function untilWords(status: Pick<OrchestratorStatus, 'state' | 'until' | 'next_state'>, now: string): string {
+  if (!status.until) return status.state === 'off' ? 'No session is known in the next two weeks.' : ''
+  const minutes = Math.round((new Date(status.until).getTime() - new Date(now).getTime()) / 60_000)
+  const sameDay = status.until.slice(0, 10) === now.slice(0, 10)
+  const when = sameDay ? clock12(status.until) : `${new Date(status.until.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}, ${clock12(status.until)}`
+  const left = minutes < 60 ? `${Math.max(0, minutes)} min` : minutes < 24 * 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : null
+  const what =
+    status.state === 'open' ? 'to the last entry' :
+    status.state === 'pre_open' ? 'to the open' :
+    status.state === 'wind_down' ? 'to the close' :
+    status.state === 'post' ? 'until the day is wrapped up' :
+    'to the next pre-open'
+  return left ? `${left} ${what}, ${when}` : `Next: ${PHASE_LABEL[status.next_state ?? 'pre_open'].toLowerCase()} on ${when}`
+}
+
+// ---- the agent floor
+
+export const STAGES = [
+  { name: 'Scan', agent: 'screener-agent' },
+  { name: 'Watch', agent: 'screener-agent' },
+  { name: 'Entry', agent: 'market-analyst' },
+  { name: 'Exit plan', agent: 'market-analyst' },
+  { name: 'Odds', agent: 'backtesting-agent' },
+  { name: 'Size', agent: 'portfolio-manager-agent' },
+  { name: 'Risk gate', agent: 'risk-manager' },
+  { name: 'Order', agent: 'execution-agent' },
+] as const
+
+export const UNIVERSE = 218
+
+export interface Breakout {
+  symbol: string
+  side: 'buy' | 'sell'
+  at: string
+  price: number | null
+}
+
+export interface Floor {
+  watched: string[]
+  breakouts: Breakout[]
+  counts: number[]
+  live: boolean[]
+}
+
+/** What the floor shows from the decisions so far (oldest or newest first, either). */
+export function floorFrom(decisions: OrchestratorDecision[], state: DayState): Floor {
+  const ordered = [...decisions].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+  const chosen = ordered.filter((d) => d.step === 'watchlist' && d.verdict === 'chosen').at(-1)
+  const watched = Array.isArray(chosen?.details.symbols) ? (chosen.details.symbols as string[]) : []
+  const seen = new Set<string>()
+  const breakouts: Breakout[] = []
+  for (const d of ordered) {
+    if (d.verdict !== 'triggered' || !d.symbol || seen.has(d.symbol)) continue
+    seen.add(d.symbol)
+    const trigger = (d.details.trigger ?? {}) as { price?: number }
+    breakouts.push({ symbol: d.symbol, side: d.details.side === 'sell' ? 'sell' : 'buy', at: d.at, price: trigger.price ?? null })
+  }
+  const inSession = state === 'open' || state === 'wind_down'
+  return {
+    watched,
+    breakouts,
+    counts: [watched.length ? UNIVERSE : 0, watched.length, breakouts.length, 0, 0, 0, 0, 0],
+    live: STAGES.map((_, i) => inSession && (i === 0 || i === 1 || (i === 2 && watched.length > 0))),
+  }
+}
+
+/** The decisions a replay has reached by `minute` of its day. */
+export function upTo(decisions: OrchestratorDecision[], minute: number): OrchestratorDecision[] {
+  return decisions.filter((d) => minutesOf(d.at) <= minute)
+}
+
+/** A replay's state at `minute`, from the regular session's phases. */
+export function stateAt(minute: number, session: SessionShape | null = REGULAR): DayState {
+  const phase = ribbonPhases(session).find((p) => minute >= p.from && minute < p.to)
+  return phase ? phase.state : 'off'
+}
+
+// ---- the lanes
+
+/** A lane's price scale: its bars so far and its range, with a little room above and below. */
+export function laneScale(lane: Lane, uptoMinute: number): { lo: number; hi: number } {
+  const prices = lane.bars.filter((b) => minutesOf(b[0]) + 5 <= uptoMinute).flatMap((b) => [b[2], b[3]])
+  if (lane.opening_range) prices.push(...lane.opening_range)
+  if (!prices.length) return { lo: 0, hi: 1 }
+  const lo = Math.min(...prices)
+  const hi = Math.max(...prices)
+  const pad = (hi - lo || hi * 0.01 || 1) * 0.12
+  return { lo: lo - pad, hi: hi + pad }
+}
+
+/** Where a price sits against the opening range: above, below or inside, and by how much. */
+export function versusRange(price: number, range: [number, number] | null): { where: 'above' | 'below' | 'inside' | 'unknown'; pct: number } {
+  if (!range) return { where: 'unknown', pct: 0 }
+  const [lo, hi] = range
+  if (price > hi) return { where: 'above', pct: (price / hi - 1) * 100 }
+  if (price < lo) return { where: 'below', pct: (1 - price / lo) * 100 }
+  return { where: 'inside', pct: 0 }
+}
+
+export function inr(x: number): string {
+  return x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
