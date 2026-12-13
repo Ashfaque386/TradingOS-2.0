@@ -182,7 +182,8 @@ export function inr(x: number): string {
 
 // ---- the range radar
 
-export const RADAR = { mid: 150, half: 38, min: 34, max: 232, labels: 252, clock: 286 }
+// labels sit between the spokes' ends and the clock ring, with room for a ten-letter symbol
+export const RADAR = { mid: 145, half: 36, min: 32, max: 222, labels: 236, clock: 302 }
 
 /** How far from the centre a price sits: the ring is the opening range (its inner edge the low, its
  * outer edge the high), so a breakout above lies outside the ring and one below inside its hole. */

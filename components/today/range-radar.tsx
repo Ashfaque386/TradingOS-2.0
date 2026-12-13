@@ -23,7 +23,7 @@ export function RangeRadar({ lanes, uptoMinute, breakouts }: { lanes: Lane[]; up
   return (
     <figure className="radar">
       <svg
-        viewBox="-320 -320 640 640"
+        viewBox="-310 -310 620 620"
         role="img"
         aria-label={`Each watched stock against its opening range at ${clock12(uptoMinute)}: ${counts.above} above, ${counts.below} below, ${counts.inside} inside`}
       >
