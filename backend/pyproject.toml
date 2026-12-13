@@ -247,6 +247,7 @@ critical_files = [
 "src/notifications" = 81
 "src/observability" = 88
 "src/orchestration" = 86
+"src/orchestrator" = 90
 "src/security" = 85
 
 [tool.tradingos.mutation]

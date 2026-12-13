@@ -57,6 +57,7 @@ GROUP_LABELS: dict[str, str] = {
     "sign_in": "Sign-in",
     "backups": "Backups",
     "engine": "Engine",
+    "orchestrator": "Orchestrator",
 }
 
 OPERATING_VALUES: tuple[OperatingValue, ...] = (
@@ -325,6 +326,34 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "broker's published limits; analytics, not advice, and never an order.",
         "choice",
         choices=("on", "off"),
+    ),
+    OperatingValue(
+        "orchestrator",
+        "orchestrator",
+        "Run the trading day",
+        "The orchestrator runs the trading day while the app is up: it watches the session's "
+        "setups and writes every step, with its reason, to the decision log (the Today screen). "
+        "Off, it only keeps the clock.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
+        "orchestrator_mode",
+        "orchestrator",
+        "Trade on",
+        "Paper only: the live path comes with its own approvals in a later phase.",
+        "choice",
+        choices=("paper",),
+    ),
+    OperatingValue(
+        "orchestrator_watch_count",
+        "orchestrator",
+        "Stocks watched",
+        "How many stocks the orchestrator watches each session: the most traded of the F&O "
+        "universe in the first 15 minutes.",
+        "integer",
+        minimum=1,
+        maximum=50,
     ),
     OperatingValue(
         "screener_feed",

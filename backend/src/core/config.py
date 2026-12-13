@@ -200,6 +200,13 @@ class Settings(BaseSettings):
     # `streaming` reads Kite's market-data WebSocket (Zerodha only) and polls whenever the stream
     # is not delivering. An operating value; its rollback is setting it back to polling.
     screener_feed: Literal["polling", "streaming"] = "polling"
+    # The Trading Day Orchestrator (src/orchestrator): the loop that runs the trading day. Off until
+    # the operator turns it on (Settings > Operating values, or the Today screen). Its mode is
+    # paper only until the live path is built (Phase 7). How many stocks it watches: the most
+    # traded of the F&O universe in the session's first 15 minutes.
+    orchestrator: Literal["on", "off"] = "off"
+    orchestrator_mode: Literal["paper"] = "paper"
+    orchestrator_watch_count: int = 10
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

@@ -2717,3 +2717,61 @@ class AddScreenerWatchRequest(BaseModel):
     @classmethod
     def _upper_symbol(cls, symbol: str) -> str:
         return symbol.strip().upper()
+
+
+# ---- the Trading Day Orchestrator (src/orchestrator) ----------------------------------------
+
+
+class OrchestratorStatusResponse(BaseModel):
+    enabled: bool
+    mode: str
+    now: str
+    day: str
+    state: str
+    label: str
+    since: str | None
+    until: str | None
+    next_state: str | None
+    session: dict[str, Any] | None
+    source: str
+    watching: list[str]
+    triggered: dict[str, Any]
+
+
+class OrchestratorDecisionResponse(BaseModel):
+    id: str
+    at: str
+    day: str
+    mode: str
+    run_id: str | None
+    state: str
+    step: str
+    verdict: str
+    agent: str | None
+    symbol: str | None
+    playbook: str | None
+    reason: str
+    details: dict[str, Any]
+
+
+class OrchestratorControlRequest(BaseModel):
+    orchestrator: Literal["on", "off"]
+
+
+class OrchestratorReplayRequest(BaseModel):
+    day: date_type
+    watch_count: int = Field(default=10, ge=1, le=50)
+
+
+class OrchestratorReplayResponse(BaseModel):
+    run_id: str
+    day: str
+    source: str
+    decisions: int
+    watching: list[str]
+    triggered: dict[str, Any]
+
+
+class RecordedDayResponse(BaseModel):
+    day: str
+    source: str

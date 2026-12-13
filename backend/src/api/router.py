@@ -28,6 +28,7 @@ from src.api.routes import (
     operator_guidance,
     operator_settings,
     orchestration,
+    orchestrator,
     orders,
     paper_trading,
     portfolio,
@@ -46,6 +47,7 @@ api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(orchestration.router)
+api_router.include_router(orchestrator.router)
 api_router.include_router(agents.router)
 api_router.include_router(memory.router)
 api_router.include_router(strategies.router)

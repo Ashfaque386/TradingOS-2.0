@@ -188,6 +188,8 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("PUT", "/settings/llm-providers/{provider}/default-model"): (S, "saves a default model"),
     ("POST", "/settings/llm-providers/{provider}/test"): (N, "tests a connection"),
     ("PUT", "/settings/operating-values/{key}"): (S, "saves an operating value"),
+    ("PUT", "/orchestrator/control"): (S, "saves the orchestrator's on/off operating value"),
+    ("POST", "/orchestrator/replays"): (N, "plays a recorded session: a new run each time"),
     ("DELETE", "/settings/operating-values/{key}"): (
         X,
         "tests/test_operator_settings.py::"

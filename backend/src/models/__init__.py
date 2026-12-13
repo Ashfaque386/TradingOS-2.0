@@ -43,6 +43,7 @@ from src.models.nse_special_session import NseSpecialSession
 from src.models.operator_guidance import OperatorGuidance
 from src.models.operator_setting import OperatorSetting
 from src.models.optimization_run import OptimizationRun
+from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.order import Order
 from src.models.organization_run import (
     NON_TERMINAL_STATUSES,
@@ -128,6 +129,7 @@ __all__ = [
     "NseSpecialSession",
     "OperatorGuidance",
     "OperatorSetting",
+    "OrchestratorDecision",
     "OptimizationRun",
     "Order",
     "OrganizationRun",

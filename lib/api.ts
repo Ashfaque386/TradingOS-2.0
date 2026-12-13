@@ -3056,3 +3056,63 @@ export const getMacroCalendar = () => apiGet<MacroCalendar>('/api/v1/market-data
 export const addMacroEvent = (day: string, kind: MacroEventKind, title: string) =>
   apiPost<MacroEvent>('/api/v1/settings/macro-events', { day, kind, title })
 export const removeMacroEvent = (id: string) => apiDelete<MacroEvent>(`/api/v1/settings/macro-events/${encodeURIComponent(id)}`)
+
+// ---- The Trading Day Orchestrator (backend/src/orchestrator): where the day stands, its decision
+// log, turning it on or off, and replaying a recorded session. ----
+
+export type DayState = 'pre_open' | 'open' | 'wind_down' | 'post' | 'off'
+
+export interface OrchestratorStatus {
+  enabled: boolean
+  mode: string
+  now: string
+  day: string
+  state: DayState
+  label: string
+  since: string | null
+  until: string | null
+  next_state: DayState | null
+  session: { opens: string; closes: string; kind: 'regular' | 'special'; name: string | null } | null
+  source: string
+  watching: string[]
+  triggered: Record<string, { side: 'buy' | 'sell'; time: string; price: number; pct_over: number }>
+}
+
+export interface OrchestratorDecision {
+  id: string
+  at: string
+  day: string
+  mode: 'paper' | 'live' | 'replay'
+  run_id: string | null
+  state: DayState
+  step: string
+  verdict: string
+  agent: string | null
+  symbol: string | null
+  playbook: string | null
+  reason: string
+  details: Record<string, unknown>
+}
+
+export interface OrchestratorReplay {
+  run_id: string
+  day: string
+  source: string
+  decisions: number
+  watching: string[]
+  triggered: OrchestratorStatus['triggered']
+}
+
+export const getOrchestratorStatus = () => apiGet<OrchestratorStatus>('/api/v1/orchestrator/status')
+export const getOrchestratorDecisions = (opts: { day?: string; runId?: string; limit?: number } = {}) => {
+  const q = new URLSearchParams()
+  if (opts.day) q.set('day', opts.day)
+  if (opts.runId) q.set('run_id', opts.runId)
+  q.set('limit', String(opts.limit ?? 200))
+  return apiGet<OrchestratorDecision[]>(`/api/v1/orchestrator/decisions?${q.toString()}`)
+}
+export const setOrchestrator = (on: boolean) =>
+  apiPut<OrchestratorStatus>('/api/v1/orchestrator/control', { orchestrator: on ? 'on' : 'off' })
+export const getRecordedDays = () => apiGet<{ day: string; source: string }[]>('/api/v1/orchestrator/replays/days')
+export const replayRecordedDay = (day: string, watchCount = 10) =>
+  apiPost<OrchestratorReplay>('/api/v1/orchestrator/replays', { day, watch_count: watchCount })
