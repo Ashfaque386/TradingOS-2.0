@@ -292,15 +292,19 @@ def decide(env: dict[str, str], modules: list[MutationModule], *, cwd: Path = RE
 def summary(plan_: Plan) -> str:
     rows = [
         (
-            "Backend (pytest, ruff, bandit, mypy, pip-audit)",
+            "Backend (ruff, bandit, mypy, pip-audit; pytest in 3 parts)",
             plan_.backend,
             plan_.reasons["backend"],
         ),
         ("Frontend (tsc, lint, logic specs)", plan_.frontend, plan_.reasons["frontend"]),
-        ("Frontend E2E (Playwright)", plan_.e2e, plan_.reasons["e2e"]),
-        ("Docker images", plan_.images, plan_.reasons["images"]),
         (
-            f"Mutation ({len(plan_.mutation_modules)} module(s))",
+            "Frontend E2E (Playwright: the smoke set; every spec nightly)",
+            plan_.e2e,
+            plan_.reasons["e2e"],
+        ),
+        ("Docker images (nightly)", plan_.images, plan_.reasons["images"]),
+        (
+            f"Mutation (nightly, {len(plan_.mutation_modules)} module(s))",
             bool(plan_.mutation_modules),
             plan_.reasons["mutation"],
         ),

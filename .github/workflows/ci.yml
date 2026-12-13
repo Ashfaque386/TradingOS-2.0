@@ -86,12 +86,19 @@ jobs:
           GITLEAKS_CONFIG: .gitleaks.toml
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Three jobs side by side: each runs a third of the tests (pytest-split, balanced by the
+  # recorded durations in backend/.test_durations), and the first also runs the checks (ruff,
+  # bandit, mypy, pip-audit). One job took 17m 46s (CI #219); three take about 8.
   backend:
-    name: Backend (pytest, ruff, bandit, mypy, pip-audit)
+    name: Backend (${{ matrix.group == 1 && 'checks, ' || '' }}pytest ${{ matrix.group }}/3)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
 
     services:
       postgres:
@@ -167,10 +174,12 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: ruff check
+        if: matrix.group == 1
         working-directory: backend
         run: ruff check src tests scripts
 
       - name: ruff format --check
+        if: matrix.group == 1
         working-directory: backend
         run: ruff format --check src tests scripts
 
@@ -188,6 +197,7 @@ jobs:
       # already cleared, so a NEW real finding should fail the build, not
       # join a queue nobody reviews.
       - name: bandit
+        if: matrix.group == 1
         working-directory: backend
         run: bandit -c pyproject.toml -r src -q
 
@@ -195,6 +205,7 @@ jobs:
       # pyproject.toml) is closed and `mypy src` is at zero, so a type error
       # now fails the build instead of scrolling past in a log nobody reads.
       - name: mypy --strict
+        if: matrix.group == 1
         working-directory: backend
         run: mypy src
 
@@ -222,6 +233,7 @@ jobs:
       # requirements.txt. The nightly `audit-exceptions` job (ci-nightly.yml) fails when that
       # day comes (scripts/check_audit_exceptions.py).
       - name: pip-audit
+        if: matrix.group == 1
         working-directory: backend
         run: >-
           pip-audit
@@ -230,17 +242,23 @@ jobs:
           --ignore-vuln PYSEC-2026-4403
           --ignore-vuln PYSEC-2026-4405
 
-      # In parallel (pytest-xdist): each worker gets its own database and Redis database
-      # (tests/__init__.py, tests/conftest.py), and `--dist loadfile` keeps a file's tests on one
-      # worker. Without coverage: measuring it doubled the run (CI #217: 19m 47s with it). The
-      # coverage floors -- the global 85% and scripts/check_coverage.py's per-module floors -- run
-      # nightly in ci-nightly.yml's `coverage` job.
-      - name: pytest
+      # This job's third of the tests (`--splits 3 --group N`; `duration_based_chunks` keeps the
+      # suite's order, so a file is split at most once), in parallel within the job
+      # (pytest-xdist): each worker gets its own database and Redis database (tests/__init__.py,
+      # tests/conftest.py), and `--dist loadfile` keeps a file's tests on one worker. A test that
+      # is not in .test_durations yet counts as an average one; refresh the file with
+      # `pytest -n auto --store-durations` when the split drifts. Without coverage: measuring it
+      # doubled the run (CI #217). The coverage floors -- the global 85% and
+      # scripts/check_coverage.py's per-module floors -- run nightly in ci-nightly.yml.
+      - name: pytest (${{ matrix.group }}/3)
         working-directory: backend
         env:
           DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test
           REDIS_URL: redis://localhost:6379/0
-        run: pytest -q -n auto --dist loadfile
+        run: >-
+          pytest -q -n auto --dist loadfile
+          --splits 3 --group ${{ matrix.group }}
+          --splitting-algorithm duration_based_chunks --durations-path .test_durations
 
   frontend:
     name: Frontend (tsc, lint, logic specs)

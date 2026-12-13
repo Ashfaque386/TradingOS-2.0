@@ -118,6 +118,8 @@ dev = [
     # The push lane runs the suite in parallel (`pytest -n auto --dist loadfile`); tests/conftest.py
     # gives each worker its own test database and Redis database.
     "pytest-xdist>=3.6,<4.0",
+    # ... split three ways across CI jobs, balanced by backend/.test_durations (`--splits 3`).
+    "pytest-split>=0.10,<1.0",
     # Build Spec §21-22 hardening pass: mutation testing (actual
     # mutation-kill rate, not just line coverage) for the risk-critical
     # modules -- run with `mutmut run`, see [tool.mutmut] below for scope

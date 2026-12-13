@@ -179,6 +179,13 @@ async def test_telegram_verified_sender_objective_spawns_an_organization_run(
 async def test_telegram_rate_limit_exceeded_returns_429(client, tmp_path, monkeypatch):
     store = _override_store(tmp_path)
     _patch_outbound(monkeypatch)
+    # One fixed-window minute for all 25 requests: on a busy machine they used to straddle a
+    # minute boundary, so neither window reached the limit (CI #220).
+    from types import SimpleNamespace
+
+    from src.core import rate_limit
+
+    monkeypatch.setattr(rate_limit, "time", SimpleNamespace(time=lambda: 1_800_000_000.0))
     try:
         store.set_config(
             NotificationChannel.TELEGRAM,
