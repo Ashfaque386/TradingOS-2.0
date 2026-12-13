@@ -3076,6 +3076,45 @@ export interface OrchestratorStatus {
   source: string
   watching: string[]
   triggered: Record<string, { side: 'buy' | 'sell'; time: string; price: number; pct_over: number }>
+  /** whether the playbooks trade (Settings > Operating values, "Trade the playbooks on paper") */
+  playbooks: boolean
+  trading: TradingBook | null
+}
+
+export interface TradingBook {
+  trades: number
+  wins: number
+  net: number
+  open: { symbol: string; playbook: string; side: 'buy' | 'sell'; quantity: number; entry: number; stop: number; target: number }[]
+}
+
+export type Playbook = 'orb' | 'ob_retest' | 'sweep_reversal'
+
+/** One paper trade a playbook took (backend/src/orchestrator/trading.py). */
+export interface OrchestratorTrade {
+  id: string
+  day: string
+  mode: 'paper' | 'live' | 'replay'
+  run_id: string | null
+  playbook: Playbook
+  symbol: string
+  side: 'buy' | 'sell'
+  quantity: number
+  entry_at: string
+  entry_price: number
+  stop: number
+  target: number
+  flat_by: string
+  status: 'open' | 'closed'
+  exit_at: string | null
+  exit_price: number | null
+  exit_reason: 'stop' | 'target' | 'flat_by' | 'session_end' | null
+  gross_pnl: number | null
+  costs: number
+  net_pnl: number | null
+  mark_price: number | null
+  odds: { p_target?: number; p_stop?: number; p_neither?: number; edge_points?: number; seed?: number; replays?: number; pool_sessions?: number; verdict?: string; avg_R_after_costs?: number }
+  details: Record<string, unknown>
 }
 
 export interface OrchestratorDecision {
@@ -3101,6 +3140,7 @@ export interface OrchestratorReplay {
   decisions: number
   watching: string[]
   triggered: OrchestratorStatus['triggered']
+  trading: TradingBook | null
 }
 
 export const getOrchestratorStatus = () => apiGet<OrchestratorStatus>('/api/v1/orchestrator/status')
@@ -3110,6 +3150,12 @@ export const getOrchestratorDecisions = (opts: { day?: string; runId?: string; l
   if (opts.runId) q.set('run_id', opts.runId)
   q.set('limit', String(opts.limit ?? 200))
   return apiGet<OrchestratorDecision[]>(`/api/v1/orchestrator/decisions?${q.toString()}`)
+}
+export const getOrchestratorTrades = (opts: { day?: string; runId?: string } = {}) => {
+  const q = new URLSearchParams()
+  if (opts.day) q.set('day', opts.day)
+  if (opts.runId) q.set('run_id', opts.runId)
+  return apiGet<OrchestratorTrade[]>(`/api/v1/orchestrator/trades?${q.toString()}`)
 }
 export const setOrchestrator = (on: boolean) =>
   apiPut<OrchestratorStatus>('/api/v1/orchestrator/control', { orchestrator: on ? 'on' : 'off' })

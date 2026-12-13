@@ -37,6 +37,7 @@ def build_orchestrator(session_factory: async_sessionmaker[AsyncSession]) -> Orc
         LiveScreenerSource(),
         mode=get_settings().orchestrator_mode,
         watch_count=lambda: get_settings().orchestrator_watch_count,
+        playbooks=lambda: get_settings().orchestrator_playbooks == "on",
     )
     return _orchestrator
 

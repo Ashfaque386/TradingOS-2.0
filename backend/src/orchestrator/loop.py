@@ -3,8 +3,9 @@
 Each tick works out the day's state (src.orchestrator.states). Off, it only keeps the clock for
 the status. On, it writes a decision when the state changes; during the session it runs the
 watch step once a minute (src.orchestrator.watch); after the close it writes the day's summary.
-Later phases add the playbooks' steps to the same tick, in day-trader-skill's order: setup,
-entry, exit plan, odds, size, risk gate, order.
+With the playbooks on (src.orchestrator.trading), the same minute also manages the open paper
+trades and takes each new signal through day-trader-skill's steps: exit plan, odds, size, risk
+budget, risk gate, order.
 
 A replay drives the same `tick` with a recorded session's clock and bars, so what it writes is
 what the live loop would have written that day.
@@ -12,6 +13,7 @@ what the live loop would have written that day.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -24,8 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.data.session_clock import SessionWindow, sessions_on
 from src.engine.daytrade.market import NSE, Market, clock12
 from src.models.orchestrator_decision import OrchestratorDecision
+from src.orchestrator.playbooks import orb_signal, structure_signals
 from src.orchestrator.sources import IST, BarSource
 from src.orchestrator.states import LABELS, DayState, StateAt, phases, state_at
+from src.orchestrator.trading import Trader
 from src.orchestrator.watch import WatchDay, choose, look, range_end
 
 logger = structlog.get_logger(__name__)
@@ -65,6 +69,7 @@ class Orchestrator:
         run_id: uuid.UUID | None = None,
         sessions: SessionsFn = sessions_on,
         watch_count: Callable[[], int] = lambda: 10,
+        playbooks: Callable[[], bool] = lambda: False,
         market: Market = NSE,
     ) -> None:
         self.session_factory = session_factory
@@ -73,7 +78,9 @@ class Orchestrator:
         self.run_id = run_id
         self.sessions = sessions
         self.watch_count = watch_count
+        self.playbooks = playbooks
         self.market = market
+        self.trader = Trader(session_factory, mode=mode, run_id=run_id)
         self._state: DayState | None = None
         self._watch: WatchDay | None = None
         self._watched_minute: datetime | None = None
@@ -140,9 +147,11 @@ class Orchestrator:
             minute = now.replace(second=0, microsecond=0)
             if st.state in (DayState.OPEN, DayState.WIND_DOWN) and minute != self._watched_minute:
                 self._watched_minute = minute
-                out += self._watch_step(now, st)
+                out += await self._watch_step(now, st)
             if st.state == DayState.POST and self._summarised != now.date():
                 self._summarised = now.date()
+                if self._trading_today(now.date()):
+                    out += await self.trader.close_all(self.source, now, st)
                 if self._watch.chosen:
                     out.append(self._summary(now, st))
         else:
@@ -152,7 +161,19 @@ class Orchestrator:
         self._update_status(now, st, enabled)
         return out
 
-    def _watch_step(self, now: datetime, st: StateAt) -> list[Decision]:
+    def _trading_today(self, day: date) -> bool:
+        return self.trader.book is not None and self.trader.book.day == day
+
+    async def _start_trading(self, day: date, symbols: Sequence[str]) -> None:
+        from src.data.nse_lists import lists_for
+
+        async with self.session_factory() as db:
+            lists = await lists_for(db, day)
+        self.trader.mode, self.trader.run_id = self.mode, self.run_id
+        self.trader.start_day(day, lists)
+        await self.trader.load_history(self.source, symbols)
+
+    async def _watch_step(self, now: datetime, st: StateAt) -> list[Decision]:
         w = self._watch
         assert w is not None  # set by tick
         out: list[Decision] = []
@@ -173,6 +194,8 @@ class Orchestrator:
                     )  # fmt: skip
                 return out
             w.symbols, w.turnover, w.chosen = symbols, turnover, True
+            if self.playbooks():
+                await self._start_trading(w.day, symbols)
             listed = ", ".join(symbols)
             out.append(
                 Decision(
@@ -183,6 +206,10 @@ class Orchestrator:
                     details={"symbols": symbols, "turnover": turnover, "source": self.source.name},
                 )
             )  # fmt: skip
+        trading = self._trading_today(w.day)
+        if trading:
+            out += await self.trader.manage(self.source, now, st)
+        entries_open = trading and st.state == DayState.OPEN
         for symbol in w.symbols:
             buy, sell = look(self.source, w.day, symbol, now, self.market)
             rng = buy.get("opening_range")
@@ -198,6 +225,12 @@ class Orchestrator:
                         details={"opening_range": rng},
                     )
                 )  # fmt: skip
+            if entries_open:
+                minute_bars = self.source.minute_bars(w.day, symbol, now)
+                # the structure scan is CPU work: off the event loop, so the API stays responsive
+                found = await asyncio.to_thread(structure_signals, symbol, minute_bars)
+                for signal in found:
+                    out += await self.trader.consider(signal, minute_bars, st)
             if symbol in w.triggers:
                 continue
             hits = [r for r in (buy, sell) if r["status"] == "triggered"]
@@ -212,12 +245,18 @@ class Orchestrator:
                     now, st.state, "setup", "triggered",
                     f"{symbol} closed {way} its opening range at {t['time']} "
                     f"({_money(t['price'])}, {abs(t['pct_over']):.2f}% {way} "
-                    f"{_money(first['level'])}). A match, not a "
-                    "buy: no playbook is on yet, so nothing is traded.",
+                    f"{_money(first['level'])}). "
+                    + ("The opening-range playbook weighs it next." if entries_open
+                       else "A match, not a buy: the playbooks are off, so nothing is traded."),
                     agent="market-analyst", symbol=symbol, playbook="orb",
                     details={"side": first["side"], "trigger": t, "level": first["level"]},
                 )
             )  # fmt: skip
+            if entries_open:
+                orb = orb_signal(symbol, first)
+                if orb is not None:
+                    bars = self.source.minute_bars(w.day, symbol, now)
+                    out += await self.trader.consider(orb, bars, st)
         return out
 
     def _summary(self, now: datetime, st: StateAt) -> Decision:
@@ -233,12 +272,17 @@ class Orchestrator:
             parts.append(f"{len(down)} broke below it ({', '.join(down)}).")
         if quiet:
             parts.append(f"{len(quiet)} stayed inside it ({', '.join(quiet)}).")
-        parts.append("Nothing was traded: no playbook is on yet.")
+        trading: dict[str, Any] = {}
+        if self._trading_today(w.day):
+            words, trading = self.trader.summary_words()
+            parts.append(words)
+        else:
+            parts.append("Nothing was traded: the playbooks were off.")
         return Decision(
             now, st.state, "summary", "day",
             " ".join(parts),
             agent="scheduler-agent",
-            details={"watched": w.symbols, "up": up, "down": down, "quiet": quiet},
+            details={"watched": w.symbols, "up": up, "down": down, "quiet": quiet, **trading},
         )  # fmt: skip
 
     # ---- writing and the status
@@ -286,6 +330,8 @@ class Orchestrator:
             "source": self.source.name,
             "watching": list(w.symbols) if w else [],
             "triggered": dict(w.triggers) if w else {},
+            "playbooks": self.playbooks(),
+            "trading": self.trader.status() if w and self._trading_today(w.day) else None,
         }
 
 

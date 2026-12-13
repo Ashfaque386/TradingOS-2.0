@@ -31,6 +31,8 @@ HOUSEKEEPING = {
     market_data_module.MACRO_JOB_ID,
     # A day's F&O list (src/orchestration/fo_universe_job.py): fetched late is better than not.
     market_data_module.FO_UNIVERSE_JOB_ID,
+    # NSE's F&O ban list and results calendar (src/data/nse_lists.py): late beats a day unchecked.
+    market_data_module.NSE_LISTS_JOB_ID,
 }
 
 

@@ -449,6 +449,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/orchestrator/trades": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/orders": [
     "PortfolioManager",
     "ReadOnlyAuditor",

@@ -107,6 +107,23 @@ async def measure_paper_equity(
             continue
         unrealized += (tick.price - position.avg_cost) * position.quantity
 
+    # The orchestrator's playbooks trade their own paper account (src.orchestrator.trading); an
+    # open trade is priced at its latest tick, else at its last minute's close.
+    from src.orchestrator.trading import paper_account
+
+    book_capital, book_realized, book_open = await paper_account(db)
+    capital = float(capital) + book_capital
+    realized_net += book_realized
+    for trade in book_open:
+        tick = await get_latest_tick(redis, trade.symbol)
+        price = tick.price if tick is not None else trade.mark_price
+        if price is None:
+            unpriced += 1
+            continue
+        sign = 1 if trade.side == "buy" else -1
+        unrealized += (price - trade.entry_price) * trade.quantity * sign - trade.costs
+    open_count = len(open_positions) + len(book_open)
+
     if float(capital) <= 0:
         return EquitySample(
             mode="paper",
@@ -114,7 +131,7 @@ async def measure_paper_equity(
             capital_base=float(capital),
             realized_net=realized_net,
             unrealized=None,
-            open_positions=len(open_positions),
+            open_positions=open_count,
             unpriced_positions=unpriced,
             price_source=price_source,
             note="no paper subscription has any capital, so there is nothing to measure against",
@@ -126,7 +143,7 @@ async def measure_paper_equity(
             capital_base=float(capital),
             realized_net=realized_net,
             unrealized=None,
-            open_positions=len(open_positions),
+            open_positions=open_count,
             unpriced_positions=unpriced,
             price_source=price_source,
             note=f"{unpriced} open position(s) have no price, so the equity is unknown",
@@ -137,7 +154,7 @@ async def measure_paper_equity(
         capital_base=float(capital),
         realized_net=realized_net,
         unrealized=unrealized,
-        open_positions=len(open_positions),
+        open_positions=open_count,
         unpriced_positions=0,
         price_source=price_source,
         note=None,

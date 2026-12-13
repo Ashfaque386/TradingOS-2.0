@@ -10,8 +10,10 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import {
   type Lane,
   type OrchestratorDecision,
+  type OrchestratorTrade,
   getLanes,
   getOrchestratorDecisions,
+  getOrchestratorTrades,
   getOrchestratorStatus,
   getRecordedDays,
   getTodaysPaperPnl,
@@ -27,6 +29,7 @@ import {
   floorFrom,
   minutesOf,
   stateAt,
+  tradeAt,
   untilWords,
   upTo,
 } from '@/lib/today'
@@ -36,6 +39,7 @@ import { AgentFloor } from './agent-floor'
 import { DayRibbon } from './day-ribbon'
 import { LiveLanes } from './live-lanes'
 import { RangeRadar } from './range-radar'
+import { TradesPanel } from './trades-panel'
 
 const STATE_LABEL = { pre_open: 'Pre-open', open: 'Open', wind_down: 'Wind-down', post: 'After the close', off: 'Market shut' } as const
 const REPLAY_FROM = minutesOf('09:15')
@@ -45,6 +49,7 @@ interface Replay {
   day: string
   runId: string
   decisions: OrchestratorDecision[] // newest first
+  trades: OrchestratorTrade[]
   lanes: Lane[]
   minute: number
   playing: boolean
@@ -67,6 +72,7 @@ export function TodayView() {
 
   const status = usePolling(getOrchestratorStatus, { intervalMs: 5_000 })
   const live = usePolling(() => getOrchestratorDecisions({ limit: 200 }), { intervalMs: 5_000 })
+  const liveTrades = usePolling(() => getOrchestratorTrades(), { intervalMs: 10_000 })
   const pnl = usePolling(getTodaysPaperPnl, { intervalMs: 20_000 })
   const unrealized = usePolling(getUnrealizedPaperPnl, { intervalMs: 20_000 })
 
@@ -90,7 +96,13 @@ export function TodayView() {
 
   const watchedKey = floor.watched.join(',')
   const lanesLive = usePolling(() => getLanes(watchedKey.split(',')), { intervalMs: 30_000, enabled: !replay && watchedKey !== '' })
-  const lanes = replay ? replay.lanes : watchedKey ? (lanesLive.data?.lanes ?? []) : []
+  const lanes = useMemo(() => (replay ? replay.lanes : watchedKey ? (lanesLive.data?.lanes ?? []) : []), [replay, watchedKey, lanesLive.data])
+  const trades = useMemo(() => (replay ? replay.trades : (liveTrades.data ?? [])), [replay, liveTrades.data])
+  const playbooksOn = replay ? true : (status.data?.playbooks ?? false)
+  const tradesNow = useMemo(() => {
+    const byLane = new Map(lanes.map((l) => [l.symbol, l]))
+    return trades.map((t) => tradeAt(t, replay ? replay.minute : null, byLane.get(t.symbol))).filter((t) => t !== null)
+  }, [trades, lanes, replay])
 
   // the replay's clock: five minutes of session a step
   useEffect(() => {
@@ -135,11 +147,12 @@ export function TodayView() {
     setActionError(null)
     try {
       const run = await replayRecordedDay(pickedDay)
-      const [all, lanesForDay] = await Promise.all([
+      const [all, tradesForDay, lanesForDay] = await Promise.all([
         getOrchestratorDecisions({ runId: run.run_id, limit: 1000 }),
+        getOrchestratorTrades({ runId: run.run_id }),
         run.watching.length ? getLanes(run.watching, run.day) : Promise.resolve({ lanes: [] as Lane[] }),
       ])
-      setReplay({ day: run.day, runId: run.run_id, decisions: all, lanes: lanesForDay.lanes, minute: REPLAY_FROM, playing: !reduceMotion })
+      setReplay({ day: run.day, runId: run.run_id, decisions: all, trades: tradesForDay, lanes: lanesForDay.lanes, minute: REPLAY_FROM, playing: !reduceMotion })
       setDays(null)
     } catch (err) {
       setActionError(messageOf(err, 'Could not replay that session.'))
@@ -160,7 +173,7 @@ export function TodayView() {
         <div>
           <p className="today-date">
             {replay
-              ? `Replay of ${dayWords(replay.day)} · nothing is traded in a replay`
+              ? `Replay of ${dayWords(replay.day)} · its trades are simulated and never count`
               : status.data
                 ? `${dayWords(status.data.day)} · ${status.data.session?.name ?? (status.data.session ? 'NSE regular session' : 'no session today')}`
                 : 'Reading the orchestrator…'}
@@ -177,7 +190,7 @@ export function TodayView() {
               <button type="button" aria-pressed={!enabled} disabled={!mayControl || busy !== null} onClick={() => void toggle(false)}>Off</button>
             </div>
           )}
-          <span className="today-mode">Trading on <b>paper</b></span>
+          <span className="today-mode">{playbooksOn ? <>Trading on <b>paper</b></> : <>Playbooks <b>off</b>: watching only</>}</span>
           {!replay && mayReplay && days === null && (
             <button type="button" className="today-button" onClick={() => void openReplay()}>Replay a recorded day</button>
           )}
@@ -246,7 +259,7 @@ export function TodayView() {
           <section aria-labelledby="floor-title">
             <h2 id="floor-title">The trading floor</h2>
             <p className="today-sub">Each step of a day trade is an agent&apos;s job, in order. A ring turns while an agent is working.</p>
-            <AgentFloor floor={floor} />
+            <AgentFloor floor={floor} playbooksOn={playbooksOn} />
           </section>
           <section aria-labelledby="lanes-title">
             <h2 id="lanes-title">Watching, live</h2>
@@ -258,12 +271,18 @@ export function TodayView() {
                   : 'The orchestrator picks today’s stocks at 9:30 AM on a trading day.'}
             </p>
             {lanes.length > 0 && nowMinute !== null && (
-              <LiveLanes lanes={lanes} uptoMinute={nowMinute} breakouts={floor.breakouts} />
+              <LiveLanes lanes={lanes} uptoMinute={nowMinute} breakouts={floor.breakouts} trades={tradesNow} />
             )}
             {!replay && lanesLive.error && <ErrorNotice message={`The lanes are not updating: ${lanesLive.error}`} onRetry={() => void lanesLive.refresh()} />}
           </section>
         </div>
         <div className="today-side">
+          <section aria-labelledby="trades-title">
+            <h2 id="trades-title">Paper trades</h2>
+            <p className="today-sub">Each trade&apos;s stop, entry and target, where its price is, and the odds it was taken on.</p>
+            {!replay && liveTrades.error && <ErrorNotice message={`The trades are not updating: ${liveTrades.error}`} onRetry={() => void liveTrades.refresh()} />}
+            <TradesPanel trades={trades} minute={replay ? replay.minute : null} lanes={lanes} playbooksOn={playbooksOn} />
+          </section>
           <section aria-labelledby="radar-title">
             <h2 id="radar-title">Range radar</h2>
             <p className="today-sub">Each watched stock on its own spoke, against its opening range.</p>

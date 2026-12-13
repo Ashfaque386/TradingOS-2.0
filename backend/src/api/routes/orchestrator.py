@@ -23,6 +23,7 @@ from src.api.schemas import (
     OrchestratorReplayRequest,
     OrchestratorReplayResponse,
     OrchestratorStatusResponse,
+    OrchestratorTradeResponse,
     RecordedDayResponse,
 )
 from src.audit.service import write_audit_entry
@@ -33,6 +34,7 @@ from src.core.rbac import Role, register_policy, require_role
 from src.data.session_clock import sessions_on
 from src.engine.daytrade.market import NSE, aggregate
 from src.models.orchestrator_decision import OrchestratorDecision
+from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.user import User
 from src.orchestrator.loop import Orchestrator
 from src.orchestrator.replay import recorded_days, replay_day, store_for
@@ -48,6 +50,7 @@ _REPLAY_ROLES = [Role.SYSTEM_ADMINISTRATOR, Role.PORTFOLIO_MANAGER, Role.RISK_MA
 
 register_policy("GET", "/api/v1/orchestrator/status", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/decisions", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/trades", roles=list(Role))
 register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
@@ -125,6 +128,48 @@ async def orchestrator_decisions(
         )
     ).scalars()
     return [_decision(r) for r in rows]
+
+
+def _ist(moment: datetime | None) -> str | None:
+    return (
+        moment.astimezone(IST).replace(tzinfo=None).isoformat(timespec="seconds")
+        if moment
+        else None
+    )
+
+
+@router.get("/trades")
+async def orchestrator_trades(
+    day: date | None = None,
+    run_id: uuid.UUID | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_role),
+) -> list[OrchestratorTradeResponse]:
+    """The playbooks' trades, newest first: a replay's by its `run_id`; otherwise one day's paper
+    trades (today by default), never a replay's."""
+    query = select(OrchestratorTrade)
+    if run_id is not None:
+        query = query.where(OrchestratorTrade.run_id == run_id)
+    else:
+        query = query.where(
+            OrchestratorTrade.day == (day or _now().date()), OrchestratorTrade.mode != "replay"
+        )
+    rows = (
+        await db.execute(query.order_by(OrchestratorTrade.entry_at.desc()).limit(limit))
+    ).scalars()
+    return [
+        OrchestratorTradeResponse(
+            id=str(r.id), day=r.day.isoformat(), mode=r.mode,
+            run_id=str(r.run_id) if r.run_id else None, playbook=r.playbook, symbol=r.symbol,
+            side=r.side, quantity=r.quantity, entry_at=_ist(r.entry_at) or "",
+            entry_price=r.entry_price, stop=r.stop, target=r.target, flat_by=r.flat_by,
+            status=r.status, exit_at=_ist(r.exit_at), exit_price=r.exit_price,
+            exit_reason=r.exit_reason, gross_pnl=r.gross_pnl, costs=r.costs, net_pnl=r.net_pnl,
+            mark_price=r.mark_price, odds=r.odds or {}, details=r.details or {},
+        )
+        for r in rows
+    ]  # fmt: skip
 
 
 @router.put("/control")

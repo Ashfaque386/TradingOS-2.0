@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test'
-import type { Lane, OrchestratorDecision } from '../lib/api'
+import type { Lane, OrchestratorDecision, OrchestratorTrade } from '../lib/api'
 import {
+  book,
   clock12,
+  stopToTarget,
+  tradeAt,
   floorFrom,
   laneScale,
   RADAR,
@@ -130,4 +133,55 @@ test('the radar puts the range on the ring, breakouts outside it or in its hole'
   expect(radarAngle(1, 4)).toBeCloseTo(0) // then clockwise
   expect([sessionDone(minutesOf('09:00')), sessionDone(minutesOf('16:00'))]).toEqual([0, 1])
   expect(sessionDone(minutesOf('12:22'))).toBeCloseTo(0.5, 2) // 187 of the session's 375 minutes
+})
+
+// ---- the playbooks' trades
+
+function trade(overrides: Partial<OrchestratorTrade>): OrchestratorTrade {
+  return {
+    id: 't', day: '2026-12-04', mode: 'replay', run_id: 'r', playbook: 'orb', symbol: 'A', side: 'buy', quantity: 10,
+    entry_at: '2026-12-04T10:00:00', entry_price: 100, stop: 98, target: 104, flat_by: '15:10', status: 'closed',
+    exit_at: '2026-12-04T10:30:00', exit_price: 104, exit_reason: 'target', gross_pnl: 40, costs: 3, net_pnl: 37,
+    mark_price: 104, odds: {}, details: {}, ...overrides,
+  }
+}
+
+test('the floor counts each playbook step a setup passed, once a stock', () => {
+  const step = (s: string, v: string, symbol = 'A') => decision({ step: s, verdict: v, symbol, playbook: 'orb', at: '2026-12-04T10:00:00' })
+  const ds = [
+    decision({ step: 'watchlist', verdict: 'chosen', details: { symbols: ['A', 'B'] } }),
+    step('signal', 'seen'), step('exit_plan', 'set'), step('odds', 'pass'), step('size', 'pass'), step('risk', 'pass'), step('order', 'filled'),
+    step('signal', 'seen', 'B'), step('exit_plan', 'set', 'B'), step('odds', 'skipped', 'B'),
+  ]
+  const f = floorFrom(ds, 'open')
+  expect(f.counts).toEqual([218, 2, 2, 2, 1, 1, 1, 1])
+  expect(f.live).toEqual([true, true, true, true, true, true, true, true])
+})
+
+test('a trade as it stood at a replay minute', () => {
+  const lane: Lane = { symbol: 'A', opening_range: [99, 100], bars: [['10:00', 100, 101, 99.5, 100.5], ['10:05', 100.5, 102, 100, 101.5]] }
+  expect(tradeAt(trade({}), minutesOf('09:59'), lane)).toBeNull() // not taken yet
+  const open = tradeAt(trade({}), minutesOf('10:10'), lane)!
+  expect(open.open).toBe(true)
+  expect(open.price).toBe(101.5) // the 10:05 bar's close
+  expect(open.pnl).toBeCloseTo(15 - 3) // 1.5 x 10 less the costs so far
+  const done = tradeAt(trade({}), minutesOf('10:30'), lane)!
+  expect([done.open, done.price, done.pnl]).toEqual([false, 104, 37])
+  const short = tradeAt(trade({ side: 'sell', stop: 102, target: 96, status: 'open', exit_at: null, exit_price: null, net_pnl: null, mark_price: 99 }), null)!
+  expect([short.open, short.price, short.pnl]).toEqual([true, 99, 7]) // (100 - 99) x 10 - 3
+})
+
+test('the stop-to-target bar reads the same for a long and a short', () => {
+  expect(stopToTarget({ stop: 98, target: 104 }, 100)).toBeCloseTo(33.33, 1)
+  expect(stopToTarget({ stop: 102, target: 96 }, 100)).toBeCloseTo(33.33, 1)
+  expect(stopToTarget({ stop: 98, target: 104 }, 90)).toBe(0)
+  expect(stopToTarget({ stop: 98, target: 104 }, 110)).toBe(100)
+  expect(stopToTarget({ stop: 100, target: 100 }, 100)).toBe(50)
+})
+
+test('the day book counts trades, open, won and the net', () => {
+  const won = tradeAt(trade({}), null)
+  const lost = tradeAt(trade({ id: 'u', exit_price: 98, exit_reason: 'stop', net_pnl: -23 }), null)
+  const open = tradeAt(trade({ id: 'v', status: 'open', exit_at: null, exit_price: null, net_pnl: null, mark_price: 101 }), null)
+  expect(book([won, lost, open, null])).toEqual({ taken: 3, open: 1, won: 1, net: 37 - 23 + 7 })
 })

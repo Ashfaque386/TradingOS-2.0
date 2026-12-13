@@ -1317,6 +1317,46 @@
   .lanes-line { fill: none; stroke: var(--foreground); stroke-width: 1.6; stroke-linejoin: round; }
   .lanes-up { stroke: var(--bull); } .lanes-down { stroke: var(--bear); }
   .lanes-dot-up { fill: var(--bull); } .lanes-dot-down { fill: var(--bear); }
+  .lanes-entry-up { fill: var(--bull); stroke: var(--background); stroke-width: 1.5; }
+  .lanes-entry-down { fill: var(--bear); stroke: var(--background); stroke-width: 1.5; }
+  .lanes-exit-win { fill: var(--background); stroke: var(--bull); stroke-width: 2; }
+  .lanes-exit-loss { fill: var(--background); stroke: var(--bear); stroke-width: 2; }
+  .lanes-stop, .lanes-target { stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .lanes-stop { stroke: var(--bear); } .lanes-target { stroke: var(--bull); }
+
+  /* The playbooks' paper trades */
+  .trades { display: grid; gap: .9rem; }
+  .trades-total { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--glass-border); border: 1px solid var(--glass-border); border-radius: .7rem; overflow: hidden; }
+  .trades-total div { display: flex; flex-direction: column-reverse; background: var(--card); padding: .55rem .7rem; }
+  .trades-total dd { margin: 0; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .trades-total dt { color: var(--muted-foreground); font-size: .74rem; }
+  .trades-total dd.up, .trades-pnl-wrap strong.up { color: var(--bull); }
+  .trades-total dd.down, .trades-pnl-wrap strong.down { color: var(--bear); }
+  .trades-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+  .trades-list > li { border: 1px solid var(--glass-border); border-radius: .7rem; padding: .7rem .8rem .75rem; background: color-mix(in srgb, var(--card) 70%, var(--background)); }
+  .trades-list > li.trades-open { border-color: var(--primary); }
+  .trades-head { display: flex; align-items: baseline; gap: .5rem; }
+  .trades-sym { font-weight: 750; font-size: 1rem; letter-spacing: .01em; }
+  .trades-side { font-size: .72rem; font-weight: 650; padding: .05rem .45rem; border-radius: 99rem; border: 1px solid currentColor; }
+  .trades-long { color: var(--bull); } .trades-short { color: var(--bear); }
+  .trades-pnl-wrap { margin-left: auto; text-align: right; display: grid; }
+  .trades-pnl-wrap strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .trades-pnl-wrap small { color: var(--muted-foreground); font-size: .7rem; }
+  .trades-what { margin: .2rem 0 .6rem; color: var(--muted-foreground); font-size: .82rem; }
+  .trades-bar { position: relative; height: .55rem; border-radius: 99rem; background: var(--muted); }
+  .trades-bar-risk, .trades-bar-reward { position: absolute; top: 0; bottom: 0; }
+  .trades-bar-risk { left: 0; border-radius: 99rem 0 0 99rem; background: color-mix(in srgb, var(--bear) 35%, transparent); }
+  .trades-bar-reward { border-radius: 0 99rem 99rem 0; background: color-mix(in srgb, var(--bull) 35%, transparent); }
+  .trades-bar-entry { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; margin-left: -1px; background: var(--foreground); }
+  .trades-bar-now { position: absolute; top: 50%; width: .9rem; height: .9rem; margin: -.45rem 0 0 -.45rem; border-radius: 50%; border: 2px solid var(--background); transition: left .4s ease-out; }
+  .trades-bar-now.up { background: var(--bull); } .trades-bar-now.down { background: var(--bear); }
+  .trades-ends { display: flex; justify-content: space-between; gap: .5rem; margin-top: .35rem; font-size: .72rem; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .trades-ends span:nth-child(2) { color: var(--foreground); }
+  .trades-odds { margin-top: .6rem; }
+  .trades-odds-bar { display: flex; height: .35rem; border-radius: 99rem; overflow: hidden; background: var(--muted); }
+  .odds-target { background: var(--bull); } .odds-stop { background: var(--bear); } .odds-neither { background: var(--muted-foreground); opacity: .5; }
+  .trades-odds p { margin: .35rem 0 0; font-size: .74rem; color: var(--muted-foreground); }
+  @media (prefers-reduced-motion: reduce) { .trades-bar-now { transition: none; } }
   .lanes-head { fill: var(--foreground); }
   .lanes-price { fill: var(--foreground); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .lanes-vs { fill: var(--muted-foreground); font-size: 11px; }

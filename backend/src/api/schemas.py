@@ -2736,6 +2736,34 @@ class OrchestratorStatusResponse(BaseModel):
     source: str
     watching: list[str]
     triggered: dict[str, Any]
+    playbooks: bool = False
+    trading: dict[str, Any] | None = None
+
+
+class OrchestratorTradeResponse(BaseModel):
+    id: str
+    day: str
+    mode: str
+    run_id: str | None
+    playbook: str
+    symbol: str
+    side: str
+    quantity: int
+    entry_at: str
+    entry_price: float
+    stop: float
+    target: float
+    flat_by: str
+    status: str
+    exit_at: str | None
+    exit_price: float | None
+    exit_reason: str | None
+    gross_pnl: float | None
+    costs: float
+    net_pnl: float | None
+    mark_price: float | None
+    odds: dict[str, Any]
+    details: dict[str, Any]
 
 
 class OrchestratorDecisionResponse(BaseModel):
@@ -2770,6 +2798,7 @@ class OrchestratorReplayResponse(BaseModel):
     decisions: int
     watching: list[str]
     triggered: dict[str, Any]
+    trading: dict[str, Any] | None = None
 
 
 class RecordedDayResponse(BaseModel):

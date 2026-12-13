@@ -35,6 +35,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.core.config import get_settings
 from src.data.broker_recordings import RECORDINGS_DIR, record_if_needed
 from src.data.nse_calendar import is_nse_trading_day
+from src.data.nse_lists import (
+    NSE_LISTS_HOUR_IST,
+    NSE_LISTS_JOB_ID,
+    NSE_LISTS_MINUTE_IST,
+    run_nse_lists_job,
+)
 from src.data.providers import AnyMarketDataProvider
 from src.engine.paper_trading.market_hours import IST, is_market_open_ist
 from src.models.live_trading_subscription import LiveTradingSubscription
@@ -330,6 +336,18 @@ def start_market_data_scheduler(
         id=FO_UNIVERSE_JOB_ID,
         replace_existing=True,
         next_run_time=datetime.now(UTC) + timedelta(minutes=5),
+        **RUN_LATE_IF_MISSED,
+    )
+
+    # NSE's F&O ban list and results calendar (src/data/nse_lists.py), for the day-trading risk
+    # budget: before the open, and once shortly after startup.
+    scheduler.add_job(
+        with_job_correlation_id(NSE_LISTS_JOB_ID, run_nse_lists_job),
+        CronTrigger(hour=NSE_LISTS_HOUR_IST, minute=NSE_LISTS_MINUTE_IST, timezone=IST),
+        args=[session_factory],
+        id=NSE_LISTS_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=6),
         **RUN_LATE_IF_MISSED,
     )
 

@@ -207,6 +207,18 @@ class Settings(BaseSettings):
     orchestrator: Literal["on", "off"] = "off"
     orchestrator_mode: Literal["paper"] = "paper"
     orchestrator_watch_count: int = 10
+    # Phase 3: the equity playbooks trade on paper only while this is on (off: they are watched and
+    # their signals logged, nothing is traded). The paper account they trade, and its day budget.
+    orchestrator_playbooks: Literal["on", "off"] = "off"
+    orchestrator_capital: float = 500_000.0
+    orchestrator_max_loss_per_trade: float = 2_500.0
+    orchestrator_max_daily_loss: float = 7_500.0
+    orchestrator_max_trades_per_day: int = 5
+    orchestrator_target_r: float = 2.0
+    # How far the Time Machine's target-first share must sit above break-even, in percentage
+    # points (0: at least break-even; negative lets a slightly stop-leaning trade through).
+    orchestrator_min_edge: float = 0.0
+    orchestrator_allow_short: Literal["on", "off"] = "on"
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

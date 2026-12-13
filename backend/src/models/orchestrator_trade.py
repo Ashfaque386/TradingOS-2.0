@@ -1,0 +1,63 @@
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import CheckConstraint, Date, DateTime, Float, Index, Integer, String, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.models.base import Base
+
+
+class OrchestratorTrade(Base):
+    """One day trade the orchestrator's playbooks took (src.orchestrator.trading).
+
+    Opened only after the exit plan, the Time Machine's odds, the size, the day-trading risk budget
+    and (on a real day) the risk gate all passed; closed at the stop, the target or the flat-by
+    time, whichever came first. `mode` is `paper` on a real day and `replay` for a recorded session
+    played back (its rows share the replay's `run_id` and never count in the paper account). The
+    paper rows are part of the paper account the kill switch measures (src.orchestration.equity).
+    `mark_price` is the last minute's close while the trade is open.
+    """
+
+    __tablename__ = "orchestrator_trades"
+    __table_args__ = (
+        CheckConstraint("mode IN ('paper','live','replay')", name="ck_orchestrator_trades_mode"),
+        CheckConstraint("side IN ('buy','sell')", name="ck_orchestrator_trades_side"),
+        CheckConstraint("status IN ('open','closed')", name="ck_orchestrator_trades_status"),
+        CheckConstraint("quantity > 0", name="ck_orchestrator_trades_quantity"),
+        Index("ix_orchestrator_trades_day", "day"),
+        Index("ix_orchestrator_trades_run_id", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    playbook: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    entry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    stop: Mapped[float] = mapped_column(Float, nullable=False)
+    target: Mapped[float] = mapped_column(Float, nullable=False)
+    flat_by: Mapped[str] = mapped_column(String(5), nullable=False)  # "HH:MM", IST
+    status: Mapped[str] = mapped_column(String(8), nullable=False, default="open")
+    exit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    exit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    gross_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    costs: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    net_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mark_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mark_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    odds: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    details: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

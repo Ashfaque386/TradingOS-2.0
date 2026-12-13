@@ -24,7 +24,8 @@ test('Today is the first page: the five sections, the day, the floor and the saf
   await expect(page.getByRole('heading', { name: 'The trading floor' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Agent chatter' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Money and safety' })).toContainText('Kill switch')
-  await expect(page.getByText('Trading on paper')).toBeVisible()
+  await expect(page.getByText(/Trading on paper|Playbooks off: watching only/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Paper trades' })).toBeVisible()
 })
 
 test('turning the trading day on and off is written to the decision log', async ({ page }) => {

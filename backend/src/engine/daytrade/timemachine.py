@@ -128,17 +128,19 @@ class TradePlan:
 
 
 def full_sessions(
-    days: Mapping[date, Mapping[int, Bar]], before: date, market: Market
+    days: Mapping[date, Mapping[int, Bar]], before: date, market: Market, n: int | None = None
 ) -> tuple[list[Session], list[dict[str, Any]]]:
-    """Full sessions strictly before `before`, oldest first, and the short ones left out."""
+    """Full sessions strictly before `before`, oldest first, and the short ones left out. `n` is
+    how many bars from the open a session needs (all of them by default): the replays never go
+    past the `until` bar, so a session kept only to 15:14 still serves a plan out by 15:10."""
     full: list[Session] = []
     short: list[dict[str, Any]] = []
-    n = market.session_bars
+    n = n or market.session_bars
     for d in sorted(days):
         if d >= before:
             continue
         s = days[d]
-        if len(s) == n and all(i in s for i in range(n)):
+        if all(i in s for i in range(n)):
             full.append((d, by_slot(s, n)))
         else:
             short.append({"date": d.isoformat(), "bars": len(s)})
@@ -518,13 +520,13 @@ def run(
             f"the plan's entry {plan.entry:.2f} is outside that bar's range "
             f"{eb.low:.2f} to {eb.high:.2f}"
         )
-    sessions, short = full_sessions(days, plan.day, market)
+    sessions, short = full_sessions(days, plan.day, market, n=last + 1)
     if len(sessions) < MIN_SESSIONS:
         raise TimeMachineError(
             f"only {len(sessions)} full session(s) of {plan.symbol} before {plan.day} in the "
             f"data; the time machine needs at least {MIN_SESSIONS}"
         )
-    pool = build_pool(sessions, market.session_bars)
+    pool = build_pool(sessions, last + 1)
     mc = simulate(
         pool,
         plan.entry,

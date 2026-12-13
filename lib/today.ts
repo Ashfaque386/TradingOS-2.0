@@ -2,7 +2,7 @@
 // lanes' scales. Nothing here touches React, the network or the clock (`now` is passed in), so it is
 // tested directly (e2e/today-logic.spec.ts).
 
-import type { DayState, Lane, OrchestratorDecision, OrchestratorStatus } from './api'
+import type { DayState, Lane, OrchestratorDecision, OrchestratorStatus, OrchestratorTrade, Playbook } from './api'
 
 export const RIBBON_FROM = '08:30'
 export const RIBBON_TO = '18:00'
@@ -135,11 +135,25 @@ export function floorFrom(decisions: OrchestratorDecision[], state: DayState): F
     breakouts.push({ symbol: d.symbol, side: d.details.side === 'sell' ? 'sell' : 'buy', at: d.at, price: trigger.price ?? null })
   }
   const inSession = state === 'open' || state === 'wind_down'
+  // the playbooks' steps, each counted once a stock and playbook: what passed it
+  const passed = (step: string, verdict: string) =>
+    new Set(ordered.filter((d) => d.step === step && d.verdict === verdict).map((d) => `${d.symbol}/${d.playbook}`)).size
+  const signals = passed('signal', 'seen')
+  const counts = [
+    watched.length ? UNIVERSE : 0,
+    watched.length,
+    signals || breakouts.length,
+    passed('exit_plan', 'set'),
+    passed('odds', 'pass'),
+    passed('size', 'pass'),
+    passed('risk', 'pass'),
+    passed('order', 'filled'),
+  ]
   return {
     watched,
     breakouts,
-    counts: [watched.length ? UNIVERSE : 0, watched.length, breakouts.length, 0, 0, 0, 0, 0],
-    live: STAGES.map((_, i) => inSession && (i === 0 || i === 1 || (i === 2 && watched.length > 0))),
+    counts,
+    live: STAGES.map((_, i) => inSession && (i < 2 || (i === 2 && watched.length > 0) || (i > 2 && signals > 0))),
   }
 }
 
@@ -157,9 +171,10 @@ export function stateAt(minute: number, session: SessionShape | null = REGULAR):
 // ---- the lanes
 
 /** A lane's price scale: its bars so far and its range, with a little room above and below. */
-export function laneScale(lane: Lane, uptoMinute: number): { lo: number; hi: number } {
+export function laneScale(lane: Lane, uptoMinute: number, levels: number[] = []): { lo: number; hi: number } {
   const prices = lane.bars.filter((b) => minutesOf(b[0]) + 5 <= uptoMinute).flatMap((b) => [b[2], b[3]])
   if (lane.opening_range) prices.push(...lane.opening_range)
+  if (prices.length) prices.push(...levels)
   if (!prices.length) return { lo: 0, hi: 1 }
   const lo = Math.min(...prices)
   const hi = Math.max(...prices)
@@ -178,6 +193,55 @@ export function versusRange(price: number, range: [number, number] | null): { wh
 
 export function inr(x: number): string {
   return x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+// ---- the playbooks' trades
+
+export const PLAYBOOK_LABEL: Record<Playbook, string> = {
+  orb: 'Opening-range breakout',
+  ob_retest: 'Order-block retest',
+  sweep_reversal: 'Sweep reversal',
+}
+
+export const EXIT_WORDS = { stop: 'stopped out', target: 'hit its target', flat_by: 'out at 3:10 PM', session_end: 'out at the close' } as const
+
+export interface TradeNow {
+  trade: OrchestratorTrade
+  open: boolean
+  price: number // the exit price once closed, else the latest price known
+  pnl: number // after costs once closed; before the exit's costs while open
+}
+
+/** A trade as it stood at `minute` (a replay), or now (`minute` null): not yet taken is null. An
+ * open trade is priced from its lane's last complete 5-minute close, else its own mark. */
+export function tradeAt(trade: OrchestratorTrade, minute: number | null, lane?: Lane): TradeNow | null {
+  if (minute !== null && minutesOf(trade.entry_at) > minute) return null
+  const closed = trade.status === 'closed' && trade.exit_at !== null && (minute === null || minutesOf(trade.exit_at) <= minute)
+  const sign = trade.side === 'buy' ? 1 : -1
+  if (closed && trade.exit_price !== null) {
+    return { trade, open: false, price: trade.exit_price, pnl: trade.net_pnl ?? (trade.exit_price - trade.entry_price) * trade.quantity * sign - trade.costs }
+  }
+  const lastBar = lane && minute !== null ? lane.bars.filter((b) => minutesOf(b[0]) + 5 <= minute).at(-1) : undefined
+  const price = lastBar ? lastBar[4] : (trade.mark_price ?? trade.entry_price)
+  return { trade, open: true, price, pnl: (price - trade.entry_price) * trade.quantity * sign - trade.costs }
+}
+
+/** Where a price sits on a trade's stop-to-target bar, 0 (the stop) to 100 (the target), either side. */
+export function stopToTarget(trade: Pick<OrchestratorTrade, 'stop' | 'target'>, price: number): number {
+  const span = trade.target - trade.stop
+  if (!span) return 50
+  return Math.max(0, Math.min(100, ((price - trade.stop) / span) * 100))
+}
+
+/** The day's trades at a moment: how many, won, open, and the net P&L (open ones marked). */
+export function book(trades: (TradeNow | null)[]): { taken: number; open: number; won: number; net: number } {
+  const now = trades.filter((t): t is TradeNow => t !== null)
+  return {
+    taken: now.length,
+    open: now.filter((t) => t.open).length,
+    won: now.filter((t) => !t.open && t.pnl > 0).length,
+    net: now.reduce((sum, t) => sum + t.pnl, 0),
+  }
 }
 
 // ---- the range radar

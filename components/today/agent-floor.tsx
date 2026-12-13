@@ -4,7 +4,7 @@ import { STAGES, type Floor, UNIVERSE } from '@/lib/today'
 
 // The trading floor: each step of a day trade is an agent's job, in day-trader-skill's order. A ring
 // turns while an agent is working; stocks wait under Watch and move to Entry when they break out.
-// Exit plan to Order stay idle until a playbook is on (Phase 3).
+// With the playbooks on, each later station counts the setups that passed it; off, they stay idle.
 export function AgentFloor({ floor, playbooksOn = false }: { floor: Floor; playbooksOn?: boolean }) {
   const hit = new Map(floor.breakouts.map((b) => [b.symbol, b.side]))
   const waiting = floor.watched.filter((s) => !hit.has(s))
@@ -35,7 +35,7 @@ export function AgentFloor({ floor, playbooksOn = false }: { floor: Floor; playb
           </li>
         ))}
       </ol>
-      {!playbooksOn && <p className="floor-note">Exit plan, odds, size, risk and order wait for a playbook.</p>}
+      {!playbooksOn && <p className="floor-note">The playbooks are off: exit plan, odds, size, risk and order wait.</p>}
       <dl className="floor-funnel">
         <div><dt>F&amp;O stocks scanned</dt><dd>{floor.watched.length ? UNIVERSE : '—'}</dd></div>
         <div><dt>watched today</dt><dd>{floor.watched.length}</dd></div>
@@ -46,7 +46,7 @@ export function AgentFloor({ floor, playbooksOn = false }: { floor: Floor; playb
           </dt>
           <dd>{floor.breakouts.length}</dd>
         </div>
-        <div><dt>traded{playbooksOn ? '' : ': no playbook on'}</dt><dd>0</dd></div>
+        <div><dt>traded{playbooksOn ? '' : ': playbooks off'}</dt><dd>{floor.counts[7]}</dd></div>
       </dl>
     </div>
   )

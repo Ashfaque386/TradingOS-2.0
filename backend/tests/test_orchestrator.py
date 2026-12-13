@@ -404,6 +404,10 @@ async def test_the_lanes_of_a_recorded_day_and_of_today(client, make_user, tmp_p
     src = fake_day()
     write_store(tmp_path / "rec", DAY, src.bars)
     monkeypatch.setattr(replay_module, "stores", lambda: [StoreSource(tmp_path / "rec", "test")])
+    import src.api.routes.orchestrator as orchestrator_routes
+
+    # the recorded day is in the past whatever the real date is
+    monkeypatch.setattr(orchestrator_routes, "_now", lambda: at(11, 0, DAY + timedelta(days=2)))
     auditor = await _token(client, make_user, "orch-aud4@example.com", Role.READ_ONLY_AUDITOR)
     url = "/api/v1/orchestrator/lanes"
     resp = await client.get(f"{url}?day=2026-12-14&symbols=upco, flatco,NOPE", headers=auditor)
