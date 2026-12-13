@@ -1283,7 +1283,7 @@
   .today-side { min-width: 0; }
 
   .floor { border: 1px solid var(--glass-border); border-radius: .9rem; background: var(--card); padding: 1rem; overflow-x: auto; }
-  .floor-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(6.4rem, 1fr)); gap: .55rem; min-width: 52rem; }
+  .floor-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .5rem; min-width: 44rem; }
   .floor-stage { position: relative; border: 1px solid var(--glass-border); border-radius: .7rem; padding: .6rem .65rem; background: color-mix(in srgb, var(--card) 70%, var(--background)); }
   .floor-stage-live { border-color: var(--primary); }
   .floor-stage-idle { border-style: dashed; }
