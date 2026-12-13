@@ -57,6 +57,7 @@ async def replay_day(
     *,
     watch_count: int,
     playbooks: bool = True,
+    overrides: dict[str, Any] | None = None,
     step: timedelta = timedelta(minutes=1),
 ) -> dict[str, Any]:
     run_id = uuid.uuid4()
@@ -68,6 +69,7 @@ async def replay_day(
         sessions=recorded_day_sessions(day),
         watch_count=lambda: watch_count,
         playbooks=lambda: playbooks,
+        overrides=overrides,
     )
     now = datetime.combine(day, REPLAY_FROM)
     end = datetime.combine(day, REPLAY_UNTIL)
@@ -83,4 +85,5 @@ async def replay_day(
         "watching": orch.status.get("watching", []),
         "triggered": orch.status.get("triggered", {}),
         "trading": orch.trader.status(),
+        "overrides": dict(overrides or {}),
     }

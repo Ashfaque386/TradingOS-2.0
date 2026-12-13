@@ -5,31 +5,37 @@ In day-trader-skill's order, each step written to the decision log with its agen
 
 1. the signal (src.orchestrator.playbooks): a match, not a buy;
 2. the exit plan (src.engine.daytrade.exit_plan): the playbook's stop, a target at the operator's
-   R, out by 15:10;
-3. the odds (src.engine.daytrade.timemachine): the rest of the day replayed from the stock's own
-   last sessions; a trade leaning toward its stop by more than the operator allows is skipped;
-4. the size (src.engine.daytrade.budget): the most the trade may lose, costs included, decides it;
-5. the day-trading risk budget (src.engine.daytrade.risk_budget): the day's loss, trades, entry
+   R, out by 15:10, all on the underlying;
+3. the instrument (src.orchestrator.instruments, Phase 4): the stock itself, its future, or an
+   option structure on the setup's direction; a past day's futures and options are modelled and
+   say so;
+4. the odds (src.engine.daytrade.timemachine): the rest of the day replayed from the underlying's
+   own last sessions; a trade leaning toward its stop by more than the operator allows is skipped;
+5. the size: the most the trade may lose, costs included, decides it; futures and options come in
+   whole lots, and an option structure is sized on everything it can lose (its premium, or its
+   spread less the credit);
+6. the day-trading risk budget (src.engine.daytrade.risk_budget): the day's loss, trades, entry
    window, shorts, and NSE's F&O ban list and results days;
-6. on a real day, the risk gate (src.orchestration.risk_gate): the kill switch first, then
-   compliance; a replay has no kill switch to consult and says so;
-7. the paper fill, with India's trading costs (src.engine.backtest.friction).
+7. on a real day, the risk gate (src.orchestration.risk_gate): the kill switch first, then
+   compliance and, for options, the naked-options scan; a replay has no kill switch to consult;
+8. the paper fill, with India's trading costs for the segment (src.engine.backtest.friction).
 
-Each minute an open trade is checked against its stop and target on the minute's bar (a bar that
-touches both counts as the stop), and closed at the flat-by time otherwise. An exit is never held
-back by a day limit; on a real day it still passes the risk gate, so a tripped kill switch holds it
-(Phase 6's rule: nothing generates an order intent until the switch is reset), and the decision log
-says so each minute until it can go.
+Each minute an open trade is checked against its stop and target on the underlying's minute bar
+(a bar that touches both counts as the stop), and closed at the flat-by time otherwise; the
+instrument is valued at that price. An exit is never held back by a day limit; on a real day it
+still passes the risk gate, so a tripped kill switch holds it (Phase 6's rule), and the decision
+log says so until it can go.
 
-One trade per stock per day. Nothing here can place a live order: the mode is paper or replay.
+One trade per underlying per day. Nothing here can place a live order: the mode is paper or replay.
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -40,9 +46,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.core.config import get_settings
 from src.engine.backtest.friction import compute_leg_costs
 from src.engine.daytrade import budget, exit_plan, risk_budget, timemachine
+from src.engine.daytrade import derivatives as dv
 from src.engine.daytrade.market import NSE, NSE_FLAT_BY, Bar, aggregate, clock12
 from src.engine.risk.compliance import ReferenceTableRegulatoryDataProvider
 from src.models.orchestrator_trade import OrchestratorTrade
+from src.orchestrator import instruments as ins
 from src.orchestrator.playbooks import LABELS, Signal
 from src.orchestrator.sources import HISTORY_SESSIONS, IST
 
@@ -71,6 +79,50 @@ def _rs0(x: float) -> str:
     return f"{'-' if x < 0 else ''}₹{abs(x):,.0f}"
 
 
+@dataclass(frozen=True)
+class Limits:
+    """The operator's values for the playbooks (Settings > Operating values), with a replay's own
+    what-if values over them."""
+
+    capital: float
+    max_loss_per_trade: float
+    max_daily_loss: float
+    max_trades_per_day: int
+    target_r: float
+    min_edge: float
+    allow_short: bool
+    instrument: str
+    option_structure: str
+    max_iv: float
+    max_position_pct: float
+    futures_margin_pct: float
+    min_days_to_expiry: int
+    rate: float
+
+    @classmethod
+    def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
+        s = get_settings()
+        values: dict[str, Any] = {
+            "capital": s.orchestrator_capital,
+            "max_loss_per_trade": s.orchestrator_max_loss_per_trade,
+            "max_daily_loss": s.orchestrator_max_daily_loss,
+            "max_trades_per_day": s.orchestrator_max_trades_per_day,
+            "target_r": s.orchestrator_target_r,
+            "min_edge": s.orchestrator_min_edge,
+            "allow_short": s.orchestrator_allow_short == "on",
+            "instrument": s.orchestrator_instrument,
+            "option_structure": s.orchestrator_option_structure,
+            "max_iv": s.orchestrator_max_iv,
+            "max_position_pct": s.orchestrator_max_position_pct,
+            "futures_margin_pct": s.orchestrator_futures_margin_pct,
+            "min_days_to_expiry": s.paper_options_min_days_to_expiry,
+            "rate": s.risk_free_rate,
+        }
+        names = {f.name for f in fields(cls)}
+        values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
+        return cls(**values)
+
+
 @dataclass
 class Open:
     id: uuid.UUID
@@ -78,13 +130,24 @@ class Open:
     playbook: str
     side: str
     quantity: int
-    entry: float
+    entry: float  # the underlying's
     stop: float
     target: float
     flat_by: time
     max_loss: float
     entry_costs: float
     checked_through: datetime  # bars that started before this were checked already
+    position: ins.Position = field(default_factory=lambda: ins.equity(""))
+    entry_value: float = 0.0  # the instrument's, a unit
+    capital: float = 0.0  # cash or margin it ties up
+
+    @property
+    def sign(self) -> int:
+        return self.position.side_sign(self.side)
+
+    @property
+    def order_symbol(self) -> str:
+        return self.symbol if self.position.kind == "equity" else self.position.contract
 
 
 @dataclass
@@ -93,14 +156,15 @@ class Book:
 
     day: date
     open: dict[str, Open] = field(default_factory=dict)
-    taken: set[str] = field(default_factory=set)  # stocks traded today: one trade a stock a day
-    seen: set[tuple[str, str]] = field(default_factory=set)  # (stock, playbook) already weighed
+    taken: set[str] = field(default_factory=set)  # underlyings traded today: one a day each
+    seen: set[tuple[str, str]] = field(default_factory=set)  # (underlying, playbook) weighed
     placed: list[risk_budget.PlacedToday] = field(default_factory=list)
     realized_net: float = 0.0
     trades: int = 0
     wins: int = 0
     history: dict[str, list[Bar]] = field(default_factory=dict)
     lists: dict[str, frozenset[str] | None] = field(default_factory=dict)
+    lots: dict[str, int] = field(default_factory=dict)
     held_said: set[str] = field(default_factory=set)
 
 
@@ -119,6 +183,14 @@ def entry_slot(at: datetime) -> int:
     return max(0, minutes // NSE.bar_minutes - 1)
 
 
+def daily_closes(bars: Sequence[Bar]) -> list[float]:
+    """Each session's last close, oldest first."""
+    last: dict[date, float] = {}
+    for b in sorted(bars, key=lambda x: x.start):
+        last[b.start.date()] = b.close
+    return [last[d] for d in sorted(last)]
+
+
 class Trader:
     def __init__(
         self,
@@ -126,16 +198,25 @@ class Trader:
         *,
         mode: str,
         run_id: uuid.UUID | None,
+        overrides: Mapping[str, Any] | None = None,
+        reader: ins.DerivativesReader | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.mode = mode
         self.run_id = run_id
+        self.overrides = dict(overrides or {})
+        self.reader = reader
         self.book: Book | None = None
 
     # ---- the day
 
-    def start_day(self, day: date, lists: dict[str, frozenset[str] | None]) -> None:
-        self.book = Book(day=day, lists=lists)
+    def start_day(
+        self,
+        day: date,
+        lists: dict[str, frozenset[str] | None],
+        lots: Mapping[str, int] | None = None,
+    ) -> None:
+        self.book = Book(day=day, lists=lists, lots=dict(lots or {}))
 
     async def load_history(self, source: Any, symbols: Sequence[str]) -> None:
         assert self.book is not None
@@ -143,6 +224,62 @@ class Trader:
             source.history, self.book.day, list(symbols), HISTORY_SESSIONS
         )
         self.book.history = {s: aggregate(bars, NSE) for s, bars in raw.items()}
+
+    def _derivatives_reader(self) -> ins.DerivativesReader | None:
+        if self.reader is None:
+            from src.brokers.factory import build_configured_adapter
+
+            self.reader = build_configured_adapter()
+        return self.reader
+
+    async def _position(
+        self, signal: Signal, lim: Limits, spot: float, at: datetime
+    ) -> ins.Position:
+        book = self.book
+        assert book is not None
+        kind = ins.KINDS[lim.instrument]
+        symbol = signal.symbol
+        if kind == "equity":
+            if symbol in dv.INDICES:
+                raise ins.Unavailable(
+                    f"{symbol} is an index and cannot be bought for cash: trade the setups with "
+                    "futures or options"
+                )
+            return ins.equity(symbol)
+        direction: dv.Direction = "up" if signal.side == "buy" else "down"
+        realised = dv.realised_vol(daily_closes(book.history.get(symbol, []))[-31:])
+        if self.mode == "replay":
+            from src.data.nse_calendar import is_nse_trading_day
+
+            lot = book.lots.get(symbol)
+            if not lot:
+                raise ins.Unavailable(f"no lot size is known for {symbol} (the F&O universe)")
+            try:
+                if kind == "future":
+                    return ins.model_future(
+                        symbol, lot, book.day, lim.min_days_to_expiry, is_nse_trading_day
+                    )
+                return ins.model_option(
+                    symbol, direction, spot, at, lot, realised, structure=lim.option_structure,
+                    max_iv=lim.max_iv, min_days=lim.min_days_to_expiry, rate=lim.rate,
+                    is_trading_day=is_nse_trading_day,
+                )  # fmt: skip
+            except dv.DerivativeError as exc:
+                raise ins.Unavailable(str(exc)) from exc
+        reader = self._derivatives_reader()
+        if reader is None:
+            raise ins.Unavailable("no broker is connected to price the future or the options")
+        try:
+            if kind == "future":
+                return await ins.live_future(reader, symbol, spot, book.day, lim.min_days_to_expiry)
+            return await ins.live_option(
+                reader, symbol, direction, spot, at, realised, structure=lim.option_structure,
+                max_iv=lim.max_iv, min_days=lim.min_days_to_expiry, rate=lim.rate,
+            )  # fmt: skip
+        except ins.Unavailable:
+            raise
+        except Exception as exc:  # a broker error costs the trade, never the loop
+            raise ins.Unavailable(f"the broker could not price it: {exc}") from exc
 
     # ---- a signal, step by step
 
@@ -153,9 +290,9 @@ class Trader:
         assert book is not None
         key = (signal.symbol, signal.playbook)
         if signal.symbol in book.taken or signal.symbol in book.open or key in book.seen:
-            return []  # one trade a stock a day; each playbook weighs a stock once a day
+            return []  # one trade an underlying a day; each playbook weighs it once a day
         book.seen.add(key)
-        settings = get_settings()
+        lim = Limits.resolve(self.overrides)
         out: list[Decision] = []
         label = LABELS[signal.playbook]
         now = signal.at
@@ -185,7 +322,7 @@ class Trader:
             **signal.details,
         )
 
-        # 2. the exit plan
+        # 2. the exit plan, on the underlying
         try:
             plan = exit_plan.plan_exit(
                 signal.price,
@@ -193,7 +330,7 @@ class Trader:
                 tick=TICK,
                 stop_rule="price",
                 stop_param=signal.stop,
-                target_param=settings.orchestrator_target_r,
+                target_param=lim.target_r,
                 entry_time=now.time(),
                 flat_by=NSE_FLAT_BY,
             )
@@ -212,9 +349,44 @@ class Trader:
             r=plan.target_r,
         )
 
-        # 3. the odds
-        q0 = max(1, int(settings.orchestrator_max_loss_per_trade // max(plan.risk, TICK)))
-        cost_per_unit = round_trip_costs(plan.entry, q0, signal.side) / q0
+        # 3. the instrument
+        try:
+            position = await self._position(signal, lim, plan.entry, now)
+        except ins.Unavailable as exc:
+            say("instrument", "skipped", f"Not traded: {exc}.", "options-strategy-agent")
+            return out
+        value0 = ins.entry_value(position, plan.entry, now)
+        if position.kind != "equity":
+            what = "modelled" if position.modelled else "from the broker"
+            say(
+                "instrument",
+                "chosen",
+                f"Traded as {position.contract}, lots of {position.lot_size}; "
+                f"{_rs(abs(value0))} a unit {'paid' if value0 >= 0 else 'taken in'} "
+                f"({what}). Prices: {position.price_source}.",
+                "options-strategy-agent",
+                kind=position.kind,
+                contract=position.contract,
+                lot_size=position.lot_size,
+                structure=position.structure,
+                legs=position.legs_json(),
+                unit_value=round(value0, 2),
+                modelled=position.modelled,
+                price_source=position.price_source,
+            )
+
+        # 4. the odds (the underlying's); R after costs where the costs are in the underlying's
+        # terms (cash and futures; an option's costs are in its P&L)
+        q0 = max(1, int(lim.max_loss_per_trade // max(plan.risk, TICK)))
+        if position.kind == "equity":
+            cost_per_unit = round_trip_costs(plan.entry, q0, signal.side) / q0
+        elif position.kind == "future":
+            cost_per_unit = (
+                position.costs(plan.entry, now, q0, opening=True, side=signal.side)
+                + position.costs(plan.entry, now, q0, opening=False, side=signal.side)
+            ) / q0
+        else:
+            cost_per_unit = 0.0
         tm_plan = timemachine.TradePlan(
             signal.symbol,
             signal.side,
@@ -261,82 +433,53 @@ class Trader:
             f"{mc['avg_R_after_costs']:+.2f} ({mc['replays']:,} replays of {mc['pool_sessions']} "
             f"sessions, seed {mc['seed']})."
         )
-        if edge < settings.orchestrator_min_edge:
+        if edge < lim.min_edge:
             say(
                 "odds",
                 "skipped",
-                f"{words} Under the {settings.orchestrator_min_edge:+g}-point minimum: skipped.",
+                f"{words} Under the {lim.min_edge:+g}-point minimum: skipped.",
                 "backtesting-agent",
                 **odds,
             )
             return out
         say("odds", "pass", words, "backtesting-agent", **odds)
 
-        # 4. the size
-        capital = settings.orchestrator_capital
-        committed = sum(o.entry * o.quantity for o in book.open.values())
-        limits = budget.BudgetLimits(
-            budget=capital,
-            max_loss_per_trade=settings.orchestrator_max_loss_per_trade,
-            max_position_pct=10.0,
-            min_reward_risk=settings.orchestrator_target_r * 0.99,
-        )
-        try:
-            size = budget.size_trade(
-                signal.symbol,
-                signal.side,
-                plan.entry,
-                plan.stop,
-                plan.target,
-                limits,
-                tick=TICK,
-                cash=capital + book.realized_net - committed,
-                cost_per_unit=cost_per_unit,
-            )
-        except budget.SizeError as exc:
-            say("size", "skipped", f"Not sized: {exc}", "portfolio-manager-agent")
+        # 5. the size
+        committed = sum(o.capital for o in book.open.values())
+        cash = lim.capital + book.realized_net - committed
+        sized = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
+        if isinstance(sized, str):
+            say("size", "skipped", f"Not sized: {sized}", "portfolio-manager-agent")
             return out
-        if not size.ok:
-            say("size", "skipped", f"Not sized: {size.refusal}", "portfolio-manager-agent")
-            return out
+        quantity, max_loss, capital_unit, size_words, bound_by = sized
         say(
             "size",
             "pass",
-            f"{size.quantity} shares ({_rs0(size.value)}), bound by the {size.bound_by}: "
-            f"{_rs0(size.max_loss_with_costs)} at the stop with costs.",
+            size_words,
             "portfolio-manager-agent",
-            quantity=size.quantity,
-            value=size.value,
-            max_loss=size.max_loss_with_costs,
-            bound_by=size.bound_by,
+            quantity=quantity,
+            lots=quantity // position.lot_size,
+            value=round(capital_unit * quantity, 2),
+            max_loss=round(max_loss, 2),
+            bound_by=bound_by,
         )
 
-        # 5. the day-trading risk budget
-        order = risk_budget.ProposedOrder(
-            signal.symbol,
-            signal.side,
-            size.quantity,
-            stop=plan.stop,
-            target=plan.target,
-            plan_entry=plan.entry,
-            stop_at_broker=False,
-        )
+        # 6. the day-trading risk budget
+        order, rr = self._order(signal, plan, position, value0, quantity, capital_unit)
         verdict = risk_budget.check(
             [order],
             risk_budget.RiskLimits(
-                max_loss_per_trade=settings.orchestrator_max_loss_per_trade * 1.0001,
-                max_daily_loss=settings.orchestrator_max_daily_loss,
-                max_trades_per_day=settings.orchestrator_max_trades_per_day,
-                max_orders_per_day=settings.orchestrator_max_trades_per_day * 2,
-                min_reward_risk=settings.orchestrator_target_r * 0.99,
+                max_loss_per_trade=lim.max_loss_per_trade * 1.0001,
+                max_daily_loss=lim.max_daily_loss,
+                max_trades_per_day=lim.max_trades_per_day,
+                max_orders_per_day=lim.max_trades_per_day * 2,
+                min_reward_risk=rr,
                 max_position_pct=None,
-                allow_short=settings.orchestrator_allow_short == "on",
+                allow_short=lim.allow_short,
             ),
-            cash=capital + book.realized_net - committed,
+            cash=cash,
             holdings={
-                o.symbol: risk_budget.Holding(
-                    o.quantity if o.side == "buy" else -o.quantity, o.entry * o.quantity
-                )
+                o.order_symbol: risk_budget.Holding(o.quantity * o.sign, o.capital)
                 for o in book.open.values()
             },
             placed_today=book.placed,
@@ -371,19 +514,25 @@ class Trader:
             missing_lists=missing,
         )
 
-        # 6. the risk gate (a real day only)
+        # 7. the risk gate (a real day only)
         if self.mode != "replay":
+            extra: dict[str, Any] = {}
+            if position.kind != "equity":
+                extra["position_value"] = capital_unit * quantity
+                extra["reference_price"] = plan.entry
+            if position.kind == "option":
+                extra["option_legs"] = self._grounded(position, quantity)
+            symbol = signal.symbol if position.kind == "equity" else position.contract
             blocked = await self._gate(
-                signal.symbol, signal.side, size.quantity, plan.entry, capital
-            )
+                symbol, signal.side, quantity, value0 if value0 > 0 else plan.entry, lim.capital,
+                **extra,
+            )  # fmt: skip
             if blocked:
                 say("risk", "blocked", f"The risk gate refused it: {blocked}", "risk-manager")
                 return out
 
-        # 7. the paper fill
-        entry_costs = compute_leg_costs(
-            turnover=plan.entry * size.quantity, is_buy=signal.side == "buy", is_delivery=False
-        ).total
+        # 8. the paper fill
+        entry_costs = position.costs(plan.entry, now, quantity, opening=True, side=signal.side)
         row_id = uuid.uuid4()
         async with self.session_factory() as db:
             db.add(
@@ -395,7 +544,7 @@ class Trader:
                     playbook=signal.playbook,
                     symbol=signal.symbol,
                     side=signal.side,
-                    quantity=size.quantity,
+                    quantity=quantity,
                     entry_at=now.replace(tzinfo=IST),
                     entry_price=plan.entry,
                     stop=plan.stop,
@@ -409,8 +558,17 @@ class Trader:
                     details={
                         "signal": signal.reason,
                         "stop_label": signal.stop_label,
-                        "max_loss": size.max_loss_with_costs,
+                        "max_loss": round(max_loss, 2),
+                        "capital": round(capital_unit * quantity, 2),
                     },
+                    instrument=position.kind,
+                    contract=None if position.kind == "equity" else position.contract,
+                    lot_size=position.lot_size,
+                    legs=position.legs_json(),
+                    entry_value=value0,
+                    mark_value=value0,
+                    price_source=position.price_source,
+                    modelled=position.modelled,
                 )
             )
             await db.commit()
@@ -420,31 +578,205 @@ class Trader:
             signal.symbol,
             signal.playbook,
             signal.side,
-            size.quantity,
+            quantity,
             plan.entry,
             plan.stop,
             plan.target,
             NSE_FLAT_BY,
-            size.max_loss_with_costs,
+            max_loss,
             entry_costs,
             checked_through=now,
+            position=position,
+            entry_value=value0,
+            capital=capital_unit * quantity,
         )
         book.placed.append(
-            risk_budget.PlacedToday(signal.symbol, signal.side, "entry", size.max_loss_with_costs)
+            risk_budget.PlacedToday(order.symbol, order.side, "entry", round(max_loss, 2))
         )
-        verb = "Bought" if signal.side == "buy" else "Sold short"
         say(
             "order",
             "filled",
-            f"{verb} {size.quantity} {signal.symbol} at {_rs(plan.entry)} on paper ({label}): stop "
-            f"{_rs(plan.stop)}, target {_rs(plan.target)}, out by {clock12(NSE_FLAT_BY)}. Costs so "
-            f"far {_rs(entry_costs)}.",
+            self._fill_words(signal, position, plan, quantity, value0, entry_costs, label),
             "execution-agent",
             trade_id=str(row_id),
-            quantity=size.quantity,
+            quantity=quantity,
             price=plan.entry,
+            unit_value=round(value0, 2),
         )
         return out
+
+    def _size(
+        self,
+        signal: Signal,
+        plan: exit_plan.ExitPlan,
+        position: ins.Position,
+        value0: float,
+        lim: Limits,
+        cash: float,
+        cost_per_unit: float,
+        now: datetime,
+    ) -> tuple[int, float, float, str, str] | str:
+        """(quantity, the most it can lose with costs, capital a unit, words, what bound it), or
+        why it cannot be sized."""
+        if position.kind in ("equity", "future"):
+            basis = position.basis
+            margin = position.kind == "future"
+            capital_unit = (plan.entry + basis) * (lim.futures_margin_pct / 100 if margin else 1)
+            limits = budget.BudgetLimits(
+                budget=lim.capital,
+                max_loss_per_trade=lim.max_loss_per_trade,
+                max_position_pct=lim.max_position_pct,
+                min_reward_risk=lim.target_r * 0.99,
+            )
+            try:
+                size = budget.size_trade(
+                    signal.symbol,
+                    signal.side,
+                    plan.entry + basis,
+                    plan.stop + basis,
+                    plan.target + basis,
+                    limits,
+                    tick=TICK,
+                    lot_size=position.lot_size,
+                    cash=cash,
+                    cost_per_unit=cost_per_unit,
+                    capital_per_unit=capital_unit if margin else None,
+                )
+            except budget.SizeError as exc:
+                return str(exc)
+            if not size.ok:
+                return size.refusal or "nothing fits"
+            if margin:
+                lots = size.quantity // position.lot_size
+                words = (
+                    f"{lots} lot{'s' if lots != 1 else ''} of {position.lot_size} "
+                    f"({size.quantity} units, {_rs0(capital_unit * size.quantity)} of margin), "
+                    f"bound by the {size.bound_by}: {_rs0(size.max_loss_with_costs)} at the stop "
+                    "with costs."
+                )
+            else:
+                words = (
+                    f"{size.quantity} shares ({_rs0(size.value)}), bound by the {size.bound_by}: "
+                    f"{_rs0(size.max_loss_with_costs)} at the stop with costs."
+                )
+            return size.quantity, size.max_loss_with_costs, capital_unit, words, size.bound_by
+        # an option structure: sized on everything it can lose
+        per_unit = dv.max_loss_per_unit(position.legs, value0)
+        if per_unit <= 0:
+            return "the structure has nothing at risk, so it has no size"
+        lot = position.lot_size
+        lot_costs = position.costs(plan.entry, now, lot, opening=True, side=signal.side) * 2
+        lot_loss = per_unit * lot + lot_costs
+        capital_unit = value0 if value0 > 0 else per_unit
+        caps = {
+            "most a trade may lose": math.floor(lim.max_loss_per_trade / lot_loss),
+            "position cap": math.floor(
+                lim.capital * lim.max_position_pct / 100 / (capital_unit * lot)
+            ),
+            "cash available": math.floor(max(cash, 0) / (capital_unit * lot)),
+        }
+        bound_by, lots = min(caps.items(), key=lambda kv: kv[1])
+        what = "premium" if value0 > 0 else "spread less the credit"
+        if lots < 1:
+            if bound_by == "most a trade may lose":
+                return (
+                    f"one lot of {lot} can lose {_rs0(lot_loss)} (the whole {what} and costs), "
+                    f"over the {_rs0(lim.max_loss_per_trade)} a trade may lose."
+                )
+            return f"one lot ties up {_rs0(capital_unit * lot)}, more than the {bound_by} allows."
+        quantity = lots * lot
+        max_loss = lots * lot_loss
+        words = (
+            f"{lots} lot{'s' if lots != 1 else ''} of {lot} ({quantity} units), bound by the "
+            f"{bound_by}: at most {_rs0(max_loss)} can be lost (the whole {what} and costs)."
+        )
+        return quantity, max_loss, capital_unit, words, bound_by
+
+    def _order(
+        self,
+        signal: Signal,
+        plan: exit_plan.ExitPlan,
+        position: ins.Position,
+        value0: float,
+        quantity: int,
+        capital_unit: float,
+    ) -> tuple[risk_budget.ProposedOrder, float | None]:
+        """The order the day-trading risk budget checks, and the reward:risk it must show."""
+        rr = Limits.resolve(self.overrides).target_r * 0.99
+        if position.kind == "equity":
+            return (
+                risk_budget.ProposedOrder(
+                    signal.symbol, signal.side, quantity, stop=plan.stop, target=plan.target,
+                    plan_entry=plan.entry, stop_at_broker=False,
+                ),
+                rr,
+            )  # fmt: skip
+        if position.kind == "future":
+            b = position.basis
+            return (
+                risk_budget.ProposedOrder(
+                    position.contract, signal.side, quantity, stop=plan.stop + b,
+                    target=plan.target + b, plan_entry=plan.entry + b, segment="fno",
+                    underlying=signal.symbol, capital_per_unit=capital_unit, stop_at_broker=False,
+                ),
+                rr,
+            )  # fmt: skip
+        # an option structure: bought for what it can lose; the underlying's plan already showed
+        # its reward:risk, so none is asked of the premium
+        per_unit = dv.max_loss_per_unit(position.legs, value0)
+        reward = max(position.unit_value(plan.target, signal.at) - value0, TICK)
+        return (
+            risk_budget.ProposedOrder(
+                position.contract, "buy", quantity, stop=TICK, target=per_unit + TICK + reward,
+                plan_entry=per_unit + TICK, segment="fno", underlying=signal.symbol,
+                capital_per_unit=capital_unit, stop_at_broker=False,
+            ),
+            None,
+        )  # fmt: skip
+
+    @staticmethod
+    def _grounded(position: ins.Position, quantity: int) -> list[Any]:
+        from src.engine.options_grounding import GroundedLeg
+
+        expiry = position.expiry.isoformat() if position.expiry else ""
+        return [
+            GroundedLeg(leg.option_type, leg.strike, expiry, leg.action, quantity,
+                        position.entry_prices.get(leg.label(), 0.0), True)
+            for leg in position.legs
+        ]  # fmt: skip
+
+    @staticmethod
+    def _fill_words(
+        signal: Signal,
+        position: ins.Position,
+        plan: exit_plan.ExitPlan,
+        quantity: int,
+        value0: float,
+        costs: float,
+        label: str,
+    ) -> str:
+        levels = (
+            f"stop {_rs(plan.stop)}, target {_rs(plan.target)} on {signal.symbol}, out by "
+            f"{clock12(NSE_FLAT_BY)}. Costs so far {_rs(costs)}."
+        )
+        if position.kind == "equity":
+            verb = "Bought" if signal.side == "buy" else "Sold short"
+            return (
+                f"{verb} {quantity} {signal.symbol} at {_rs(plan.entry)} on paper ({label}): "
+                + levels
+            )
+        lots = quantity // position.lot_size
+        if position.kind == "future":
+            verb = "Bought" if signal.side == "buy" else "Sold"
+            return (
+                f"{verb} {lots} lot{'s' if lots != 1 else ''} of {position.contract} at "
+                f"{_rs(value0)} on paper ({label}): " + levels
+            )
+        way = "paid" if value0 >= 0 else "taken in"
+        return (
+            f"Opened {lots} lot{'s' if lots != 1 else ''} of {position.contract} on paper "
+            f"({label}), {_rs(abs(value0))} a unit {way}: " + levels
+        )
 
     async def _gate(
         self,
@@ -455,6 +787,9 @@ class Trader:
         capital: float,
         *,
         stop_exit: bool = False,
+        position_value: float | None = None,
+        reference_price: float | None = None,
+        option_legs: list[Any] | None = None,
     ) -> str | None:
         """The risk gate's answer: None when it passes, the reason when it refuses."""
         from src.orchestration.kill_switch import KillSwitchTrippedError
@@ -469,10 +804,13 @@ class Trader:
                     side=side,
                     quantity=quantity,
                     proposed_price=price,
-                    reference_price=price,
-                    proposed_position_value=price * quantity,
+                    reference_price=reference_price or price,
+                    proposed_position_value=(
+                        position_value if position_value is not None else price * quantity
+                    ),
                     portfolio_value=capital,
                     regulatory_provider=_REGULATORY,
+                    option_legs=option_legs,
                     stop_loss_exit=stop_exit,
                 )
         except KillSwitchTrippedError:
@@ -521,13 +859,17 @@ class Trader:
                     await self._mark(trade, mark, trade.checked_through)
                 continue
             if self.mode != "replay":
+                exit_value = trade.position.unit_value(exit_price, exit_at)
+                derivative = trade.position.kind != "equity"
                 held = await self._gate(
-                    symbol,
+                    trade.order_symbol,
                     "sell" if trade.side == "buy" else "buy",
                     trade.quantity,
-                    exit_price,
-                    get_settings().orchestrator_capital,
+                    exit_value if exit_value > 0 else exit_price,
+                    Limits.resolve(self.overrides).capital,
                     stop_exit=reason == "stop",
+                    position_value=trade.capital if derivative else None,
+                    reference_price=exit_price if derivative else None,
                 )
                 if held:
                     if symbol not in book.held_said:
@@ -569,6 +911,7 @@ class Trader:
             row = await db.get(OrchestratorTrade, trade.id)
             if row is not None:
                 row.mark_price, row.mark_at = price, at.replace(tzinfo=IST)
+                row.mark_value = trade.position.unit_value(price, at)
                 await db.commit()
 
     async def _close(
@@ -578,11 +921,9 @@ class Trader:
 
         book = self.book
         assert book is not None
-        sign = 1 if trade.side == "buy" else -1
-        gross = (price - trade.entry) * trade.quantity * sign
-        exit_costs = compute_leg_costs(
-            turnover=price * trade.quantity, is_buy=trade.side != "buy", is_delivery=False
-        ).total
+        exit_value = trade.position.unit_value(price, at)
+        gross = (exit_value - trade.entry_value) * trade.quantity * trade.sign
+        exit_costs = trade.position.costs(price, at, trade.quantity, opening=False, side=trade.side)
         costs = trade.entry_costs + exit_costs
         net = gross - costs
         async with self.session_factory() as db:
@@ -596,13 +937,16 @@ class Trader:
                 )
                 row.gross_pnl, row.costs, row.net_pnl = gross, costs, net
                 row.mark_price, row.mark_at = price, at.replace(tzinfo=IST)
+                row.exit_value, row.mark_value = exit_value, exit_value
                 await db.commit()
         del book.open[trade.symbol]
         book.realized_net += net
         book.trades += 1
         book.wins += int(net > 0)
         book.placed.append(
-            risk_budget.PlacedToday(trade.symbol, "sell" if trade.side == "buy" else "buy", "exit")
+            risk_budget.PlacedToday(
+                trade.order_symbol, "sell" if trade.side == "buy" else "buy", "exit"
+            )
         )
         words = {
             "stop": "at its stop",
@@ -610,20 +954,27 @@ class Trader:
             "flat_by": f"at {clock12(trade.flat_by)}, its flat-by time",
             "session_end": "at the end of the session",
         }[reason]
-        verb = "Sold" if trade.side == "buy" else "Bought back"
+        if trade.position.kind == "equity":
+            verb = "Sold" if trade.side == "buy" else "Bought back"
+            what = f"{verb} {trade.quantity} {trade.symbol} at {_rs(price)} {words}"
+        else:
+            what = (
+                f"Closed {trade.position.contract} at {_rs(exit_value)} a unit, {trade.symbol} "
+                f"{words} ({_rs(price)})"
+            )
         return Decision(
             at,
             st.state,
             "exit",
             reason,
-            f"{verb} {trade.quantity} {trade.symbol} at {_rs(price)} {words}: {_rs0(gross)} "
-            f"before costs, {_rs0(net)} after {_rs(costs)} of costs.",
+            f"{what}: {_rs0(gross)} before costs, {_rs0(net)} after {_rs(costs)} of costs.",
             agent="execution-agent",
             symbol=trade.symbol,
             playbook=trade.playbook,
             details={
                 "trade_id": str(trade.id),
                 "price": price,
+                "unit_value": round(exit_value, 2),
                 "gross": round(gross, 2),
                 "costs": round(costs, 2),
                 "net": round(net, 2),
@@ -648,6 +999,8 @@ class Trader:
                     "entry": o.entry,
                     "stop": o.stop,
                     "target": o.target,
+                    "instrument": o.position.kind,
+                    "contract": o.position.contract,
                 }
                 for o in book.open.values()
             ],

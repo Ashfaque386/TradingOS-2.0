@@ -24,6 +24,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.data.session_clock import SessionWindow, sessions_on
+from src.engine.daytrade.derivatives import INDICES
 from src.engine.daytrade.market import NSE, Market, clock12
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.orchestrator.playbooks import orb_signal, structure_signals
@@ -71,6 +72,7 @@ class Orchestrator:
         watch_count: Callable[[], int] = lambda: 10,
         playbooks: Callable[[], bool] = lambda: False,
         market: Market = NSE,
+        overrides: dict[str, Any] | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.source = source
@@ -80,7 +82,7 @@ class Orchestrator:
         self.watch_count = watch_count
         self.playbooks = playbooks
         self.market = market
-        self.trader = Trader(session_factory, mode=mode, run_id=run_id)
+        self.trader = Trader(session_factory, mode=mode, run_id=run_id, overrides=overrides)
         self._state: DayState | None = None
         self._watch: WatchDay | None = None
         self._watched_minute: datetime | None = None
@@ -165,12 +167,22 @@ class Orchestrator:
         return self.trader.book is not None and self.trader.book.day == day
 
     async def _start_trading(self, day: date, symbols: Sequence[str]) -> None:
+        from sqlalchemy import select
+
         from src.data.nse_lists import lists_for
+        from src.models.fo_underlying import FoUnderlying
 
         async with self.session_factory() as db:
             lists = await lists_for(db, day)
+            lots = {
+                symbol: lot
+                for symbol, lot in (
+                    await db.execute(select(FoUnderlying.symbol, FoUnderlying.lot_size))
+                ).all()
+                if lot
+            }
         self.trader.mode, self.trader.run_id = self.mode, self.run_id
-        self.trader.start_day(day, lists)
+        self.trader.start_day(day, lists, lots)
         await self.trader.load_history(self.source, symbols)
 
     async def _watch_step(self, now: datetime, st: StateAt) -> list[Decision]:
@@ -193,15 +205,20 @@ class Orchestrator:
                         )
                     )  # fmt: skip
                 return out
+            # the indices, when their bars are there (their setups need futures or options)
+            stocks = [s for s in symbols if s not in INDICES]  # an index is never a stock pick
+            turnover = {s: v for s, v in turnover.items() if s in stocks}
+            indices = [i for i in INDICES if self.source.minute_bars(w.day, i, now)]
+            symbols = [*stocks, *indices]
             w.symbols, w.turnover, w.chosen = symbols, turnover, True
             if self.playbooks():
                 await self._start_trading(w.day, symbols)
-            listed = ", ".join(symbols)
+            also = f" And the indices {' and '.join(indices)}." if indices else ""
             out.append(
                 Decision(
                     now, st.state, "watchlist", "chosen",
-                    f"Watching the {len(symbols)} most traded F&O stocks of the first 15 minutes: "
-                    f"{listed}.",
+                    f"Watching the {len(stocks)} most traded F&O stocks of the first 15 minutes: "
+                    f"{', '.join(stocks)}.{also}",
                     agent="screener-agent",
                     details={"symbols": symbols, "turnover": turnover, "source": self.source.name},
                 )

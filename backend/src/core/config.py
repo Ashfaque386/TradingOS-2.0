@@ -219,6 +219,13 @@ class Settings(BaseSettings):
     # points (0: at least break-even; negative lets a slightly stop-leaning trade through).
     orchestrator_min_edge: float = 0.0
     orchestrator_allow_short: Literal["on", "off"] = "on"
+    # Phase 4: what a setup is traded with, and the F&O rules. An index setup needs futures or
+    # options (an index cannot be bought for cash).
+    orchestrator_instrument: Literal["cash", "futures", "options"] = "cash"
+    orchestrator_option_structure: Literal["auto", "long", "debit_spread", "credit_spread"] = "auto"
+    orchestrator_max_iv: float = 60.0  # % a year: no bought option dearer than this
+    orchestrator_max_position_pct: float = 10.0  # of the playbooks' capital, cash or margin
+    orchestrator_futures_margin_pct: float = 15.0  # of a future's value, tied up as margin
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

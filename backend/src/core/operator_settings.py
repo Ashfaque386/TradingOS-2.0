@@ -427,6 +427,60 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=50.0,
     ),
     OperatingValue(
+        "orchestrator_instrument",
+        "orchestrator",
+        "Trade the setups with",
+        "Cash: the stock itself. Futures: the near-month future, in whole lots. Options: an "
+        "option structure on the setup's direction, in whole lots. Every setup still plans its "
+        "stop and target on the underlying; NIFTY and BANKNIFTY need futures or options.",
+        "choice",
+        choices=("cash", "futures", "options"),
+    ),
+    OperatingValue(
+        "orchestrator_option_structure",
+        "orchestrator",
+        "Option structure",
+        "Long: the at-the-money call or put. Debit spread: that, with the option two strikes "
+        "further out sold. Credit spread: the at-the-money option on the other side sold, hedged "
+        "two strikes out. Auto: long, or a debit spread when options are dear against the stock's "
+        "own volatility.",
+        "choice",
+        choices=("auto", "long", "debit_spread", "credit_spread"),
+    ),
+    OperatingValue(
+        "orchestrator_max_iv",
+        "orchestrator",
+        "Dearest option to buy",
+        "No long option or debit spread when the options' volatility is above this.",
+        "number",
+        unit="% a year",
+        minimum=5.0,
+        maximum=300.0,
+    ),
+    OperatingValue(
+        "orchestrator_max_position_pct",
+        "orchestrator",
+        "Largest position",
+        "The most one trade may hold, as a share of the playbooks' capital: a stock or a future at "
+        "its full value (a future's whole contract, not its margin), an option structure at what "
+        "it can lose.",
+        "number",
+        unit="%",
+        minimum=1.0,
+        maximum=100.0,
+    ),
+    OperatingValue(
+        "orchestrator_futures_margin_pct",
+        "orchestrator",
+        "Futures margin",
+        "The share of a future's value a trade ties up as margin (an estimate: the exchange's own "
+        "SPAN margin is not computed here).",
+        "number",
+        unit="%",
+        minimum=5.0,
+        maximum=50.0,
+    ),
+    OperatingValue(
         "orchestrator_allow_short",
         "orchestrator",
         "Intraday shorts",

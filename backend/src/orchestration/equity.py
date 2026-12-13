@@ -115,6 +115,15 @@ async def measure_paper_equity(
     capital = float(capital) + book_capital
     realized_net += book_realized
     for trade in book_open:
+        if trade.instrument != "equity":
+            # a future or an option structure: its own value a unit at the last minute's mark
+            if trade.mark_value is None or trade.entry_value is None:
+                unpriced += 1
+                continue
+            sign = 1 if trade.instrument == "option" or trade.side == "buy" else -1
+            unrealized += (trade.mark_value - trade.entry_value) * trade.quantity * sign
+            unrealized -= trade.costs
+            continue
         tick = await get_latest_tick(redis, trade.symbol)
         price = tick.price if tick is not None else trade.mark_price
         if price is None:

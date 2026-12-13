@@ -3115,6 +3115,23 @@ export interface OrchestratorTrade {
   mark_price: number | null
   odds: { p_target?: number; p_stop?: number; p_neither?: number; edge_points?: number; seed?: number; replays?: number; pool_sessions?: number; verdict?: string; avg_R_after_costs?: number }
   details: Record<string, unknown>
+  /** Phase 4: what was traded. entry/stop/target/exit prices above are the underlying's. */
+  instrument: 'equity' | 'future' | 'option'
+  contract: string | null
+  lot_size: number
+  legs: { option_type: 'CE' | 'PE'; strike: number; action: 'buy' | 'sell'; entry_price: number | null }[]
+  entry_value: number | null
+  exit_value: number | null
+  mark_value: number | null
+  price_source: string | null
+  modelled: boolean
+}
+
+/** A replay's what-if values: unset, the operating values apply. */
+export interface ReplayWhatIf {
+  instrument?: 'cash' | 'futures' | 'options'
+  capital?: number
+  max_loss_per_trade?: number
 }
 
 export interface OrchestratorDecision {
@@ -3160,8 +3177,8 @@ export const getOrchestratorTrades = (opts: { day?: string; runId?: string } = {
 export const setOrchestrator = (on: boolean) =>
   apiPut<OrchestratorStatus>('/api/v1/orchestrator/control', { orchestrator: on ? 'on' : 'off' })
 export const getRecordedDays = () => apiGet<{ day: string; source: string }[]>('/api/v1/orchestrator/replays/days')
-export const replayRecordedDay = (day: string, watchCount = 10) =>
-  apiPost<OrchestratorReplay>('/api/v1/orchestrator/replays', { day, watch_count: watchCount })
+export const replayRecordedDay = (day: string, watchCount = 10, whatIf: ReplayWhatIf = {}) =>
+  apiPost<OrchestratorReplay>('/api/v1/orchestrator/replays', { day, watch_count: watchCount, ...whatIf })
 
 export interface Lane {
   symbol: string

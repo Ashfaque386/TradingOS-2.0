@@ -2,7 +2,18 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Date, DateTime, Float, Index, Integer, String, func, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,6 +37,9 @@ class OrchestratorTrade(Base):
         CheckConstraint("side IN ('buy','sell')", name="ck_orchestrator_trades_side"),
         CheckConstraint("status IN ('open','closed')", name="ck_orchestrator_trades_status"),
         CheckConstraint("quantity > 0", name="ck_orchestrator_trades_quantity"),
+        CheckConstraint(
+            "instrument IN ('equity','future','option')", name="ck_orchestrator_trades_instrument"
+        ),
         Index("ix_orchestrator_trades_day", "day"),
         Index("ix_orchestrator_trades_run_id", "run_id"),
     )
@@ -57,6 +71,23 @@ class OrchestratorTrade(Base):
     )
     details: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # Phase 4: what was traded. The stop, target, entry and exit prices above are the underlying's
+    # (every playbook plans on it); the values below are the instrument's, a unit each.
+    instrument: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="equity", server_default="equity"
+    )
+    contract: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    lot_size: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    legs: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    entry_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mark_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price_source: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    modelled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

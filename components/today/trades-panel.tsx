@@ -1,7 +1,7 @@
 'use client'
 
 import type { Lane, OrchestratorTrade } from '@/lib/api'
-import { EXIT_WORDS, PLAYBOOK_LABEL, book, clock12, inr, stopToTarget, tradeAt } from '@/lib/today'
+import { EXIT_WORDS, PLAYBOOK_LABEL, book, clock12, inr, stopToTarget, tradeAt, tradeWhat } from '@/lib/today'
 
 function rupees(x: number): string {
   return `${x >= 0 ? '+' : '−'}₹${Math.abs(x).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
@@ -49,13 +49,14 @@ export function TradesPanel({
         <div><dt>open</dt><dd>{total.open}</dd></div>
         <div><dt>won</dt><dd>{total.won} of {total.taken - total.open}</dd></div>
         <div>
-          <dt>P&amp;L after costs</dt>
+          <dt>P&amp;L after costs{total.unpriced ? `, ${total.unpriced} not yet valued` : ''}</dt>
           <dd className={total.net > 0 ? 'up' : total.net < 0 ? 'down' : ''}>{rupees(total.net)}</dd>
         </div>
       </dl>
       <ol className="trades-list">
         {shown.map(({ trade: t, open, price, pnl }) => {
           const long = t.side === 'buy'
+          const derivative = t.instrument !== 'equity'
           const at = stopToTarget(t, price)
           const entry = stopToTarget(t, t.entry_price)
           const o = t.odds
@@ -64,14 +65,24 @@ export function TradesPanel({
               <div className="trades-head">
                 <span className="trades-sym">{t.symbol}</span>
                 <span className={`trades-side ${long ? 'trades-long' : 'trades-short'}`}>{long ? 'Long' : 'Short'}</span>
+                {derivative && <span className="trades-kind">{t.instrument === 'future' ? 'Future' : 'Options'}</span>}
+                {t.modelled && (
+                  <span className="trades-modelled" title={t.price_source ?? undefined}>
+                    modelled
+                  </span>
+                )}
                 <span className="trades-pnl-wrap">
-                  <strong className={pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}>{rupees(pnl)}</strong>
-                  <small>{open ? 'open, marked to the latest close' : 'after costs'}</small>
+                  <strong className={pnl === null ? '' : pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}>{pnl === null ? '—' : rupees(pnl)}</strong>
+                  <small>{pnl === null ? 'valued at its exit' : open ? 'open, marked to the latest close' : 'after costs'}</small>
                 </span>
               </div>
               <p className="trades-what">
-                {PLAYBOOK_LABEL[t.playbook]}: {long ? 'bought' : 'sold short'} {t.quantity} at ₹{inr(t.entry_price)}, {clock12(t.entry_at)}
+                {PLAYBOOK_LABEL[t.playbook]}, {clock12(t.entry_at)}:{' '}
+                {derivative
+                  ? <>{tradeWhat(t)}{t.entry_value !== null && <>, ₹{inr(Math.abs(t.entry_value))} a unit {t.entry_value >= 0 ? 'paid' : 'taken in'}</>}</>
+                  : <>{long ? 'bought' : 'sold short'} {t.quantity} at ₹{inr(t.entry_price)}</>}
               </p>
+              {t.modelled && t.price_source && <p className="trades-source">{t.price_source}</p>}
               <div
                 className="trades-bar"
                 role="img"
@@ -80,10 +91,10 @@ export function TradesPanel({
                 <span className="trades-bar-risk" style={{ width: `${entry}%` }} />
                 <span className="trades-bar-reward" style={{ left: `${entry}%`, width: `${100 - entry}%` }} />
                 <span className="trades-bar-entry" style={{ left: `${entry}%` }} />
-                <span className={`trades-bar-now ${pnl >= 0 ? 'up' : 'down'}`} style={{ left: `${at}%` }} />
+                <span className={`trades-bar-now ${(price - t.entry_price) * (long ? 1 : -1) >= 0 ? 'up' : 'down'}`} style={{ left: `${at}%` }} />
               </div>
               <div className="trades-ends">
-                <span>stop ₹{inr(t.stop)}</span>
+                <span>{derivative ? `${t.symbol} stop` : 'stop'} ₹{inr(t.stop)}</span>
                 <span>{open ? `now ₹${inr(price)}` : `${EXIT_WORDS[t.exit_reason ?? 'session_end']}, ₹${inr(price)}${t.exit_at ? ` at ${clock12(t.exit_at)}` : ''}`}</span>
                 <span>target ₹{inr(t.target)}</span>
               </div>

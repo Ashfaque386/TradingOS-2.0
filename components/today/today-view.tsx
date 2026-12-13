@@ -80,6 +80,7 @@ export function TodayView() {
   const [speedMs, setSpeedMs] = useState(450)
   const [days, setDays] = useState<{ day: string; source: string }[] | null>(null)
   const [pickedDay, setPickedDay] = useState('')
+  const [whatIf, setWhatIf] = useState<{ instrument: '' | 'cash' | 'futures' | 'options'; capital: string; maxLoss: string }>({ instrument: '', capital: '', maxLoss: '' })
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -146,7 +147,11 @@ export function TodayView() {
     setBusy('replay')
     setActionError(null)
     try {
-      const run = await replayRecordedDay(pickedDay)
+      const run = await replayRecordedDay(pickedDay, 10, {
+        ...(whatIf.instrument ? { instrument: whatIf.instrument } : {}),
+        ...(Number(whatIf.capital) > 0 ? { capital: Number(whatIf.capital) } : {}),
+        ...(Number(whatIf.maxLoss) > 0 ? { max_loss_per_trade: Number(whatIf.maxLoss) } : {}),
+      })
       const [all, tradesForDay, lanesForDay] = await Promise.all([
         getOrchestratorDecisions({ runId: run.run_id, limit: 1000 }),
         getOrchestratorTrades({ runId: run.run_id }),
@@ -216,6 +221,17 @@ export function TodayView() {
                     <option key={d.day} value={d.day}>{dayWords(d.day)} ({d.source})</option>
                   ))}
                 </select>
+                <label htmlFor="replay-instrument">Trade with</label>
+                <select id="replay-instrument" value={whatIf.instrument} onChange={(e) => setWhatIf({ ...whatIf, instrument: e.target.value as typeof whatIf.instrument })}>
+                  <option value="">the operating value</option>
+                  <option value="cash">cash</option>
+                  <option value="futures">futures (modelled)</option>
+                  <option value="options">options (modelled)</option>
+                </select>
+                <label htmlFor="replay-capital">Capital, ₹</label>
+                <input id="replay-capital" inputMode="numeric" placeholder="as set" value={whatIf.capital} onChange={(e) => setWhatIf({ ...whatIf, capital: e.target.value.replace(/[^0-9]/g, '') })} />
+                <label htmlFor="replay-max-loss">Most a trade may lose, ₹</label>
+                <input id="replay-max-loss" inputMode="numeric" placeholder="as set" value={whatIf.maxLoss} onChange={(e) => setWhatIf({ ...whatIf, maxLoss: e.target.value.replace(/[^0-9]/g, '') })} />
                 <button type="button" className="today-button today-button-primary" disabled={busy !== null} onClick={() => void startReplay()}>
                   {busy === 'replay' ? 'Replaying the day…' : 'Play it'}
                 </button>

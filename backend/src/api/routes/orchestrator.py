@@ -167,6 +167,9 @@ async def orchestrator_trades(
             status=r.status, exit_at=_ist(r.exit_at), exit_price=r.exit_price,
             exit_reason=r.exit_reason, gross_pnl=r.gross_pnl, costs=r.costs, net_pnl=r.net_pnl,
             mark_price=r.mark_price, odds=r.odds or {}, details=r.details or {},
+            instrument=r.instrument, contract=r.contract, lot_size=r.lot_size, legs=r.legs or [],
+            entry_value=r.entry_value, exit_value=r.exit_value, mark_value=r.mark_value,
+            price_source=r.price_source, modelled=r.modelled,
         )
         for r in rows
     ]  # fmt: skip
@@ -228,14 +231,20 @@ async def orchestrator_replay(
     store = store_for(body.day)
     if store is None:
         raise HTTPException(status_code=404, detail=f"No recorded session for {body.day}.")
-    result = await replay_day(session_factory, store, body.day, watch_count=body.watch_count)
+    result = await replay_day(
+        session_factory, store, body.day, watch_count=body.watch_count, overrides=body.overrides()
+    )
     await write_audit_entry(
         db,
         actor=current_user.email,
         action="orchestrator.replayed",
         entity_type="orchestrator_replay",
         entity_id=result["run_id"],
-        details={"day": result["day"], "decisions": result["decisions"]},
+        details={
+            "day": result["day"],
+            "decisions": result["decisions"],
+            "overrides": result["overrides"],
+        },
     )
     await db.commit()
     return OrchestratorReplayResponse(**result)

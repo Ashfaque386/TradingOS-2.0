@@ -42,30 +42,38 @@ def load_history(
     root: Path, day: date, symbols: Sequence[str], sessions: int = HISTORY_SESSIONS
 ) -> dict[str, list[Bar]]:
     """The one-minute bars of `symbols` in the last `sessions` kept sessions before `day`, oldest
-    first: the Time Machine's pool. Each session file holds every stock, so it is read once for all
-    of them."""
-    folder = root / "sessions"
+    first: the Time Machine's pool. Each session file holds every stock (and each index file both
+    indices), so a file is read once for all of them."""
     wanted = set(symbols)
     out: dict[str, list[Bar]] = {s: [] for s in symbols}
-    if not folder.is_dir() or not wanted:
+    if not wanted:
         return out
-    days = []
-    for path in folder.glob("*.json"):
-        try:
-            d = date.fromisoformat(path.stem)
-        except ValueError:
+    for sub in ("sessions", "index_sessions"):
+        folder = root / sub
+        if not folder.is_dir():
             continue
-        if d < day:
-            days.append(d)
-    for d in sorted(days)[-sessions:]:
-        payload: dict[str, Any] = json.loads((folder / f"{d.isoformat()}.json").read_text("utf-8"))
-        for symbol, rows in (payload.get("bars") or {}).items():
-            if symbol in wanted:
-                out[symbol].extend(
-                    Bar(_naive_ist(datetime.fromisoformat(r[0])), *(float(x) for x in r[1:6]))
-                    for r in rows
-                )
+        days = []
+        for path in folder.glob("*.json"):
+            try:
+                d = date.fromisoformat(path.stem)
+            except ValueError:
+                continue
+            if d < day:
+                days.append(d)
+        for d in sorted(days)[-sessions:]:
+            payload: dict[str, Any] = json.loads(
+                (folder / f"{d.isoformat()}.json").read_text("utf-8")
+            )
+            for symbol, rows in (payload.get("bars") or {}).items():
+                if symbol in wanted:
+                    out[symbol].extend(_rows(rows))
     return out
+
+
+def _rows(rows: Sequence[Sequence[Any]]) -> list[Bar]:
+    return [
+        Bar(_naive_ist(datetime.fromisoformat(r[0])), *(float(x) for x in r[1:6])) for r in rows
+    ]
 
 
 def _naive_ist(ts: datetime) -> datetime:
@@ -77,13 +85,15 @@ def _complete(bars: Sequence[Bar], now: datetime) -> list[Bar]:
 
 
 class StoreSource:
-    """A recorded session: `<root>/sessions/<day>.json`, as the Screener keeps them."""
+    """A recorded session: `<root>/sessions/<day>.json`, as the Screener keeps them, and the
+    indices' bars that day from `<root>/index_sessions/<day>.json` when there are any."""
 
     def __init__(self, root: Path, name: str = "recorded") -> None:
         self.root = root
         self.name = name
         self._day: date | None = None
         self._bars: dict[str, list[Bar]] = {}
+        self._index: dict[str, list[Bar]] = {}
 
     def days(self) -> list[date]:
         folder = self.root / "sessions"
@@ -102,13 +112,13 @@ class StoreSource:
             return
         path = self.root / "sessions" / f"{day.isoformat()}.json"
         payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        bars: dict[str, list[Bar]] = {}
-        for symbol, rows in (payload.get("bars") or {}).items():
-            bars[symbol] = [
-                Bar(_naive_ist(datetime.fromisoformat(r[0])), *(float(x) for x in r[1:6]))
-                for r in rows
-            ]
-        self._day, self._bars = day, bars
+        bars = {s: _rows(rows) for s, rows in (payload.get("bars") or {}).items()}
+        index: dict[str, list[Bar]] = {}
+        index_path = self.root / "index_sessions" / f"{day.isoformat()}.json"
+        if index_path.is_file():
+            kept: dict[str, Any] = json.loads(index_path.read_text(encoding="utf-8"))
+            index = {s: _rows(rows) for s, rows in (kept.get("bars") or {}).items()}
+        self._day, self._bars, self._index = day, bars, index
 
     def symbols(self, day: date) -> list[str]:
         self._load(day)
@@ -116,7 +126,7 @@ class StoreSource:
 
     def minute_bars(self, day: date, symbol: str, now: datetime) -> list[Bar]:
         self._load(day)
-        return _complete(self._bars.get(symbol, []), now)
+        return _complete(self._bars.get(symbol) or self._index.get(symbol, []), now)
 
     def history(self, day: date, symbols: Sequence[str], sessions: int) -> dict[str, list[Bar]]:
         return load_history(self.root, day, symbols, sessions)
@@ -137,9 +147,14 @@ class LiveScreenerSource:
         from src.orchestration.screener_minute import get_minute_screener
 
         screener = get_minute_screener()
-        if screener.day != day or symbol not in screener.symbols:
+        if screener.day != day:
             return []
-        rows = screener.session_bars(symbol)
+        if symbol in getattr(screener, "indices", {}):
+            rows = screener.index_bars(symbol)
+        elif symbol in screener.symbols:
+            rows = screener.session_bars(symbol)
+        else:
+            return []
         bars = [Bar(_naive_ist(b.ts), b.open, b.high, b.low, b.close, b.volume) for b in rows]
         return _complete(bars, now)
 

@@ -24,7 +24,7 @@ target in R (2), the minimum edge over break-even (0 points) and intraday shorts
 | State | When (IST) | What it does now | What it will do |
 |---|---|---|---|
 | Pre-open | 08:30 to the open | says when the stocks will be chosen | the day's plan, sent to the channels at 09:00 (Phase 5) |
-| Open | the open to 14:45 | at 09:30 picks the 10 most traded F&O stocks of the first 15 minutes; each minute manages the open trades, then looks for the three equity playbooks' setups on each and takes a setup through the trade pipeline | the futures and options playbooks (Phase 4) |
+| Open | the open to 14:45 | at 09:30 picks the 10 most traded F&O stocks of the first 15 minutes, and NIFTY and BANKNIFTY when their bars are there; each minute manages the open trades, then looks for the playbooks' setups on each and takes a setup through the trade pipeline, in cash, futures or options | |
 | Wind-down | 14:45 to the close | no new entries; manages the open trades to their stop, target or 15:10 | |
 | After the close | the close to 18:00 | writes the day's summary | the journal, the review and the daily report (Phase 5) |
 | Off | nights, weekends, holidays | nothing | the research queue: replays, walk-forward, the research report (Phase 6) |
@@ -63,10 +63,48 @@ NSE's F&O ban list and results calendar are downloaded at 08:15 (`backend/src/da
 under the same `fo_universe_fetch` switch as the F&O universe) and kept by day in `nse_daily_lists`.
 A day nobody downloaded is checked against nothing, and the risk step says which list was missing.
 
+## Futures and options (Phase 4)
+
+What a setup is traded with is an operating value, "Trade the setups with": cash (the default),
+futures or options. Every setup still plans on the underlying: its stop, target, odds and exits are
+the underlying's, and the instrument is valued off the underlying's price
+(`backend/src/orchestrator/instruments.py`, `backend/src/engine/daytrade/derivatives.py`).
+
+- **Futures:** the near-month future (the next with at least `paper_options_min_days_to_expiry`
+  days to run), in whole lots of NSE's lot size, with futures costs. The position cap counts its
+  whole contract value; "Futures margin" (15%) is what it ties up.
+- **Options:** a long at-the-money call or put, a debit spread (that, with the option two strikes
+  out sold), or a credit spread (the at-the-money option on the other side sold, hedged two strikes
+  out: a bull put spread on a buy setup, a bear call on a sell). "Auto" buys the option, or a
+  debit spread when the options' volatility is at least 1.25 times the stock's own. No bought
+  option dearer than "Dearest option to buy" (60% a year). Sized in whole lots on everything it can
+  lose: the premium, or the spread less the credit, and the costs.
+- **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
+  BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
+- **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not
+  traded. The minute Screener keeps the indices' bars from Phase 4 on, in `index_sessions/` beside
+  its sessions (never on its boards), and backfills its last 21; `python -m
+  scripts.backfill_index_bars` fills a store's older days from the broker (by default the
+  validation download's).
+- **Prices.** A real day takes the future's own last price (the basis is held for the day) and the
+  option chain's prices, then marks the options by Black-Scholes at the chain's implied volatility.
+  A past day has no futures or option prices kept, so a replay models them and every such trade
+  says so: the future at the underlying's price, the options at the stock's own realised volatility
+  on a modelled strike grid. The F&O ban list blocks a new derivative position, never a cash one.
+
+A replay can be run with what-if values that apply to it alone: the instrument, the option
+structure, the capital, the most a trade and a day may lose, the position cap (Today's replay
+picker, or `POST /api/v1/orchestrator/replays`).
+
+On the real 4 December 2026 session with ₹25 lakh of capital and ₹10,000 a trade: futures took 3
+trades (TCS, HDFCBANK, INFY, all to their targets, +₹4,965 after costs, modelled); long options
+took none (one month-out at-the-money lot can lose ₹15,000 to ₹60,000); credit spreads took 4
+(−₹738).
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,
-`setup`, `signal`, `exit_plan`, `odds`, `size`, `risk`, `order`, `exit`, `summary`, `control`), the verdict, the
+`setup`, `signal`, `exit_plan`, `instrument`, `odds`, `size`, `risk`, `order`, `exit`, `summary`, `control`), the verdict, the
 symbol and playbook if any, the agent it belongs to, one plain sentence of reason, and the numbers
 behind it. The Today screen's "Agent chatter" and the reports read it. A setup is written as "a
 match, not yet a trade" until it has passed every step.

@@ -1256,7 +1256,8 @@
   .today-button:disabled { opacity: .55; cursor: wait; }
   .today-button-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); font-weight: 600; }
   .today-replay-pick, .today-player { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .6rem; font-size: .9rem; }
-  .today-replay-pick select, .today-player select { background: var(--card); color: var(--foreground); border: 1px solid var(--control-border); border-radius: .5rem; padding: .35rem .5rem; max-width: 100%; }
+  .today-replay-pick select, .today-replay-pick input, .today-player select { background: var(--card); color: var(--foreground); border: 1px solid var(--control-border); border-radius: .5rem; padding: .35rem .5rem; max-width: 100%; }
+  .today-replay-pick input { width: 8.5rem; }
   .today-player input[type='range'] { accent-color: var(--primary); width: min(320px, 50vw); }
   .today-clock { color: var(--primary); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 5.5rem; }
 
@@ -1339,6 +1340,9 @@
   .trades-sym { font-weight: 750; font-size: 1rem; letter-spacing: .01em; }
   .trades-side { font-size: .72rem; font-weight: 650; padding: .05rem .45rem; border-radius: 99rem; border: 1px solid currentColor; }
   .trades-long { color: var(--bull); } .trades-short { color: var(--bear); }
+  .trades-kind { font-size: .72rem; font-weight: 650; padding: .05rem .45rem; border-radius: 99rem; border: 1px solid var(--glass-border); color: var(--foreground); }
+  .trades-modelled { font-size: .7rem; padding: .05rem .45rem; border-radius: 99rem; border: 1px dashed var(--muted-foreground); color: var(--muted-foreground); cursor: help; }
+  .trades-source { margin: -.4rem 0 .6rem; font-size: .72rem; color: var(--muted-foreground); }
   .trades-pnl-wrap { margin-left: auto; text-align: right; display: grid; }
   .trades-pnl-wrap strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
   .trades-pnl-wrap small { color: var(--muted-foreground); font-size: .7rem; }

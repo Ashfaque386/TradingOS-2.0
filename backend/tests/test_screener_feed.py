@@ -226,7 +226,7 @@ async def test_without_stream_tokens_it_polls_and_tries_again_a_minute_later(tmp
     await screener.ensure_feed(reader, IN_SESSION + timedelta(seconds=5))
     assert calls == []  # not before the minute is up
     await screener.ensure_feed(reader, IN_SESSION + timedelta(seconds=61))
-    assert calls == [12] and made == []
+    assert calls == [14] and made == []  # 4 stocks, 8 futures and the 2 indices
     assert screener.status.feed_detail == (
         "No instrument of the universe has a stream token. Quotes are read every 5 seconds."
     )
@@ -334,9 +334,10 @@ async def test_the_job_skips_the_poll_while_the_stream_delivers_and_polls_when_i
     made[0].deliver(IN_SESSION)
     at = IN_SESSION + timedelta(seconds=5)
     await run_sweep(db_session_factory, lambda: reader, screener=screener, now=at)
-    # Streaming: no poll, only the minute's futures read for OI (2 stocks, 2 futures each).
+    # Streaming: no poll, only the minute's futures read for OI (2 stocks, 2 futures each); the
+    # first poll also asked for the 2 indices.
     assert screener.status.feed == "streaming"
-    assert [n for n, _ in reader.quote_calls] == [6, 4]
+    assert [n for n, _ in reader.quote_calls] == [8, 4]
     await run_sweep(
         db_session_factory, lambda: reader, screener=screener, now=at + timedelta(seconds=5)
     )
@@ -344,7 +345,7 @@ async def test_the_job_skips_the_poll_while_the_stream_delivers_and_polls_when_i
 
     made[0].status.state = "reconnecting"
     await run_sweep(db_session_factory, lambda: reader, screener=screener, now=at)
-    assert [n for n, _ in reader.quote_calls] == [6, 4, 6] and screener.status.feed == "polling"
+    assert [n for n, _ in reader.quote_calls] == [8, 4, 8] and screener.status.feed == "polling"
     assert screener.status.state == "running"  # the same status words
 
 

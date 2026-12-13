@@ -208,8 +208,8 @@ export const EXIT_WORDS = { stop: 'stopped out', target: 'hit its target', flat_
 export interface TradeNow {
   trade: OrchestratorTrade
   open: boolean
-  price: number // the exit price once closed, else the latest price known
-  pnl: number // after costs once closed; before the exit's costs while open
+  price: number // the underlying's: the exit price once closed, else the latest price known
+  pnl: number | null // after costs once closed; before the exit's costs while open; null: not known yet
 }
 
 /** A trade as it stood at `minute` (a replay), or now (`minute` null): not yet taken is null. An
@@ -223,6 +223,14 @@ export function tradeAt(trade: OrchestratorTrade, minute: number | null, lane?: 
   }
   const lastBar = lane && minute !== null ? lane.bars.filter((b) => minutesOf(b[0]) + 5 <= minute).at(-1) : undefined
   const price = lastBar ? lastBar[4] : (trade.mark_price ?? trade.entry_price)
+  if (trade.instrument === 'option') {
+    // an option's value needs its model: known live from its mark, in a replay at its exit
+    const pnl = minute === null && trade.mark_value !== null && trade.entry_value !== null
+      ? (trade.mark_value - trade.entry_value) * trade.quantity - trade.costs
+      : null
+    return { trade, open: true, price, pnl }
+  }
+  // cash, or a future (its basis held for the day): the underlying's move
   return { trade, open: true, price, pnl: (price - trade.entry_price) * trade.quantity * sign - trade.costs }
 }
 
@@ -234,14 +242,22 @@ export function stopToTarget(trade: Pick<OrchestratorTrade, 'stop' | 'target'>, 
 }
 
 /** The day's trades at a moment: how many, won, open, and the net P&L (open ones marked). */
-export function book(trades: (TradeNow | null)[]): { taken: number; open: number; won: number; net: number } {
+export function book(trades: (TradeNow | null)[]): { taken: number; open: number; won: number; net: number; unpriced: number } {
   const now = trades.filter((t): t is TradeNow => t !== null)
   return {
     taken: now.length,
     open: now.filter((t) => t.open).length,
-    won: now.filter((t) => !t.open && t.pnl > 0).length,
-    net: now.reduce((sum, t) => sum + t.pnl, 0),
+    won: now.filter((t) => !t.open && (t.pnl ?? 0) > 0).length,
+    net: now.reduce((sum, t) => sum + (t.pnl ?? 0), 0),
+    unpriced: now.filter((t) => t.pnl === null).length,
   }
+}
+
+/** What a trade was made with, in words: "45 shares", "1 lot of 400 · INFY 29 Dec future". */
+export function tradeWhat(t: Pick<OrchestratorTrade, 'instrument' | 'quantity' | 'lot_size' | 'contract' | 'side'>): string {
+  if (t.instrument === 'equity') return `${t.quantity} shares`
+  const lots = Math.round(t.quantity / Math.max(t.lot_size, 1))
+  return `${lots} lot${lots === 1 ? '' : 's'} of ${t.lot_size} · ${t.contract ?? ''}`
 }
 
 // ---- the range radar

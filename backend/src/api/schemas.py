@@ -2764,6 +2764,15 @@ class OrchestratorTradeResponse(BaseModel):
     mark_price: float | None
     odds: dict[str, Any]
     details: dict[str, Any]
+    instrument: str = "equity"
+    contract: str | None = None
+    lot_size: int = 1
+    legs: list[dict[str, Any]] = Field(default_factory=list)
+    entry_value: float | None = None
+    exit_value: float | None = None
+    mark_value: float | None = None
+    price_source: str | None = None
+    modelled: bool = False
 
 
 class OrchestratorDecisionResponse(BaseModel):
@@ -2789,6 +2798,18 @@ class OrchestratorControlRequest(BaseModel):
 class OrchestratorReplayRequest(BaseModel):
     day: date_type
     watch_count: int = Field(default=10, ge=1, le=50)
+    # What-if values for this replay only (Phase 4); unset, the operating values apply.
+    instrument: Literal["cash", "futures", "options"] | None = None
+    option_structure: Literal["auto", "long", "debit_spread", "credit_spread"] | None = None
+    capital: float | None = Field(default=None, ge=10_000, le=1e10)
+    max_loss_per_trade: float | None = Field(default=None, ge=100, le=1e8)
+    max_daily_loss: float | None = Field(default=None, ge=100, le=1e9)
+    max_position_pct: float | None = Field(default=None, ge=1, le=100)
+
+    def overrides(self) -> dict[str, Any]:
+        keys = ("instrument", "option_structure", "capital", "max_loss_per_trade",
+                "max_daily_loss", "max_position_pct")  # fmt: skip
+        return {k: getattr(self, k) for k in keys if getattr(self, k) is not None}
 
 
 class OrchestratorReplayResponse(BaseModel):
@@ -2799,6 +2820,7 @@ class OrchestratorReplayResponse(BaseModel):
     watching: list[str]
     triggered: dict[str, Any]
     trading: dict[str, Any] | None = None
+    overrides: dict[str, Any] = Field(default_factory=dict)
 
 
 class RecordedDayResponse(BaseModel):

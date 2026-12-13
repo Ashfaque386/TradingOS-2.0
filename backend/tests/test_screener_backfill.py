@@ -202,7 +202,8 @@ async def test_without_history_the_inputs_stay_missing_and_the_backfill_stops(tm
     assert s.symbols["AAA"].baselines.volume_curve == ()
     # Every call failed for the first days asked: it stopped, rather than spend the budget.
     minute_calls = [c for c in reader.calls if c[1] == "minute"]
-    assert len(minute_calls) == len(SYMBOLS)
+    stocks = [c for c in minute_calls if c[0] in SYMBOLS]  # the indices have their own backfill
+    assert len(stocks) == len(SYMBOLS)
 
     empty = HistoryReader(far_listed=None, nothing=True)
     assert await s.backfill_history(empty, DAY) == 0

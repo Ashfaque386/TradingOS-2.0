@@ -24,7 +24,7 @@ import asyncio
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -44,6 +44,7 @@ from src.brokers.kite_ticker import KiteTick
 from src.core.config import get_settings
 from src.data.nse_calendar import is_nse_trading_day
 from src.data.session_clock import SessionWindow, session_at, sessions_on
+from src.engine.daytrade.derivatives import INDICES
 from src.engine.screener.analyze import Baselines, SymbolAnalysis, analyze
 from src.engine.screener.bar_builder import (
     IST,
@@ -204,6 +205,30 @@ class ScreenerStore:
 
     def has_session(self, day: date) -> bool:
         return self._session_path(day).is_file()
+
+    # The indices' own minute bars (NIFTY, BANKNIFTY), kept beside the stocks' sessions in their
+    # own files so the boards, baselines and validation, which read `sessions/`, never see them.
+    # The orchestrator's playbooks read both (src.orchestrator.sources).
+
+    def _index_path(self, day: date) -> Path:
+        return self.root / "index_sessions" / f"{day.isoformat()}.json"
+
+    def has_index_session(self, day: date) -> bool:
+        return self._index_path(day).is_file()
+
+    def save_index_session(
+        self, day: date, bars: dict[str, list[Bar]], *, backfilled: bool = False
+    ) -> None:
+        path = self._index_path(day)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "day": day.isoformat(),
+            "backfilled": backfilled,
+            "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(path)
 
     def save_session(
         self,
@@ -413,6 +438,9 @@ class MinuteScreener:
         self._by_symbol: dict[str, Member] = {}
         # Samples fed to the bar builders today, by feed (the close compares their bars).
         self.samples: dict[str, int] = {"polling": 0, "streaming": 0}
+        # The indices' minute bars, for the orchestrator's index playbooks (not on the boards).
+        self.indices: dict[str, MinuteBarBuilder] = {}
+        self.index_official: dict[str, list[Bar]] = {}
 
     # -- the day's set-up --
 
@@ -444,6 +472,8 @@ class MinuteScreener:
         self._future_oi = {}
         self._oi_read_at = None
         self.samples = {"polling": 0, "streaming": 0}
+        self.indices = {i: MinuteBarBuilder() for i in INDICES}
+        self.index_official = {}
         self.analyses = {}
         self.boards = None
         self.status.universe = len(members)
@@ -576,6 +606,7 @@ class MinuteScreener:
         where it can be known exactly, the closing futures OI. Never overwrites a session file.
         Returns the number of days written. Read-only at the broker, through its rate limiter.
         The validation download (screener_validation) asks for more sessions, into its own store."""
+        await self.backfill_indices(reader, day, sessions, lookback_days)
         days = self.backfill_days(day, sessions, lookback_days)
         if not days or not self.members:
             return 0
@@ -625,6 +656,56 @@ class MinuteScreener:
         logger.info("screener.backfilled", days=written, of=len(days))
         return written
 
+    async def backfill_indices(
+        self,
+        reader: QuoteReader,
+        day: date,
+        sessions: int = BACKFILL_SESSIONS,
+        lookback_days: int = BACKFILL_LOOKBACK_DAYS,
+        indices: Sequence[str] = INDICES,
+    ) -> int:
+        """An index session file for each recent trading day that has none: the indices' official
+        1-minute candles. Read-only at the broker. A five-day group that brings back no index bar
+        at all (no history access, a broker outage) stops it, rather than spend the rate budget;
+        the next day tries again. Returns the number of days written."""
+        recent: list[date] = []
+        cursor = day - timedelta(days=1)
+        while len(recent) < sessions and cursor >= day - timedelta(days=lookback_days):
+            if is_nse_trading_day(cursor):
+                recent.append(cursor)
+            cursor -= timedelta(days=1)
+        days = sorted(d for d in recent if not self.store.has_index_session(d))
+        written = 0
+        for i in range(0, len(days), BACKFILL_DAYS_PER_CALL):
+            group = days[i : i + BACKFILL_DAYS_PER_CALL]
+            bars: dict[date, dict[str, list[Bar]]] = {d: {} for d in group}
+            for symbol in indices:
+                try:
+                    candles = await reader.get_historical_candles(
+                        symbol, "minute", group[0], group[-1]
+                    )
+                except Exception as exc:
+                    logger.warning("screener.index_backfill_failed", symbol=symbol, error=str(exc))
+                    continue
+                for d in group:
+                    rows = bars_from_candles(
+                        [c for c in candles if c.timestamp.astimezone(IST).date() == d], d
+                    )
+                    if rows:
+                        bars[d][symbol] = rows
+            if not any(bars[d] for d in group):
+                logger.warning(
+                    "screener.index_backfill_stopped", reason="no index history came back"
+                )
+                break
+            for d in group:
+                if bars[d]:
+                    self.store.save_index_session(d, bars[d], backfilled=True)
+                    written += 1
+        if written:
+            logger.info("screener.index_backfilled", days=written)
+        return written
+
     async def prepare_history(self, reader: QuoteReader, day: date, now: datetime) -> None:
         """The day's background set-up: the daily baselines first (scores need them from 09:30),
         then any missing history."""
@@ -641,7 +722,21 @@ class MinuteScreener:
         for m in self.members:
             out.append(m.symbol)
             out.extend(m.futures)
+        out.extend(self.indices)
         return out
+
+    def _index_sample(self, symbol: str, at: datetime, price: float) -> None:
+        builder = self.indices.get(symbol)
+        if builder is not None and price > 0:
+            builder.add(QuoteSample(at, price))
+
+    def index_bars(self, symbol: str) -> list[Bar]:
+        """An index's minute bars so far today: the official candles once the session is closed,
+        the sampled ones before."""
+        builder = self.indices.get(symbol)
+        if builder is None:
+            return []
+        return merge_session(self.index_official.get(symbol, []), builder.bars)
 
     async def sweep(self, reader: QuoteReader, now: datetime) -> None:
         quotes = await reader.get_quotes(self.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
@@ -663,6 +758,13 @@ class MinuteScreener:
                 )
                 state.last_sample_at = now
                 self.samples["polling"] += 1
+        stale_index = now - timedelta(minutes=STALE_AFTER_MINUTES)
+        for symbol in self.indices:
+            quote = quotes.get(symbol)
+            if quote is not None and (
+                quote.exchange_time is None or quote.exchange_time >= stale_index
+            ):
+                self._index_sample(symbol, now, quote.last_price)
         self.status.last_sweep_at = _iso(now)
 
     # -- the market-data stream (phase g6) --
@@ -734,6 +836,10 @@ class MinuteScreener:
             if state is not None and member is not None:
                 state.oi_now = self._oi_from_stream(member)
         for stock, tick in stocks:
+            if stock in self.indices:
+                if tick.exchange_time is None or tick.exchange_time >= stale_before:
+                    self._index_sample(stock, received_at, tick.last_price)
+                continue
             state = self.symbols.get(stock)
             if state is None or (
                 tick.exchange_time is not None and tick.exchange_time < stale_before
@@ -815,6 +921,9 @@ class MinuteScreener:
             for future in member.futures:
                 if future in tokens:
                     index[tokens[future]] = (member.symbol, future)
+        for symbol in self.indices:
+            if symbol in tokens:
+                index[tokens[symbol]] = (symbol, None)
         if not index:
             self._stream_retry_at = now + timedelta(seconds=STREAM_RETRY_SECONDS)
             self._set_feed(
@@ -849,6 +958,8 @@ class MinuteScreener:
         stale_before = (market_until or minute_start(now)) - timedelta(minutes=STALE_AFTER_MINUTES)
         work: list[_Work] = []
         excluded: dict[str, str] = {}
+        for builder in self.indices.values():
+            builder.close_through(now)
         for member in self.members:
             state = self.symbols[member.symbol]
             state.builder.close_through(now)
@@ -1014,9 +1125,27 @@ class MinuteScreener:
             recovered=recovered,
             bar_check=final["bar_check"],
         )
+        await self._keep_index_session(reader, day)
         self._closed_day = day
         logger.info("screener.session_kept", day=day.isoformat(), symbols=len(bars))
         return final
+
+    async def _keep_index_session(self, reader: QuoteReader, day: date) -> None:
+        """The indices' session: the official minute candles where the broker has them, else the
+        sampled bars. Never stops the close."""
+        kept: dict[str, list[Bar]] = {}
+        for symbol, builder in self.indices.items():
+            try:
+                candles = await reader.get_historical_candles(symbol, "minute", day, day)
+                self.index_official[symbol] = bars_from_candles(candles, day)
+            except Exception as exc:  # the sampled bars stand
+                logger.warning("screener.index_reconcile_failed", symbol=symbol, error=str(exc))
+            builder.close_through(datetime.combine(day, time(23, 59), tzinfo=IST))
+            bars = self.index_bars(symbol)
+            if bars:
+                kept[symbol] = bars
+        if kept:
+            self.store.save_index_session(day, kept)
 
 
 _screener: MinuteScreener | None = None

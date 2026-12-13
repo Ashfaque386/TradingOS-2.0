@@ -5,6 +5,7 @@ import {
   clock12,
   stopToTarget,
   tradeAt,
+  tradeWhat,
   floorFrom,
   laneScale,
   RADAR,
@@ -142,7 +143,8 @@ function trade(overrides: Partial<OrchestratorTrade>): OrchestratorTrade {
     id: 't', day: '2026-12-04', mode: 'replay', run_id: 'r', playbook: 'orb', symbol: 'A', side: 'buy', quantity: 10,
     entry_at: '2026-12-04T10:00:00', entry_price: 100, stop: 98, target: 104, flat_by: '15:10', status: 'closed',
     exit_at: '2026-12-04T10:30:00', exit_price: 104, exit_reason: 'target', gross_pnl: 40, costs: 3, net_pnl: 37,
-    mark_price: 104, odds: {}, details: {}, ...overrides,
+    mark_price: 104, odds: {}, details: {}, instrument: 'equity', contract: null, lot_size: 1, legs: [],
+    entry_value: 100, exit_value: 104, mark_value: 104, price_source: null, modelled: false, ...overrides,
   }
 }
 
@@ -183,5 +185,17 @@ test('the day book counts trades, open, won and the net', () => {
   const won = tradeAt(trade({}), null)
   const lost = tradeAt(trade({ id: 'u', exit_price: 98, exit_reason: 'stop', net_pnl: -23 }), null)
   const open = tradeAt(trade({ id: 'v', status: 'open', exit_at: null, exit_price: null, net_pnl: null, mark_price: 101 }), null)
-  expect(book([won, lost, open, null])).toEqual({ taken: 3, open: 1, won: 1, net: 37 - 23 + 7 })
+  expect(book([won, lost, open, null])).toEqual({ taken: 3, open: 1, won: 1, net: 37 - 23 + 7, unpriced: 0 })
+})
+
+test('a future moves with its underlying; an option is valued from its mark, or at its exit in a replay', () => {
+  const lane: Lane = { symbol: 'A', opening_range: [99, 100], bars: [['10:00', 100, 101, 99.5, 100.5], ['10:05', 100.5, 102, 100, 101.5]] }
+  const fut = trade({ instrument: 'future', quantity: 800, lot_size: 400, contract: 'A 29 Dec future', status: 'open', exit_at: null, exit_price: null, net_pnl: null })
+  expect(tradeAt(fut, minutesOf('10:10'), lane)!.pnl).toBeCloseTo(1.5 * 800 - 3)
+  const opt = trade({ instrument: 'option', quantity: 400, lot_size: 400, status: 'open', exit_at: null, exit_price: null, net_pnl: null, entry_value: 12, mark_value: 15 })
+  expect(tradeAt(opt, minutesOf('10:10'), lane)!.pnl).toBeNull() // a replay: its value comes at its exit
+  expect(tradeAt(opt, null)!.pnl).toBeCloseTo((15 - 12) * 400 - 3) // live: from its mark
+  expect(book([tradeAt(opt, minutesOf('10:10'), lane), tradeAt(trade({}), null)])).toEqual({ taken: 2, open: 1, won: 1, net: 37, unpriced: 1 })
+  expect(tradeWhat(fut)).toBe('2 lots of 400 · A 29 Dec future')
+  expect(tradeWhat(trade({ quantity: 45 }))).toBe('45 shares')
 })

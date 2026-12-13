@@ -106,6 +106,8 @@ class FakeReader:
         stamp = None if self.exchange_time_lag is None else self.now - self.exchange_time_lag
         for symbol in symbols:
             underlying = self.future_of.get(symbol, symbol)
+            if underlying not in self.sessions:  # a broker leaves out what it has no price for
+                continue
             if underlying == "HALTCO" and self.halt_after is not None and i > self.halt_after:
                 continue
             price, volume = self._price(self.sessions[underlying], i, local.second)
@@ -191,8 +193,9 @@ async def test_a_replayed_session_ranks_the_trends_and_says_why_the_rest_are_off
     sampled = screener.session_bars("UPCO")
     assert [replace(b, oi=None) for b in sampled] == _sessions()["UPCO"][:70]
     assert [b.oi for b in sampled] == [2 * (1_000_000.0 + 1000.0 * i) for i in range(70)]
-    # one quote call a sweep for 4 stocks and 8 futures, at the largest batch the brokers take
-    assert set(reader.quote_calls) == {(12, 500)}
+    # one quote call a sweep for 4 stocks, 8 futures and the 2 indices, at the largest batch the
+    # brokers take
+    assert set(reader.quote_calls) == {(14, 500)}
 
     early = boards[9]  # 09:25, ten bars: everyone is still warming up
     assert _board(early, "bullish") == [] and _board(early, "bearish") == []
@@ -828,3 +831,92 @@ async def test_the_api_serves_the_feed_checks_to_every_role(client, viewer, fres
             "bar_check": CHECK,
         }
     ]
+
+
+# ---- the indices' minute bars (Phase 4) ----
+
+
+async def test_the_indices_bars_are_sampled_kept_apart_and_backfilled(tmp_path):
+    """NIFTY is quoted with the stocks and its bars kept in `index_sessions/`, never on the boards
+    or in the stocks' session file; BANKNIFTY, with no quote, has none. A missing past day is
+    backfilled from the broker's minute candles."""
+    sessions = {**_sessions(), "NIFTY": session(strong_up_steps(), start=26_000.0)}
+    store = ScreenerStore(tmp_path)
+    screener = MinuteScreener(store)
+    reader = FakeReader(sessions)
+    await _replay(screener, reader, 70)
+    assert "NIFTY" in screener.instruments() and "BANKNIFTY" in screener.instruments()
+    nifty = screener.index_bars("NIFTY")
+    assert len(nifty) >= 69 and nifty[0].open == sessions["NIFTY"][0].open
+    assert screener.index_bars("BANKNIFTY") == [] and screener.index_bars("NOPE") == []
+    assert "NIFTY" not in screener.symbols
+    assert all(
+        r["symbol"] != "NIFTY" for r in screener.snapshot["bullish"] + screener.snapshot["bearish"]
+    )
+
+    reader.official = {s: bars for s, bars in sessions.items()}
+    after = datetime.combine(DAY, time(15, 35), tzinfo=IST)
+    await run_close(FakeRedis(), lambda: reader, screener=screener, now=after)
+    kept = json.loads((tmp_path / "index_sessions" / f"{DAY.isoformat()}.json").read_text())
+    assert list(kept["bars"]) == ["NIFTY"] and len(kept["bars"]["NIFTY"]) == len(sessions["NIFTY"])
+    assert kept["backfilled"] is False
+    assert "NIFTY" not in store.last_session()["bars"]
+
+    # the broker's candles for a missing past day
+    earlier = DAY - timedelta(days=1)
+    while not sm.is_nse_trading_day(earlier):
+        earlier -= timedelta(days=1)
+    past = [replace(b, ts=b.ts - (DAY - earlier)) for b in sessions["NIFTY"]]
+    reader.official = {"NIFTY": past + sessions["NIFTY"]}
+    written = await screener.backfill_indices(reader, DAY, sessions=1, lookback_days=7)
+    assert written == 1 and store.has_index_session(earlier)
+    again = await screener.backfill_indices(reader, DAY, sessions=1, lookback_days=7)
+    assert again == 0  # never fetched twice
+
+
+def test_a_streamed_index_tick_is_an_index_sample(tmp_path):
+    from src.brokers.kite_ticker import KiteTick
+
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    screener.start_day(DAY, _members())
+    screener._stream_index = {7: ("NIFTY", None)}
+    first = datetime.combine(DAY, time(9, 59, 30), tzinfo=IST)  # the first minute is never a bar
+    screener.on_ticks(
+        [KiteTick(token=7, mode="full", tradable=False, last_price=26_000.0, exchange_time=first)],
+        first,
+    )
+    at = datetime.combine(DAY, time(10, 0, 5), tzinfo=IST)
+    screener.on_ticks(
+        [KiteTick(token=7, mode="full", tradable=False, last_price=26_010.5, exchange_time=at)], at
+    )
+    screener.on_ticks(
+        [
+            KiteTick(
+                token=7,
+                mode="full",
+                tradable=False,
+                last_price=1.0,
+                exchange_time=at - timedelta(minutes=10),
+            )
+        ],
+        at,
+    )  # stale: not a sample
+    screener.indices["NIFTY"].close_through(at + timedelta(minutes=1))
+    bars = screener.index_bars("NIFTY")
+    assert len(bars) == 1 and bars[0].close == 26_010.5
+
+
+async def test_an_index_backfill_with_no_history_stops_after_one_group(tmp_path):
+    asked: list[str] = []
+
+    class NoHistory:
+        async def get_historical_candles(self, symbol, interval, start, end):
+            asked.append(symbol)
+            if symbol == "BANKNIFTY":
+                raise RuntimeError("no historical-data access")
+            return []
+
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    assert await screener.backfill_indices(NoHistory(), DAY, sessions=15, lookback_days=40) == 0
+    assert sorted(asked) == ["BANKNIFTY", "NIFTY"]
+    assert not (tmp_path / "index_sessions").exists()
