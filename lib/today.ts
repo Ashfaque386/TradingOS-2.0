@@ -179,3 +179,27 @@ export function versusRange(price: number, range: [number, number] | null): { wh
 export function inr(x: number): string {
   return x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+
+// ---- the range radar
+
+export const RADAR = { mid: 150, half: 38, min: 34, max: 232, labels: 252, clock: 286 }
+
+/** How far from the centre a price sits: the ring is the opening range (its inner edge the low, its
+ * outer edge the high), so a breakout above lies outside the ring and one below inside its hole. */
+export function radarRadius(price: number, range: [number, number] | null): number {
+  if (!range) return RADAR.mid
+  const [lo, hi] = range
+  const half = (hi - lo) / 2 || 1
+  const x = (price - (lo + hi) / 2) / half
+  return Math.max(RADAR.min, Math.min(RADAR.max, RADAR.mid + x * RADAR.half))
+}
+
+/** Each spoke's angle, clockwise from twelve o'clock, in radians. */
+export function radarAngle(i: number, n: number): number {
+  return ((-90 + (360 / Math.max(n, 1)) * i) * Math.PI) / 180
+}
+
+/** How much of the session has passed, 0 to 1 (09:15 to 15:30). */
+export function sessionDone(minute: number): number {
+  return Math.max(0, Math.min(1, (minute - minutesOf('09:15')) / (minutesOf('15:30') - minutesOf('09:15'))))
+}

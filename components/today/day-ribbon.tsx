@@ -47,7 +47,8 @@ export function DayRibbon({
         ))}
       </div>
       {inView && (
-        <div className="day-now motion-essential" style={{ left: `${at(nowMinute)}%` }}>
+        // past two thirds of the way, the label goes on the line's left so it never runs off the page
+        <div className={`day-now motion-essential ${at(nowMinute) > 66 ? 'day-now-end' : ''}`} style={{ left: `${at(nowMinute)}%` }}>
           <span>Now {clock12(nowMinute)}</span>
         </div>
       )}

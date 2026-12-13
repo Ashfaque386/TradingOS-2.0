@@ -35,6 +35,7 @@ import { AgentChatter } from './agent-chatter'
 import { AgentFloor } from './agent-floor'
 import { DayRibbon } from './day-ribbon'
 import { LiveLanes } from './live-lanes'
+import { RangeRadar } from './range-radar'
 
 const STATE_LABEL = { pre_open: 'Pre-open', open: 'Open', wind_down: 'Wind-down', post: 'After the close', off: 'Market shut' } as const
 const REPLAY_FROM = minutesOf('09:15')
@@ -262,12 +263,23 @@ export function TodayView() {
             {!replay && lanesLive.error && <ErrorNotice message={`The lanes are not updating: ${lanesLive.error}`} onRetry={() => void lanesLive.refresh()} />}
           </section>
         </div>
-        <section className="today-side" aria-labelledby="chatter-title">
-          <h2 id="chatter-title">Agent chatter</h2>
-          <p className="today-sub">What each agent decided, and why. Newest first.</p>
-          {!replay && live.error && <ErrorNotice message={`The decisions are not updating: ${live.error}`} onRetry={() => void live.refresh()} />}
-          <AgentChatter decisions={decisions} reduceMotion={reduceMotion} />
-        </section>
+        <div className="today-side">
+          <section aria-labelledby="radar-title">
+            <h2 id="radar-title">Range radar</h2>
+            <p className="today-sub">Each watched stock on its own spoke, against its opening range.</p>
+            {lanes.length > 0 && nowMinute !== null ? (
+              <RangeRadar lanes={lanes} uptoMinute={nowMinute} breakouts={floor.breakouts} />
+            ) : (
+              <p className="chatter-empty">The radar fills in once the stocks to watch are chosen, at 9:30 AM.</p>
+            )}
+          </section>
+          <section aria-labelledby="chatter-title">
+            <h2 id="chatter-title">Agent chatter</h2>
+            <p className="today-sub">What each agent decided, and why. Newest first.</p>
+            {!replay && live.error && <ErrorNotice message={`The decisions are not updating: ${live.error}`} onRetry={() => void live.refresh()} />}
+            <AgentChatter decisions={decisions} reduceMotion={reduceMotion} />
+          </section>
+        </div>
       </div>
 
       <section className="today-safety" aria-label="Money and safety">

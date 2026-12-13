@@ -4,8 +4,12 @@ import {
   clock12,
   floorFrom,
   laneScale,
+  RADAR,
   minutesOf,
+  radarAngle,
+  radarRadius,
   ribbonBounds,
+  sessionDone,
   ribbonPct,
   ribbonPhases,
   stateAt,
@@ -112,4 +116,18 @@ test('where a price sits against the opening range', () => {
   expect(versusRange(95, [100, 110])).toEqual({ where: 'below', pct: expect.closeTo(5, 5) })
   expect(versusRange(105, [100, 110])).toEqual({ where: 'inside', pct: 0 })
   expect(versusRange(105, null)).toEqual({ where: 'unknown', pct: 0 })
+})
+
+test('the radar puts the range on the ring, breakouts outside it or in its hole', () => {
+  const range: [number, number] = [100, 110]
+  expect(radarRadius(105, range)).toBe(RADAR.mid) // the middle of the range: the middle of the ring
+  expect(radarRadius(110, range)).toBe(RADAR.mid + RADAR.half) // its high: the ring's outer edge
+  expect(radarRadius(100, range)).toBe(RADAR.mid - RADAR.half) // its low: the inner edge
+  expect(radarRadius(1000, range)).toBe(RADAR.max) // far out: kept on the spoke
+  expect(radarRadius(0, range)).toBe(RADAR.min)
+  expect(radarRadius(123, null)).toBe(RADAR.mid) // no range yet
+  expect(radarAngle(0, 4)).toBeCloseTo(-Math.PI / 2) // the first spoke at twelve o'clock
+  expect(radarAngle(1, 4)).toBeCloseTo(0) // then clockwise
+  expect([sessionDone(minutesOf('09:00')), sessionDone(minutesOf('16:00'))]).toEqual([0, 1])
+  expect(sessionDone(minutesOf('12:22'))).toBeCloseTo(0.5, 2) // 187 of the session's 375 minutes
 })
