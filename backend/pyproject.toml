@@ -196,6 +196,8 @@ critical_files = [
   "src/engine/risk/latency_guard.py",
   "src/engine/risk/position_sizing.py",
   "src/engine/options_grounding.py",
+  # ... the day-trading risk budget (ported from day-trader-skill, a step of the risk gate) ...
+  "src/engine/daytrade/risk_budget.py",
   # ... and whether a quote may be acted on at all.
   "src/engine/paper_trading/quote_guard.py",
   "src/orchestration/kill_switch.py",
