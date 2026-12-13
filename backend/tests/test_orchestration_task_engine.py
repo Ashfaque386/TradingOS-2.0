@@ -91,16 +91,17 @@ async def test_concurrency_safe_capabilities_run_in_parallel(db_session_factory,
             plan_id,
             plan_key=f"slow-{i}",
             capability="stub_slow_concurrent",
-            params={"sleep_seconds": 0.3},
+            params={"sleep_seconds": 1.5},
         )
 
     started = time.monotonic()
     await claim_and_execute_ready_tasks(db_session_factory, redis_client, run_id, worker_id="w")
     elapsed = time.monotonic() - started
 
-    # Two 0.3s tasks run sequentially would take >=0.6s; run concurrently,
-    # comfortably under that.
-    assert elapsed < 0.55
+    # Two 1.5 s tasks run one after the other take >= 3 s; run together, about 1.5 s plus the
+    # claims. The margin is wide because the claims share the machine with parallel test
+    # workers: with 0.3 s tasks and a 0.55 s limit they alone used it up.
+    assert elapsed < 2.7
 
     async with db_session_factory() as db:
         result = await db.execute(select(Task.status).where(Task.run_id == run_id))

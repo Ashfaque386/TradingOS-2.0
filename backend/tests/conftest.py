@@ -151,6 +151,33 @@ def _fresh_shared_redis_client():
 
 
 @pytest.fixture(autouse=True)
+def _no_ci_job_summary(monkeypatch: pytest.MonkeyPatch):
+    """The CI scripts (check_nse_formats, check_audit_exceptions, ci_plan) append to the file
+    `GITHUB_STEP_SUMMARY` names. Their tests run them on made-up input, which then showed on the
+    real CI run's page: "NSE file formats: changed" from a test of a changed layout. A test that
+    reads the summary points the variable at its own file."""
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _gateway_state_put_back():
+    """The Agent Gateway's running config (`src.gateway.state`) lives in the process. A test that
+    applies a config, or switches an agent off through the API, left it that way for every later
+    test on the same worker: after `test_gateway_concurrency` turned market-analyst off, a pipeline
+    run skipped that step and `test_agents_pipeline_cancel` waited for it until it timed out. Which
+    file ran earlier depends on how a parallel run shares files out, so it failed in CI only.
+    Every test ends with the state it started with."""
+    from src.gateway.state import get_state
+
+    state = get_state()
+    saved = {name: value for name, value in vars(state).items() if name != "_lock"}
+    yield
+    with state._lock:
+        for name, value in saved.items():
+            setattr(state, name, value)
+
+
+@pytest.fixture(autouse=True)
 def _not_across_midnight_ist():
     """Waits out the last minute before midnight IST before a test starts (tests/ist_midnight.py):
     a test that reads "today in IST" and lets the code read it again must see one day, not two."""

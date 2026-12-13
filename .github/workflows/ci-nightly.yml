@@ -1,9 +1,9 @@
 name: CI (nightly)
 
 # The heavy lane, so a push waits about ten minutes instead of an hour (ci.yml is the push lane):
-# every browser spec in three shards, the mutation gates of the safety layer, the Docker images
-# (built, scanned and published), and the checks of the ignored advisories and of
-# NSE's file formats.
+# every browser spec in three shards, the backend coverage floors, the mutation gates of the
+# safety layer, the Docker images (built, scanned and published), and the checks of the ignored
+# advisories and of NSE's file formats.
 #
 # Nightly at 03:00 IST (21:30 UTC), and once more on Wednesday at 12:00 IST (06:30 UTC), in the
 # middle of a session: the engine's tick, signal and intent jobs act only while the market is open,
@@ -43,6 +43,100 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           HEAD_SHA: ${{ github.sha }}
         run: python3 backend/scripts/ci_plan.py
+
+  # The coverage gates, nightly: on every push they doubled the backend run (CI #217). Two
+  # gates. The global floor (85, set 2026-10-13 against a measured 87.1%) catches broad erosion;
+  # scripts/check_coverage.py then holds the safety layer and every top-level package to its own
+  # floor from `[tool.tradingos.coverage]` in pyproject.toml, because an average cannot see the
+  # Kill Switch sliding while everything else improves. The push lane still runs every test.
+  coverage:
+    name: Backend coverage floors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tradingos
+          POSTGRES_PASSWORD: tradingos
+          POSTGRES_DB: tradingos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/requirements.txt
+
+      - name: "Install backend (+ dev extras: pytest, ruff, bandit, mypy, pip-audit)"
+        working-directory: backend
+        # pip itself is audited below, and the runner's pip lags behind its
+        # own fixed versions -- bring it current before installing anything.
+        run: python -m pip install --upgrade pip && pip install -c requirements.txt ".[dev]"
+
+      # The nightly Postgres backup shells out to pg_dump and pg_restore (src/data/pg_backup.py), as
+      # the backend image does with its own postgresql-16. pg_dump refuses a server newer than
+      # itself, so the runner's client is pinned to the service's major version rather than left to
+      # whatever the image carries; tests/test_pg_backup.py fails in CI if the tools are missing.
+      - name: Install the Postgres 16 client tools (pg_dump, pg_restore)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
+
+      # config/tradingos.config.json and config/nse_holidays.json live at
+      # the repo root and reach the backend container at runtime via
+      # docker-compose.yml's bind mount (./config:/app/config onto
+      # WORKDIR /app). Running pytest directly (not in that container) needs
+      # the same layout relative to its own cwd -- same workaround used to
+      # run the full suite locally against the backend image in Phase 17's
+      # real-Docker testing pass (docs/phase17-realworld-testing.md).
+      - name: Make repo-root config reachable at backend/config
+        run: cp -r config backend/config
+
+      # ubuntu-24.04 (pinned, see the top of this file) restricts unprivileged
+      # user namespaces via AppArmor by default
+      # (kernel.apparmor_restrict_unprivileged_userns=1). The strategy
+      # sandbox (src/engine/sandbox/process_runtime.py) creates its network
+      # namespace with `unshare --user --map-root-user --net` specifically
+      # so it needs no added capability -- deploy/seccomp/backend.json is
+      # the Docker-container counterpart of this same fix -- but pytest
+      # runs as a bare process here, not inside that image, so it's this
+      # kernel restriction (not Docker's seccomp) that has to be lifted.
+      # Confirmed live: every test in test_strategies_api.py and
+      # test_engine_sandbox.py that exercises the real sandbox fails with
+      # "unshare: unshare failed: Operation not permitted" without this.
+      - name: Allow unprivileged user namespaces (needed by the strategy sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: pytest (with coverage)
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test
+          REDIS_URL: redis://localhost:6379/0
+        run: pytest -q -n auto --dist loadfile --cov=src --cov-report=term-missing --cov-report=json --cov-fail-under=85
+
+      - name: per-module coverage floors
+        working-directory: backend
+        run: python scripts/check_coverage.py
 
   # Mutation testing of the deterministic safety layer. Line coverage shows a
   # test ran a line; this shows it would notice the line being wrong (mutmut

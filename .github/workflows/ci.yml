@@ -231,22 +231,16 @@ jobs:
           --ignore-vuln PYSEC-2026-4405
 
       # In parallel (pytest-xdist): each worker gets its own database and Redis database
-      # (tests/conftest.py), and `--dist loadfile` keeps a file's tests on one worker. Two coverage
-      # gates. The global floor (85, set 2026-10-13 against a
-      # measured 87.1%) catches broad erosion; scripts/check_coverage.py then
-      # holds the safety layer and every top-level package to its own floor
-      # from `[tool.tradingos.coverage]` in pyproject.toml, because an average
-      # cannot see the Kill Switch sliding while everything else improves.
-      - name: pytest (with coverage)
+      # (tests/__init__.py, tests/conftest.py), and `--dist loadfile` keeps a file's tests on one
+      # worker. Without coverage: measuring it doubled the run (CI #217: 19m 47s with it). The
+      # coverage floors -- the global 85% and scripts/check_coverage.py's per-module floors -- run
+      # nightly in ci-nightly.yml's `coverage` job.
+      - name: pytest
         working-directory: backend
         env:
           DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos_test
           REDIS_URL: redis://localhost:6379/0
-        run: pytest -q -n auto --dist loadfile --cov=src --cov-report=term-missing --cov-report=json --cov-fail-under=85
-
-      - name: per-module coverage floors
-        working-directory: backend
-        run: python scripts/check_coverage.py
+        run: pytest -q -n auto --dist loadfile
 
   frontend:
     name: Frontend (tsc, lint, logic specs)

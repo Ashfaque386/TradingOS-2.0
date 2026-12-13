@@ -111,9 +111,12 @@ async def test_eligible_agents_reads_live_heartbeat_enabled_flags(db_session_fac
 
 
 async def test_run_heartbeat_produces_ok_log_via_granted_read_only_skill(db_session_factory):
+    # Its own config, which grants ceo-agent the default skills and creates its identity: this used
+    # to lean on the config an earlier test left applied in the process.
     async with db_session_factory() as db:
-        db.add(AgentIdentity(agent_id="ceo-agent", name="CEO Agent"))
-        await db.commit()
+        await apply_config_text(db, CONFIG, source="test")
+    async with db_session_factory() as db:
+        assert await db.get(AgentIdentity, "ceo-agent") is not None
 
     async with db_session_factory() as db:
         log = await run_heartbeat(db, "ceo-agent")
