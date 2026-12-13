@@ -425,6 +425,24 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/orchestrator/decisions": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/orchestrator/replays/days": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/orchestrator/status": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/orders": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -895,6 +913,11 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "POST /api/v1/orchestrator/replays": [
+    "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "POST /api/v1/paper-trading/daily-signal-run": [
     "PortfolioManager",
     "SystemAdministrator"
@@ -1058,6 +1081,10 @@
     "SystemAdministrator"
   ],
   "PUT /api/v1/memory/settings": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/orchestrator/control": [
+    "PortfolioManager",
     "SystemAdministrator"
   ],
   "PUT /api/v1/screener/journal/{entry_id}": [
