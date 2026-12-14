@@ -246,6 +246,6 @@ test.describe('the section', () => {
 
   test('a channel saved for the first time does not get Screener alerts until they are ticked', () => {
     expect(ALERT_LEVELS).toContain('scanner')
-    expect(DEFAULT_ALERT_LEVELS).toEqual(['kill-switch', 'sign-off', 'go-live', 'daily', 'engine'])
+    expect(DEFAULT_ALERT_LEVELS).toEqual(['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'plan', 'trade', 'report'])
   })
 })

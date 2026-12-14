@@ -146,7 +146,14 @@ jobs:
       # itself, so the runner's client is pinned to the service's major version rather than left to
       # whatever the image carries; tests/test_pg_backup.py fails in CI if the tools are missing.
       - name: Install the Postgres 16 client tools (pg_dump, pg_restore)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
+        # apt-get update fails the job when one of the runner's package sources blips (exit
+        # 100, CI #234 and #237): retried, three times.
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends postgresql-client-16; then exit 0; fi
+            echo "apt failed (attempt $attempt); trying again in 20 s"; sleep 20
+          done
+          exit 1
 
       # config/tradingos.config.json and config/nse_holidays.json live at
       # the repo root and reach the backend container at runtime via
