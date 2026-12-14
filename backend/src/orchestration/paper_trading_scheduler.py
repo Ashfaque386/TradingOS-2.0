@@ -214,7 +214,7 @@ async def run_tick_publish_job(
     redis: Redis,
     tick_source_factory: Callable[[], TickSource],
 ) -> None:
-    if not is_market_open_ist():
+    if not is_market_open_ist() or get_settings().paper_scheduled_ticks == "off":
         return
     symbols = await _active_symbols(session_factory, redis)
     if symbols:
