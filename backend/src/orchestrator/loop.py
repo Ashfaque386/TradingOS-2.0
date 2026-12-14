@@ -90,6 +90,7 @@ class Orchestrator:
         self._watch: WatchDay | None = None
         self._watched_minute: datetime | None = None
         self._no_bars_said: date | None = None
+        self._loading_said: date | None = None
         self._summarised: date | None = None
         self.status: dict[str, Any] = {}
 
@@ -195,6 +196,19 @@ class Orchestrator:
         if now < range_end(w.day, self.market):
             return out
         if not w.chosen:
+            ready = getattr(self.source, "ready", None)
+            if ready is not None and not ready(w.day):
+                if self._loading_said != w.day:
+                    self._loading_said = w.day
+                    out.append(
+                        Decision(
+                            now, st.state, "watchlist", "loading",
+                            "The minute Screener is still loading today's minutes for every stock; "
+                            "the stocks are chosen once it has them all.",
+                            agent="screener-agent", details={"source": self.source.name},
+                        )
+                    )  # fmt: skip
+                return out
             symbols, turnover = choose(self.source, w.day, now, self.watch_count(), self.market)
             if not symbols:
                 if self._no_bars_said != w.day:

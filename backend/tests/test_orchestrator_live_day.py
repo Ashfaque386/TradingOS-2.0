@@ -95,3 +95,37 @@ async def test_before_the_pre_open_the_status_names_todays_session(db_session_fa
                                       "name": None}  # fmt: skip
     await orch.tick(at(19, 0), enabled=False)
     assert orch.status["session"] is None  # today's is over
+
+
+async def test_the_stocks_are_chosen_only_once_the_screener_has_loaded_them(db_session_factory):
+    """Started mid-day, the Screener loads each stock's morning one at a time: no choice before."""
+    src = breakout_day()
+    loaded = {"v": False}
+    src.ready = lambda day: loaded["v"]  # type: ignore[attr-defined]
+    orch = Orchestrator(db_session_factory, src, mode="replay", sessions=regular_session,
+                        watch_count=lambda: 2)  # fmt: skip
+    first = await orch.tick(at(12, 0), enabled=True)
+    second = await orch.tick(at(12, 1), enabled=True)
+    assert [d.verdict for d in first if d.step == "watchlist"] == ["loading"]
+    assert not [d for d in second if d.step == "watchlist"]  # said once
+    loaded["v"] = True
+    third = await orch.tick(at(12, 2), enabled=True)
+    assert [d.verdict for d in third if d.step == "watchlist"] == ["chosen"]
+
+
+def test_the_live_source_is_ready_once_the_screeners_baselines_are(monkeypatch):
+    from src.orchestration import screener_minute
+    from src.orchestrator.sources import LiveScreenerSource
+
+    class Status:
+        baselines_ready = False
+
+    class Screener:
+        day = DAY
+        status = Status()
+
+    monkeypatch.setattr(screener_minute, "get_minute_screener", lambda: Screener())
+    src = LiveScreenerSource()
+    assert src.ready(DAY) is False
+    Screener.status.baselines_ready = True
+    assert src.ready(DAY) is True and src.ready(DAY + timedelta(days=1)) is False

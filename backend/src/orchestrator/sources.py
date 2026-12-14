@@ -137,6 +137,15 @@ class LiveScreenerSource:
 
     name = "live"
 
+    def ready(self, day: date) -> bool:
+        """Whether the Screener has loaded the day's minutes so far for every stock. Started after
+        the open it loads them one stock at a time at the broker's history rate; a choice made
+        before then would rank only the stocks loaded first (seen 2026-12-14: ten names from A)."""
+        from src.orchestration.screener_minute import get_minute_screener
+
+        screener = get_minute_screener()
+        return screener.day == day and screener.status.baselines_ready
+
     def symbols(self, day: date) -> list[str]:
         from src.orchestration.screener_minute import get_minute_screener
 
