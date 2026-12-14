@@ -242,6 +242,12 @@ async def measure_live_equity(
     rows = (await db.execute(select(LivePosition))).scalars().all()
     realized_net = sum(row.realized_pnl - row.costs_total for row in rows)
     open_rows = [row for row in rows if row.quantity != 0]
+    # The orchestrator's live trades (src.orchestrator.live): realized after costs at the broker's
+    # fills; an open one priced at the broker's quote, less what it cost to open.
+    from src.orchestrator.trading import live_account
+
+    book_realized, book_open = await live_account(db)
+    realized_net += book_realized
 
     if starting_capital is None or starting_capital <= 0:
         return EquitySample(
@@ -250,7 +256,7 @@ async def measure_live_equity(
             capital_base=None,
             realized_net=realized_net,
             unrealized=None,
-            open_positions=len(open_rows),
+            open_positions=len(open_rows) + len(book_open),
             unpriced_positions=0,
             price_source="none",
             note=(
@@ -267,6 +273,14 @@ async def measure_live_equity(
             unpriced += 1
             continue
         unrealized += (price - row.avg_cost) * row.quantity
+    for trade in book_open:
+        price = await quote(trade.symbol)
+        if price is None:
+            unpriced += 1
+            continue
+        sign = 1 if trade.side == "buy" else -1
+        unrealized += (price - trade.entry_price) * trade.quantity * sign - trade.costs
+    open_rows_count = len(open_rows) + len(book_open)
 
     if unpriced:
         return EquitySample(
@@ -275,7 +289,7 @@ async def measure_live_equity(
             capital_base=starting_capital,
             realized_net=realized_net,
             unrealized=None,
-            open_positions=len(open_rows),
+            open_positions=open_rows_count,
             unpriced_positions=unpriced,
             price_source="real",
             note=f"{unpriced} open live position(s) could not be priced, so the equity is unknown",
@@ -286,7 +300,7 @@ async def measure_live_equity(
         capital_base=starting_capital,
         realized_net=realized_net,
         unrealized=unrealized,
-        open_positions=len(open_rows),
+        open_positions=open_rows_count,
         unpriced_positions=0,
         price_source="real",
         note=None,

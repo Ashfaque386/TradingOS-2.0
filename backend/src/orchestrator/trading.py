@@ -191,6 +191,11 @@ def ticket_said(ticket: Any) -> tuple[str, str]:
     if status == "submitted":
         how = "on live autonomy" if ticket.autonomous else f"approved by {ticket.decided_by}"
         return "submitted", f"Sent to {ticket.broker_name} ({how}): {words}"
+    if status == "dry_run":
+        quote = f" at a quote of ₹{ticket.quote_price:,.2f}" if ticket.quote_price else ""
+        return "dry_run", (
+            f"Dry run, not sent: every check before the broker passed{quote}. {words}"
+        )
     if status == "declined":
         return "declined", f"Declined by {ticket.decided_by}, not sent: {words}"
     if status == "expired":
@@ -213,6 +218,28 @@ def entry_slot(at: datetime) -> int:
     """The last complete 5-minute bar at `at`: the Time Machine's entry bar."""
     minutes = (at.hour * 60 + at.minute) - (NSE.opens.hour * 60 + NSE.opens.minute)
     return max(0, minutes // NSE.bar_minutes - 1)
+
+
+def daily_returns(bars: Sequence[Bar]) -> Any:
+    """Each session's close-to-close return, by day: what the correlation constraint compares."""
+    import pandas as pd
+
+    last: dict[date, float] = {}
+    for b in sorted(bars, key=lambda x: x.start):
+        last[b.start.date()] = b.close
+    closes = pd.Series([last[d] for d in sorted(last)], index=pd.to_datetime(sorted(last)))
+    return closes.pct_change().dropna()
+
+
+@dataclass(frozen=True)
+class SeriesBenchmark:
+    """NIFTY's daily returns from its own kept sessions (src.engine.risk.correlation_constraint's
+    benchmark provider)."""
+
+    returns: Any
+
+    def daily_returns(self) -> Any:
+        return self.returns
 
 
 def daily_closes(bars: Sequence[Bar]) -> list[float]:
@@ -293,6 +320,23 @@ class Trader:
             book.history[symbol] = bars
         return bars
 
+    async def _nifty_history(self) -> list[Bar]:
+        """NIFTY's past sessions, for the correlation constraint: read once a day."""
+        book = self.book
+        assert book is not None
+        if "NIFTY" not in book.history and self._history_source is not None:
+            raw = await asyncio.to_thread(
+                self._history_source.history, book.day, ["NIFTY"], HISTORY_SESSIONS
+            )
+            book.history["NIFTY"] = aggregate(raw.get("NIFTY", []), NSE)
+        return book.history.get("NIFTY", [])
+
+    @property
+    def broker_path(self) -> bool:
+        """Live mode, or a dry run of it: orders become tickets for the broker (a dry run's are
+        checked in full and never sent)."""
+        return self.mode in ("live", "dry_run")
+
     def _db(self) -> Any:
         """A session, or (not persisting) one that keeps nothing."""
         return self.session_factory() if self.persist else _NoSession()
@@ -339,7 +383,7 @@ class Trader:
                 capital=float(row.details.get("capital") or 0.0),
             )  # fmt: skip
             resumed += 1
-        if self.mode == "live":
+        if self.broker_path:
             await self._resume_tickets()
         return resumed
 
@@ -668,6 +712,13 @@ class Trader:
             if position.kind == "option":
                 extra["option_legs"] = self._grounded(position, quantity)
             symbol = signal.symbol if position.kind == "equity" else position.contract
+            if signal.symbol not in dv.INDICES:
+                # the correlation constraint: the stock's last daily returns against NIFTY's
+                stock = daily_returns(book.history.get(signal.symbol, []))
+                nifty = daily_returns(await self._nifty_history())
+                if len(stock) and len(nifty):
+                    extra["recent_returns"] = stock
+                    extra["benchmark"] = SeriesBenchmark(nifty)
             blocked = await self._gate(
                 symbol, signal.side, quantity, value0 if value0 > 0 else plan.entry, lim.capital,
                 **extra,
@@ -676,8 +727,8 @@ class Trader:
                 say("risk", "blocked", f"The risk gate refused it: {blocked}", "risk-manager")
                 return out
 
-        # 8 (live mode). a ticket for the broker instead of a paper fill
-        if self.mode == "live":
+        # 8 (live mode, or a dry run of it). a ticket for the broker instead of a paper fill
+        if self.broker_path:
             from src.orchestrator import live
 
             if position.kind != "equity":
@@ -689,7 +740,8 @@ class Trader:
                     "execution-agent",
                 )
                 return out
-            autonomous = get_settings().orchestrator_live_autonomy == "on"
+            dry_run = self.mode == "dry_run"
+            autonomous = dry_run or get_settings().orchestrator_live_autonomy == "on"
             ticket_plan = {
                 "entry": plan.entry, "stop": plan.stop, "target": plan.target,
                 "reference": plan.entry, "risk_fingerprint": verdict["fingerprint"],
@@ -704,6 +756,7 @@ class Trader:
                     live.Entry(
                         book.day, self.run_id, signal.symbol, signal.side, quantity,
                         self._ticket_words(signal, plan, quantity, max_loss, label), ticket_plan,
+                        dry_run=dry_run,
                     ),
                     autonomous=autonomous,
                 )  # fmt: skip
@@ -712,7 +765,9 @@ class Trader:
                 risk_budget.PlacedToday(order.symbol, order.side, "entry", round(max_loss, 2))
             )
             if autonomous:
-                ticket = await live.submit(self.session_factory, ticket.id, self.adapter_factory())
+                ticket = await live.submit(
+                    self.session_factory, ticket.id, self.adapter_factory(), dry_run=dry_run
+                )
             book.tickets[ticket.id] = ticket.status
             verdict_word, words = ticket_said(ticket)
             say(
@@ -823,7 +878,7 @@ class Trader:
             # stop's distance past the plan, src.orchestrator.live), where the risk gate's house
             # limit judges it
             pct = lim.max_position_pct
-            if self.mode == "live" and plan.entry > 0:
+            if self.broker_path and plan.entry > 0:
                 pct *= plan.entry / (plan.entry + abs(plan.entry - plan.stop) / 2)
             limits = budget.BudgetLimits(
                 budget=lim.capital,
@@ -1004,6 +1059,8 @@ class Trader:
         position_value: float | None = None,
         reference_price: float | None = None,
         option_legs: list[Any] | None = None,
+        recent_returns: Any = None,
+        benchmark: Any = None,
     ) -> str | None:
         """The risk gate's answer: None when it passes, the reason when it refuses."""
         from src.orchestration.kill_switch import KillSwitchTrippedError
@@ -1013,7 +1070,7 @@ class Trader:
             async with self.session_factory() as db:
                 await create_order_intent(
                     db,
-                    mode="live" if self.mode == "live" else "paper",
+                    mode="live" if self.broker_path else "paper",
                     symbol=symbol,
                     side=side,
                     quantity=quantity,
@@ -1026,9 +1083,12 @@ class Trader:
                     regulatory_provider=_REGULATORY,
                     option_legs=option_legs,
                     stop_loss_exit=stop_exit,
+                    recent_returns=recent_returns,
+                    benchmark_provider=benchmark,
+                    correlation_threshold=get_settings().orchestrator_max_correlation,
                 )
         except KillSwitchTrippedError:
-            return f"the {'live' if self.mode == 'live' else 'paper'} kill switch is tripped"
+            return f"the {'live' if self.broker_path else 'paper'} kill switch is tripped"
         except OrderIntentRejectedError as exc:
             return "; ".join(getattr(exc, "reasons", []) or [str(exc)])
         return None
@@ -1042,7 +1102,7 @@ class Trader:
         if book is None:
             return []
         out: list[Decision] = []
-        if self.mode == "live":
+        if self.broker_path:
             out += await self._live_sync(now, st)
         for symbol, trade in list(book.open.items()):
             if trade.exiting is not None:
@@ -1078,7 +1138,7 @@ class Trader:
                     if mark is not None:
                         out += self._move_alert(trade, mark, now, st)
                 continue
-            if self.mode == "live":
+            if self.broker_path:
                 out += await self._live_exit(trade, exit_price, reason, now, st)
                 continue
             if self.mode != "replay":
@@ -1150,7 +1210,7 @@ class Trader:
         for symbol, trade in list(book.open.items()):
             bars = source.minute_bars(book.day, symbol, now)
             price = bars[-1].close if bars else trade.entry
-            if self.mode == "live":
+            if self.broker_path:
                 if trade.exiting is None:
                     out += await self._live_exit(trade, price, "session_end", now, st)
                 continue
@@ -1175,7 +1235,9 @@ class Trader:
         out: list[Decision] = []
         for t in await live.tickets_for(self.session_factory, book.day):
             if t.status == "approved":
-                t = await live.submit(self.session_factory, t.id, adapter)
+                t = await live.submit(
+                    self.session_factory, t.id, adapter, dry_run=self.mode == "dry_run"
+                )
             if book.tickets.get(t.id) == t.status:
                 continue
             book.tickets[t.id] = t.status
@@ -1489,12 +1551,25 @@ class _NoSession:
 async def paper_account(db: AsyncSession) -> tuple[float, float, list[OrchestratorTrade]]:
     """The playbooks' paper account for the kill switch (src.orchestration.equity): its capital
     (once it has traded on paper at all), what it has realized after costs, and its open trades."""
-    rows = (
-        (await db.execute(select(OrchestratorTrade).where(OrchestratorTrade.mode == "paper")))
-        .scalars()
-        .all()
-    )
+    rows = await _trades_in(db, "paper")
     if not rows:
         return 0.0, 0.0, []
     realized = sum((r.net_pnl or 0.0) for r in rows if r.status == "closed")
     return get_settings().orchestrator_capital, realized, [r for r in rows if r.status == "open"]
+
+
+async def live_account(db: AsyncSession) -> tuple[float, list[OrchestratorTrade]]:
+    """The playbooks' live trades for the live kill switch: what they realized after costs at the
+    broker's fills, and the open ones. The live account's capital is the operator's live starting
+    capital, measured once for the whole account."""
+    rows = await _trades_in(db, "live")
+    realized = sum((r.net_pnl or 0.0) for r in rows if r.status == "closed")
+    return realized, [r for r in rows if r.status == "open"]
+
+
+async def _trades_in(db: AsyncSession, mode: str) -> list[OrchestratorTrade]:
+    return list(
+        (await db.execute(select(OrchestratorTrade).where(OrchestratorTrade.mode == mode)))
+        .scalars()
+        .all()
+    )

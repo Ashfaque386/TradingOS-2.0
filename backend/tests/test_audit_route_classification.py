@@ -190,6 +190,10 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("PUT", "/settings/operating-values/{key}"): (S, "saves an operating value"),
     ("PUT", "/orchestrator/control"): (S, "saves the orchestrator's on/off operating value"),
     ("POST", "/orchestrator/replays"): (N, "plays a recorded session: a new run each time"),
+    ("POST", "/orchestrator/go-live/sign-off"): (
+        X,
+        "tests/test_orchestrator_safety.py::test_live_mode_needs_the_gate_and_another_persons_sign_off",
+    ),
     ("POST", "/orchestrator/live-orders/{ticket_id}/approve"): (
         X,
         "tests/test_orchestrator_live.py::test_the_api_lists_approves_by_its_words_and_declines",

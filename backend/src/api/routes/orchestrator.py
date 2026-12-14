@@ -13,7 +13,8 @@ exact words, or declines it. An approved entry is sent to the broker in the same
 """
 
 import uuid
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -63,6 +64,11 @@ register_policy("GET", "/api/v1/orchestrator/decisions", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/trades", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/reports", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/pnl", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/go-live", roles=list(Role))
+register_policy(
+    "POST", "/api/v1/orchestrator/go-live/sign-off",
+    roles=[Role.SYSTEM_ADMINISTRATOR, Role.RISK_MANAGER],
+)  # fmt: skip
 register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
@@ -459,3 +465,52 @@ async def decline_live_order(
 ) -> LiveOrderResponse:
     """A no to a waiting live entry: it is never sent."""
     return _live_order(await _decide(ticket_id, user, approve=False, words=""))
+
+
+# ---- the go-live gate (one pipeline, stage B)
+
+
+@router.get("/go-live")
+async def go_live_readiness(
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role),
+) -> dict[str, Any]:
+    """Whether "Trade on" may be set to live: the gate's evidence and checks, and the sign-off."""
+    from src.orchestrator import go_live
+
+    found, result = await go_live.readiness(db)
+    sign_off = await go_live.latest_sign_off(db)
+    body = go_live.as_dict(found, result)
+    body["sign_off"] = (
+        None
+        if sign_off is None
+        else {
+            "id": str(sign_off.id), "status": sign_off.status.value,
+            "requested_at": _ist(sign_off.created_at), "decided_at": _ist(sign_off.decided_at),
+            "problem": go_live.sign_off_problem(sign_off, datetime.now(UTC)),
+        }
+    )  # fmt: skip
+    body["live_allowed"] = not await go_live.live_refused(db)
+    return body
+
+
+@router.post("/go-live/sign-off", status_code=201)
+async def request_go_live_sign_off(
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_role),
+) -> dict[str, Any]:
+    """Asks for the go-live sign-off, when the gate passes. Another administrator or risk manager
+    approves it in Mission Control's sign-off queue."""
+    from src.orchestrator import go_live
+
+    try:
+        request = await go_live.request_sign_off(db, requested_by=str(user.id))
+    except go_live.SignOffRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.reason) from exc
+    await write_audit_entry(
+        db, actor=user.email, action="orchestrator.go_live_sign_off_requested",
+        entity_type="approval_request", entity_id=str(request.id),
+        details={"reason": request.reason},
+    )  # fmt: skip
+    await db.commit()
+    return {"id": str(request.id), "status": request.status.value, "reason": request.reason}

@@ -431,6 +431,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/orchestrator/go-live": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/orchestrator/lanes": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -952,6 +958,10 @@
   ],
   "POST /api/v1/orchestration/runs/{run_id}/retry": [
     "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/orchestrator/go-live/sign-off": [
     "RiskManager",
     "SystemAdministrator"
   ],

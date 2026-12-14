@@ -18,6 +18,7 @@ TICKET_STATUSES = (
     "failed",  # refused before the broker: a stale quote, the price moved, the kill switch...
     "expired",
     "declined",  # a person said no
+    "dry_run",  # a dry run: every check passed; never sent
 )
 
 

@@ -17,7 +17,9 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import get_settings
 from src.models.risk_limit import RiskLimit, RiskLimitChangeRequest, RiskLimitChangeStatus
+from src.orchestration.risk_limit_catalog import limit_spec
 
 __all__ = [
     "NoSuchRiskLimitChangeError",
@@ -26,9 +28,11 @@ __all__ = [
     "RiskLimitChangeNotStagedError",
     "SelfConfirmationNotAllowedError",
     "apply_risk_limit_change",
+    "apply_stored_limits",
     "confirm_risk_limit_change",
     "get_effective_risk_limit",
     "reject_risk_limit_change",
+    "set_engine_value",
     "stage_risk_limit_change",
 ]
 
@@ -136,7 +140,24 @@ async def apply_risk_limit_change(
 
     await db.commit()
     await db.refresh(change)
+    set_engine_value(change.limit_name, change.proposed_value)
     return change
+
+
+def set_engine_value(name: str, value: float) -> bool:
+    """A limit the engine reads from its settings (the orchestrator's money limits) takes the
+    applied value at once. Returns whether there was one to set."""
+    spec = limit_spec(name)
+    if spec is None or spec.setting is None:
+        return False
+    setattr(get_settings(), spec.setting, float(value))
+    return True
+
+
+async def apply_stored_limits(db: AsyncSession) -> list[str]:
+    """At startup: every applied limit the engine reads from its settings, onto them."""
+    rows = (await db.execute(select(RiskLimit.name, RiskLimit.value))).all()
+    return [name for name, value in rows if set_engine_value(name, value)]
 
 
 async def reject_risk_limit_change(

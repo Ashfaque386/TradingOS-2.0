@@ -341,11 +341,13 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "orchestrator_mode",
         "orchestrator",
         "Trade on",
-        "Paper, or live through the broker. Live: stocks only (futures and options stay on "
-        "paper), each entry waits for a yes that names it unless live autonomy is on. Read when a "
-        "session starts: a change during one takes effect the next session.",
+        "Paper; a dry run of live (every check against the broker, nothing sent); or live "
+        "through the broker. Live: stocks only (futures and options stay on paper), each entry "
+        "waits for a yes that names it unless live autonomy is on, and only after the go-live "
+        "gate passes and is signed off. Read when a session starts: a change during one takes "
+        "effect the next session.",
         "choice",
-        choices=("paper", "live"),
+        choices=("paper", "dry_run", "live"),
     ),
     OperatingValue(
         "orchestrator_live_autonomy",
@@ -385,38 +387,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "setups are only noted.",
         "choice",
         choices=("on", "off"),
-    ),
-    OperatingValue(
-        "orchestrator_capital",
-        "orchestrator",
-        "Playbooks' paper capital",
-        "The paper account the playbooks trade. It joins the paper account the kill switch "
-        "measures from the first trade on.",
-        "number",
-        unit="₹",
-        minimum=10_000.0,
-        maximum=1e10,
-    ),
-    OperatingValue(
-        "orchestrator_max_loss_per_trade",
-        "orchestrator",
-        "Most a trade may lose",
-        "The loss at the stop, costs included. A trade is sized so it cannot lose more.",
-        "number",
-        unit="₹",
-        minimum=100.0,
-        maximum=1e8,
-    ),
-    OperatingValue(
-        "orchestrator_max_daily_loss",
-        "orchestrator",
-        "Most a day may lose",
-        "The losses at the stops of the day's entries together. No new entry once it is used up; "
-        "exits are never blocked by it.",
-        "number",
-        unit="₹",
-        minimum=100.0,
-        maximum=1e9,
     ),
     OperatingValue(
         "orchestrator_max_trades_per_day",
@@ -479,18 +449,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=300.0,
     ),
     OperatingValue(
-        "orchestrator_max_position_pct",
-        "orchestrator",
-        "Largest position",
-        "The most one trade may hold, as a share of the playbooks' capital: a stock or a future at "
-        "its full value (a future's whole contract, not its margin), an option structure at what "
-        "it can lose.",
-        "number",
-        unit="%",
-        minimum=1.0,
-        maximum=100.0,
-    ),
-    OperatingValue(
         "orchestrator_futures_margin_pct",
         "orchestrator",
         "Futures margin",
@@ -511,6 +469,16 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         unit="%",
         minimum=0.1,
         maximum=20.0,
+    ),
+    OperatingValue(
+        "orchestrator_max_correlation",
+        "orchestrator",
+        "Most a stock may follow NIFTY",
+        "The risk gate refuses an entry whose stock's last daily returns follow NIFTY's more "
+        "closely than this correlation (1 is in lock-step). Index trades are not checked.",
+        "number",
+        minimum=0.5,
+        maximum=1.0,
     ),
     OperatingValue(
         "orchestrator_research",

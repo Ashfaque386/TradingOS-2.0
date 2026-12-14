@@ -1,5 +1,6 @@
 'use client'
 
+import { GoLivePanel } from '@/components/settings/go-live-panel'
 import { useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { useAuth } from '@/components/auth/auth-provider'
@@ -187,6 +188,7 @@ export function OperatingValuesSection() {
             </ul>
           </section>
         ))}
+      {data && <GoLivePanel />}
     </div>
   )
 }

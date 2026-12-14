@@ -23,7 +23,9 @@ class OrchestratorDecision(Base):
 
     __tablename__ = "orchestrator_decisions"
     __table_args__ = (
-        CheckConstraint("mode IN ('paper','live','replay')", name="ck_orchestrator_decisions_mode"),
+        CheckConstraint(
+            "mode IN ('paper','live','dry_run','replay')", name="ck_orchestrator_decisions_mode"
+        ),
         Index("ix_orchestrator_decisions_at", "at"),
         Index("ix_orchestrator_decisions_run_id", "run_id"),
     )

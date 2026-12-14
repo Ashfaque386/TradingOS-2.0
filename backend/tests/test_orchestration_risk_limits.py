@@ -16,8 +16,10 @@ from src.orchestration.risk_limits import (
     RiskLimitChangeNotStagedError,
     SelfConfirmationNotAllowedError,
     apply_risk_limit_change,
+    apply_stored_limits,
     confirm_risk_limit_change,
     get_effective_risk_limit,
+    set_engine_value,
     stage_risk_limit_change,
 )
 
@@ -300,3 +302,58 @@ async def test_rejecting_a_change_that_does_not_exist_names_it(db_session_factor
             await reject_risk_limit_change(db, missing, rejected_by="user-a")
 
     assert raised.value.change_id == missing
+
+
+# ---- the limits the engine reads from its settings: the orchestrator's money limits (stage B)
+
+
+@pytest.fixture
+def money(monkeypatch):
+    from src.core.config import get_settings
+
+    s = get_settings()
+    for name, value in (
+        ("orchestrator_capital", 500_000.0),
+        ("orchestrator_max_loss_per_trade", 2_500.0),
+    ):
+        monkeypatch.setattr(s, name, value)
+    return s
+
+
+def test_a_settings_backed_limit_reaches_the_engine_as_a_number(money):
+    assert set_engine_value("orchestrator_capital", 600_000) is True
+    assert money.orchestrator_capital == 600_000.0 and isinstance(money.orchestrator_capital, float)
+
+
+def test_a_limit_read_from_the_table_or_unknown_sets_nothing(money):
+    assert set_engine_value("max_drawdown_pct", 20.0) is False
+    assert set_engine_value("no_such_limit", 1.0) is False
+    assert not hasattr(money, "max_drawdown_pct") and money.orchestrator_capital == 500_000.0
+
+
+async def test_applying_a_money_limit_sets_the_engine_at_once(db_session_factory, money):
+    async with db_session_factory() as db:
+        change = await stage_risk_limit_change(
+            db, limit_name="orchestrator_max_loss_per_trade", proposed_value=1_500.0, staged_by="a"
+        )
+        await confirm_risk_limit_change(db, change.id, confirmed_by="b")
+        assert money.orchestrator_max_loss_per_trade == 2_500.0
+        await apply_risk_limit_change(db, change.id, applied_by="b")
+    assert money.orchestrator_max_loss_per_trade == 1_500.0
+
+
+async def test_startup_applies_only_the_settings_backed_limits(db_session_factory, money):
+    async with db_session_factory() as db:
+        db.add_all([
+            RiskLimit(name="orchestrator_capital", value=750_000.0, updated_by="x"),
+            RiskLimit(name="max_drawdown_pct", value=12.0, updated_by="x"),
+        ])  # fmt: skip
+        await db.commit()
+        assert await apply_stored_limits(db) == ["orchestrator_capital"]
+    assert money.orchestrator_capital == 750_000.0
+
+
+async def test_startup_with_nothing_applied_changes_nothing(db_session_factory, money):
+    async with db_session_factory() as db:
+        assert await apply_stored_limits(db) == []
+    assert money.orchestrator_capital == 500_000.0

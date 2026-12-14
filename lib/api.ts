@@ -3258,6 +3258,26 @@ export interface OrchestratorPnl {
   open_net: number
   marked_at: string | null
 }
+/** The go-live gate for the orchestrator (backend/src/orchestrator/go_live.py, one pipeline stage B). */
+export interface GoLiveState {
+  eligible: boolean
+  checks: Record<string, boolean>
+  reasons: string[]
+  trades: number
+  calendar_days: number
+  clean_dry_run_days: number
+  win_rate: number | null
+  research_win_rate: number | null
+  excluded_modelled: number
+  first_trade_day: string | null
+  dry_run_days: number
+  dry_run_failed_days: number
+  notes: string[]
+  sign_off: { id: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string | null; decided_at: string | null; problem: string | null } | null
+  live_allowed: boolean
+}
+export const getGoLive = () => apiGet<GoLiveState>('/api/v1/orchestrator/go-live')
+export const requestGoLiveSignOff = () => apiPost<{ id: string; status: string; reason: string }>('/api/v1/orchestrator/go-live/sign-off', {})
 export const getOrchestratorPnl = (mode?: TradeMode) =>
   apiGet<OrchestratorPnl>(`/api/v1/orchestrator/pnl${mode ? `?mode=${mode}` : ''}`)
 // ---- The off-day research (backend/src/orchestrator/research.py, Phase 6) ----

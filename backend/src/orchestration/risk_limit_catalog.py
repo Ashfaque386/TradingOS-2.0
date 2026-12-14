@@ -25,6 +25,9 @@ class RiskLimitSpec:
     maximum: float
     # False: nothing reads this limit yet, so changing it changes nothing. Said, not hidden.
     enforced: bool
+    # The Settings field the applied value is set on (src.core.config), for a limit the engine
+    # reads from its settings: the orchestrator's money limits. None: read from the table.
+    setting: str | None = None
 
 
 RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
@@ -40,6 +43,61 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         minimum=0.5,
         maximum=100.0,
         enforced=True,
+    ),
+    RiskLimitSpec(
+        name="orchestrator_capital",
+        label="Playbooks' capital",
+        description=(
+            "The account the orchestrator's playbooks trade, paper or live: positions and the "
+            "position cap are measured against it."
+        ),
+        unit="₹",
+        default=500_000.0,
+        minimum=10_000.0,
+        maximum=1e10,
+        enforced=True,
+        setting="orchestrator_capital",
+    ),
+    RiskLimitSpec(
+        name="orchestrator_max_loss_per_trade",
+        label="Most a trade may lose",
+        description=(
+            "The loss at the stop, costs included. A trade is sized so it cannot lose more."
+        ),
+        unit="₹",
+        default=2_500.0,
+        minimum=100.0,
+        maximum=1e8,
+        enforced=True,
+        setting="orchestrator_max_loss_per_trade",
+    ),
+    RiskLimitSpec(
+        name="orchestrator_max_daily_loss",
+        label="Most a day may lose",
+        description=(
+            "The losses at the stops of the day's entries together. No new entry once it is used "
+            "up; exits are never blocked by it."
+        ),
+        unit="₹",
+        default=7_500.0,
+        minimum=100.0,
+        maximum=1e9,
+        enforced=True,
+        setting="orchestrator_max_daily_loss",
+    ),
+    RiskLimitSpec(
+        name="orchestrator_max_position_pct",
+        label="Largest position",
+        description=(
+            "The most one trade may hold, as a share of the playbooks' capital: a stock or a "
+            "future at its full value, an option structure at what it can lose."
+        ),
+        unit="%",
+        default=10.0,
+        minimum=1.0,
+        maximum=100.0,
+        enforced=True,
+        setting="orchestrator_max_position_pct",
     ),
     RiskLimitSpec(
         name=WS_LATENCY_LIMIT,

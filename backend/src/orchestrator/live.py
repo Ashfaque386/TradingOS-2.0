@@ -12,6 +12,10 @@ Then, instead of a paper fill, the order becomes a ticket here:
 - an **exit** (its stop, its target, the flat-by time, the session's end) carries the yes its entry
   was given and goes at once: a stop never waits for a person.
 
+A **dry run** (`orchestrator_mode = dry_run`) runs the same path with no person's yes, and `submit`
+stops just before the order: every check passes or the ticket says which failed, and nothing is
+sent (`dry_run`). Its days are the go-live gate's dry-run evidence (src.orchestrator.go_live).
+
 Sending a ticket (`submit`) is the only place the orchestrator reaches a broker. Right before the
 order it checks, in this order: the ticket is the order that was approved (its fingerprint, worked
 out again from what it holds); a broker is connected; a fresh quote the exchange stamped today; for
@@ -53,6 +57,7 @@ logger = structlog.get_logger(__name__)
 
 ACTOR = "orchestrator"
 AUTONOMOUS = "orchestrator (live autonomy)"
+DRY_RUN = "orchestrator (dry run)"
 PRODUCT = "MIS"  # intraday: the playbooks are flat by 15:10
 # Words that say yes without naming anything: never a yes to a live order.
 VAGUE = frozenset(
@@ -126,6 +131,7 @@ class Entry:
     quantity: int
     words: str
     plan: dict[str, Any]
+    dry_run: bool = False
 
 
 async def open_entry(db: AsyncSession, entry: Entry, *, autonomous: bool) -> OrchestratorLiveOrder:
@@ -154,7 +160,7 @@ async def open_entry(db: AsyncSession, entry: Entry, *, autonomous: bool) -> Orc
         plan=entry.plan,
         created_at=now,
         expires_at=now + timedelta(seconds=get_settings().orchestrator_ticket_seconds),
-        decided_by=AUTONOMOUS if autonomous else None,
+        decided_by=(DRY_RUN if entry.dry_run else AUTONOMOUS) if autonomous else None,
         decided_at=now if autonomous else None,
     )
     db.add(ticket)
@@ -284,9 +290,12 @@ async def submit(
     session_factory: async_sessionmaker[AsyncSession],
     ticket_id: uuid.UUID,
     adapter: BrokerAdapter | None,
+    *,
+    dry_run: bool = False,
 ) -> OrchestratorLiveOrder:
     """Sends an approved ticket to the broker, or says why not. The only broker call the
-    orchestrator makes to place an order."""
+    orchestrator makes to place an order. A dry run makes every check and stops before the order:
+    the ticket ends `dry_run`, and nothing is sent."""
     from src.orchestration.kill_switch import KillSwitchTrippedError
     from src.orchestration.risk_gate import OrderIntentRejectedError, create_order_intent
 
@@ -296,6 +305,8 @@ async def submit(
             raise TicketRefused(404, "No such live order.")
         if ticket.status != "approved":
             return ticket
+        if ticket.decided_by == DRY_RUN:
+            dry_run = True  # a dry run's ticket is never sent, whoever asks
         again = fingerprint(
             day=ticket.day, kind=ticket.kind, symbol=ticket.symbol, side=ticket.side,
             quantity=ticket.quantity, product=ticket.product, plan=ticket.plan,
@@ -369,6 +380,15 @@ async def submit(
             return ticket
         except OrderIntentRejectedError as exc:
             await _fail(db, ticket, "the risk gate refused it: " + "; ".join(exc.reasons))
+            return ticket
+        if dry_run:
+            ticket.status = "dry_run"
+            await write_audit_entry(
+                db, actor=ACTOR, action="orchestrator.live_order_dry_run",
+                entity_type="orchestrator_live_order", entity_id=str(ticket.id),
+                details=_audit_details(ticket, broker=adapter.broker_name, quote=price),
+            )  # fmt: skip
+            await db.commit()
             return ticket
         try:
             result = await adapter.place_order(

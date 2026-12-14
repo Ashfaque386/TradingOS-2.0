@@ -140,7 +140,13 @@ async def test_the_catalog_lists_the_limits_with_what_is_in_force(client, make_u
     resp = await client.get("/api/v1/risk-limits/catalog", headers=headers)
 
     entries = {e["name"]: e for e in resp.json()}
-    assert set(entries) == {"max_drawdown_pct", "ws_latency_ms"}
+    assert set(entries) == {
+        "max_drawdown_pct", "ws_latency_ms", "orchestrator_capital",
+        "orchestrator_max_loss_per_trade", "orchestrator_max_daily_loss",
+        "orchestrator_max_position_pct",
+    }  # fmt: skip
+    assert entries["orchestrator_max_loss_per_trade"]["enforced"] is True
+    assert entries["orchestrator_max_loss_per_trade"]["unit"] == "₹"
     drawdown = entries["max_drawdown_pct"]
     assert drawdown["enforced"] is True
     assert (drawdown["default"], drawdown["effective"], drawdown["applied"]) == (15.0, 15.0, False)

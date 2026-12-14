@@ -1395,6 +1395,14 @@
     .journal-when, .journal-what, .journal-out, .journal-r { grid-column: 1 / -1; }
   }
 
+  /* The go-live gate (components/settings/go-live-panel.tsx) */
+  .go-live-checks { list-style: none; margin: .6rem 0; padding: 0; display: grid; gap: .4rem; }
+  .go-live-checks li { display: grid; grid-template-columns: 5.5rem 1fr; gap: .1rem .7rem; align-items: baseline; }
+  .go-live-checks span { grid-row: span 2; font-size: .78rem; font-weight: 600; color: var(--muted-foreground); }
+  .go-live-checks li[data-pass="true"] span { color: var(--success, var(--foreground)); }
+  .go-live-checks small { color: var(--muted-foreground); font-size: .8rem; }
+  .go-live-status { margin: .6rem 0; font-weight: 600; }
+
   /* Live orders on Today (components/today/live-orders.tsx) */
   .today-live-orders { border: 1px solid var(--primary); border-radius: .8rem; padding: .9rem 1rem; }
   .live-waiting, .live-done { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }

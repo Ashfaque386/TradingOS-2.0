@@ -188,6 +188,29 @@ the day's tickets are read back, and an open trade whose exit is at the broker i
 
 The first live session stays the operator's to run (`docs/runbooks/first-session.md`).
 
+## Safety before live (one pipeline, stage B)
+
+- **Dry run.** "Trade on" = dry run runs the live path in full with no person's yes: each ticket
+  goes through every check `submit` makes against the broker (a fresh quote, the price against
+  the plan, margin, the live risk gate) and stops before the order (`dry_run`; a dry run's ticket
+  is never sent, whoever asks). Nothing opens: there is no fill.
+- **The go-live gate** (`backend/src/orchestrator/go_live.py`). "Trade on" = live is refused, with
+  the reasons, until the gate passes on the orchestrator's own record: 30 closed paper trades on
+  real prices, 21 days since the first, a win rate within 20 points of the latest research study's,
+  10 clean dry-run days in a row (a day with a dry-run ticket that passed every check and none
+  refused for the system's own reason: no broker, an unreadable quote or margin, a changed ticket,
+  the broker refusing). Then an administrator or a risk manager asks for the sign-off (Settings >
+  Operating values, "Go-live gate") and someone else of those roles approves it in Mission
+  Control's sign-off queue. A sign-off is good for seven days.
+- **The live kill switch** measures the orchestrator's live trades too: realized after costs at
+  the broker's fills, open ones at the broker's quote (`orchestration/equity.py`).
+- **Correlation.** The risk gate refuses an entry whose stock's last daily returns follow NIFTY's
+  more closely than `orchestrator_max_correlation` (0.85); index trades are not checked.
+- **Money limits under two people.** Capital, the most a trade and a day may lose, and the largest
+  position are risk limits now (Settings > Risk limits): one person stages a change, another
+  confirms it, and the applied value reaches the engine at once and after a restart. They are no
+  longer operating values.
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,

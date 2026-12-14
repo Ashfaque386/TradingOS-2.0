@@ -205,7 +205,7 @@ class Settings(BaseSettings):
     # or live (Phase 7), is read when a session starts. How many stocks it watches: the most
     # traded of the F&O universe in the session's first 15 minutes.
     orchestrator: Literal["on", "off"] = "off"
-    orchestrator_mode: Literal["paper", "live"] = "paper"
+    orchestrator_mode: Literal["paper", "dry_run", "live"] = "paper"
     # Phase 7: in live mode, an entry waits this long for a person's yes that names it, unless the
     # live autonomy switch is on (then the orchestrator sends what its checks passed by itself).
     orchestrator_live_autonomy: Literal["on", "off"] = "off"
@@ -235,6 +235,10 @@ class Settings(BaseSettings):
     # Phase 6: how far beyond an order block its stop sits, in ATR (a sweep's adds what this has
     # over 0.1); the research's variants try others.
     orchestrator_stop_buffer_atr: float = 0.1
+    # One pipeline, stage B: the correlation constraint in the risk gate. An entry whose stock's
+    # last daily returns follow NIFTY's more closely than this is refused (an index trade is not
+    # checked against itself).
+    orchestrator_max_correlation: float = 0.85
     # Phase 6: the off-day research study runs on its own (a day without a session, or after 19:00).
     orchestrator_research: Literal["on", "off"] = "on"
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock

@@ -110,6 +110,16 @@ async def set_operating_value(
         value = ops.validate(key, body.value)
     except ops.OperatingValueRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if key == "orchestrator_mode" and value == "live":
+        # live only on the go-live gate's evidence and a second person's sign-off
+        from src.orchestrator.go_live import live_refused
+
+        refused = await live_refused(db)
+        if refused:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Live is not allowed yet: " + "; ".join(refused) + ".",
+            )
     old = ops.current_value(key)
     await ops.save_value(db, key, value, updated_by=current_user.email)
     await write_audit_entry(
