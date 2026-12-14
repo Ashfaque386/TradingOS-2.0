@@ -358,11 +358,15 @@ class Trader:
         value0 = ins.entry_value(position, plan.entry, now)
         if position.kind != "equity":
             what = "modelled" if position.modelled else "from the broker"
+            if position.kind == "future":
+                way = "bought" if signal.side == "buy" else "sold"
+                price_words = f"{way} at {_rs(value0)}"
+            else:
+                price_words = f"{_rs(abs(value0))} a unit {'paid' if value0 >= 0 else 'taken in'}"
             say(
                 "instrument",
                 "chosen",
-                f"Traded as {position.contract}, lots of {position.lot_size}; "
-                f"{_rs(abs(value0))} a unit {'paid' if value0 >= 0 else 'taken in'} "
+                f"Traded as {position.contract}, lots of {position.lot_size}; {price_words} "
                 f"({what}). Prices: {position.price_source}.",
                 "options-strategy-agent",
                 kind=position.kind,

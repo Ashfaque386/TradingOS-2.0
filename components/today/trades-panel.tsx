@@ -79,7 +79,9 @@ export function TradesPanel({
               <p className="trades-what">
                 {PLAYBOOK_LABEL[t.playbook]}, {clock12(t.entry_at)}:{' '}
                 {derivative
-                  ? <>{tradeWhat(t)}{t.entry_value !== null && <>, ₹{inr(Math.abs(t.entry_value))} a unit {t.entry_value >= 0 ? 'paid' : 'taken in'}</>}</>
+                  ? <>{tradeWhat(t)}{t.entry_value !== null && (t.instrument === 'future'
+                      ? <>, {long ? 'bought' : 'sold'} at ₹{inr(t.entry_value)}</>
+                      : <>, ₹{inr(Math.abs(t.entry_value))} a unit {t.entry_value >= 0 ? 'paid' : 'taken in'}</>)}</>
                   : <>{long ? 'bought' : 'sold short'} {t.quantity} at ₹{inr(t.entry_price)}</>}
               </p>
               {t.modelled && t.price_source && <p className="trades-source">{t.price_source}</p>}
