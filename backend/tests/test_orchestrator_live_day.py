@@ -176,3 +176,53 @@ async def test_a_restart_mid_day_resumes_the_open_paper_trades(db_session_factor
     replay = Trader(db_session_factory, mode="replay", run_id=None)
     replay.start_day(DAY, {}, {})
     assert await replay.resume() == 0
+
+
+async def test_a_history_backfilled_later_is_read_again(db_session_factory, lenient):
+    """The day's history was read before the Screener's backfill: the odds read it again (at most
+    every 5 minutes) instead of skipping every setup for the rest of the day."""
+    from src.orchestrator.states import state_at
+    from src.orchestrator.trading import Trader
+    from tests.test_orchestrator_trading import a_signal, history, upco_source
+
+    source = upco_source([1001.0] * 30)
+    later = source.past
+    source.past = {}
+    trader = Trader(db_session_factory, mode="replay", run_id=None)
+    trader.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()}, {})
+    await trader.load_history(source, ["UPCO"])
+    assert trader.book.history["UPCO"] == []
+    source.past = later  # the backfill lands
+    out = await trader.consider(a_signal(), source.minute_bars(DAY, "UPCO", at(10, 0)),
+                                state_at(at(10, 0), regular_session(DAY)))  # fmt: skip
+    assert next(d for d in out if d.step == "odds").verdict == "pass"
+    calls = []
+    source.history = lambda *a: calls.append(a) or {"UPCO": history(1000.0)}  # type: ignore[method-assign]
+    await trader._history_for("UPCO", at(10, 1))
+    assert calls == []  # enough sessions now: not read again
+
+
+def test_the_live_history_takes_older_days_from_the_validation_download(tmp_path):
+    import json
+
+    from src.orchestrator.sources import load_history
+    from tests.test_orchestrator_trading import past_days, walk
+
+    live, validation = tmp_path / "screener", tmp_path / "screener-validation"
+    days = past_days(4)
+    for root, kept in ((validation, days[:3]), (live, days[2:])):
+        (root / "sessions").mkdir(parents=True)
+        for d in kept:
+            close = 1.0 if root == live else 2.0
+            rows = [[b.start.isoformat() + "+05:30", b.open, b.high, b.low, close, b.volume]
+                    for b in walk(d, 1000.0, 1, n=2)]  # fmt: skip
+            (root / "sessions" / f"{d.isoformat()}.json").write_text(
+                json.dumps({"bars": {"A": rows}})
+            )
+    got = load_history([live, validation], DAY, ["A"], sessions=4)
+    by_day = {}
+    for b in got["A"]:
+        by_day[b.start.date()] = b.close
+    assert sorted(by_day) == days
+    assert by_day[days[2]] == 1.0  # kept in both: the live store's
+    assert by_day[days[0]] == 2.0

@@ -39,31 +39,35 @@ HISTORY_SESSIONS = 30
 
 
 def load_history(
-    root: Path, day: date, symbols: Sequence[str], sessions: int = HISTORY_SESSIONS
+    root: Path | Sequence[Path],
+    day: date,
+    symbols: Sequence[str],
+    sessions: int = HISTORY_SESSIONS,
 ) -> dict[str, list[Bar]]:
     """The one-minute bars of `symbols` in the last `sessions` kept sessions before `day`, oldest
     first: the Time Machine's pool. Each session file holds every stock (and each index file both
-    indices), so a file is read once for all of them."""
+    indices), so a file is read once for all of them. Several stores: a day kept in more than
+    one is read from the first."""
     wanted = set(symbols)
     out: dict[str, list[Bar]] = {s: [] for s in symbols}
+    roots = [root] if isinstance(root, Path) else list(root)
     if not wanted:
         return out
     for sub in ("sessions", "index_sessions"):
-        folder = root / sub
-        if not folder.is_dir():
-            continue
-        days = []
-        for path in folder.glob("*.json"):
-            try:
-                d = date.fromisoformat(path.stem)
-            except ValueError:
+        found: dict[date, Path] = {}
+        for base in roots:
+            folder = base / sub
+            if not folder.is_dir():
                 continue
-            if d < day:
-                days.append(d)
-        for d in sorted(days)[-sessions:]:
-            payload: dict[str, Any] = json.loads(
-                (folder / f"{d.isoformat()}.json").read_text("utf-8")
-            )
+            for path in folder.glob("*.json"):
+                try:
+                    d = date.fromisoformat(path.stem)
+                except ValueError:
+                    continue
+                if d < day:
+                    found.setdefault(d, path)
+        for d in sorted(found)[-sessions:]:
+            payload: dict[str, Any] = json.loads(found[d].read_text("utf-8"))
             for symbol, rows in (payload.get("bars") or {}).items():
                 if symbol in wanted:
                     out[symbol].extend(_rows(rows))
@@ -168,7 +172,9 @@ class LiveScreenerSource:
         return _complete(bars, now)
 
     def history(self, day: date, symbols: Sequence[str], sessions: int) -> dict[str, list[Bar]]:
-        """From the minute Screener's own kept sessions (it keeps 25)."""
+        """From the minute Screener's own kept sessions (it keeps 25, and backfills 21), and,
+        for the days before those, the Screener validation download beside it."""
         from src.orchestration.screener_minute import default_store
 
-        return load_history(default_store().root, day, symbols, sessions)
+        root = default_store().root
+        return load_history([root, root.parent / "screener-validation"], day, symbols, sessions)

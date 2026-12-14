@@ -207,6 +207,8 @@ class Trader:
         self.overrides = dict(overrides or {})
         self.reader = reader
         self.book: Book | None = None
+        self._history_source: Any = None
+        self._history_tried: dict[str, datetime] = {}
 
     # ---- the day
 
@@ -217,13 +219,37 @@ class Trader:
         lots: Mapping[str, int] | None = None,
     ) -> None:
         self.book = Book(day=day, lists=lists, lots=dict(lots or {}))
+        self._history_tried = {}
 
     async def load_history(self, source: Any, symbols: Sequence[str]) -> None:
         assert self.book is not None
+        self._history_source = source
         raw = await asyncio.to_thread(
             source.history, self.book.day, list(symbols), HISTORY_SESSIONS
         )
         self.book.history = {s: aggregate(bars, NSE) for s, bars in raw.items()}
+
+    async def _history_for(self, symbol: str, now: datetime) -> list[Bar]:
+        """A stock's past sessions, read again when there are too few: on a live day the
+        Screener backfills them in the background, after the day's history was first read (seen
+        2026-12-14: every setup "only 0 full sessions" until a restart). At most every 5 minutes."""
+        book = self.book
+        assert book is not None
+        bars = book.history.get(symbol, [])
+        days = {b.start.date() for b in bars}
+        last = self._history_tried.get(symbol)
+        if (
+            len(days) < timemachine.MIN_SESSIONS
+            and self._history_source is not None
+            and (last is None or now - last >= timedelta(minutes=5))
+        ):
+            self._history_tried[symbol] = now
+            raw = await asyncio.to_thread(
+                self._history_source.history, book.day, [symbol], HISTORY_SESSIONS
+            )
+            bars = aggregate(raw.get(symbol, []), NSE)
+            book.history[symbol] = bars
+        return bars
 
     async def resume(self) -> int:
         """After a restart: the day's open paper trades back into the book, so they are managed and
@@ -449,7 +475,7 @@ class Trader:
         try:
             doc = await asyncio.to_thread(
                 timemachine.run,
-                [*book.history.get(signal.symbol, []), *aggregate(today, NSE)],
+                [*await self._history_for(signal.symbol, now), *aggregate(today, NSE)],
                 tm_plan,
                 market=NSE,
                 tick=TICK,
