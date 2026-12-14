@@ -57,11 +57,11 @@ export function PayoffChart({ summary, spot = null }: { summary: PayoffSummary; 
               x2={x(spot.price)}
               y1={PAD.top}
               y2={H - PAD.bottom}
-              stroke={spot.stale ? '#64748b' : '#22d3ee'}
+              stroke={spot.stale ? '#64748b' : 'var(--accent)'}
               strokeWidth="1.5"
               strokeDasharray={spot.stale ? '4 3' : undefined}
             />
-            <text x={x(spot.price)} y={PAD.top - 2} textAnchor="middle" fill={spot.stale ? 'var(--ink-slate)' : 'var(--ink-cyan-bright)'} fontSize="10" fontFamily="JetBrains Mono, monospace">
+            <text x={x(spot.price)} y={PAD.top - 2} textAnchor="middle" fill={spot.stale ? 'var(--ink-slate)' : 'var(--accent)'} fontSize="10" fontFamily="JetBrains Mono, monospace">
               {spot.stale ? 'last' : 'now'} {Math.round(spot.price)}
             </text>
           </g>

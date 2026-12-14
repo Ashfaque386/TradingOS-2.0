@@ -433,6 +433,19 @@ async def _outcomes(
         yield symbol, outcome
 
 
+# A made-up (synthetic) tick never replaces a real price younger than this: the demo walk is for
+# symbols nothing real prices, and a real quote must not be written over with an invented one (seen
+# 2026-12-14: the nightly browser run in market hours, a seeded real quote replaced by the walk).
+REAL_PRICE_WINS_SECONDS = 600.0
+
+
+async def _real_price_is_fresh(redis: Redis, symbol: str) -> bool:
+    latest = await get_latest_tick(redis, symbol)
+    if latest is None or latest.source == DataSource.SYNTHETIC:
+        return False
+    return (time.time() * 1000 - latest.timestamp_ms) / 1000 < REAL_PRICE_WINS_SECONDS
+
+
 async def publish_ticks_once(
     redis: Redis,
     source: TickSource,
@@ -470,6 +483,8 @@ async def publish_ticks_once(
         try:
             if isinstance(outcome, Exception):
                 raise outcome
+            if outcome.source == DataSource.SYNTHETIC and await _real_price_is_fresh(redis, symbol):
+                continue  # a real price stands; the walk does not overwrite it
             await publish_tick(redis, outcome, maxlen=maxlen, depth_ttl_seconds=depth_ttl_seconds)
         except QuoteRefusedError as refused:
             # Not a failure to back off from: ask again next cycle (see the error's docstring).

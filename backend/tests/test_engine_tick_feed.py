@@ -354,3 +354,36 @@ async def test_a_source_that_is_down_is_not_a_symbol_failure_and_sets_no_backoff
         await publish_ticks_once(redis_client, source, ["BODOWN"], backoff=backoff)
 
     assert backoff.remaining("BODOWN") == 0  # it is the source, not this symbol
+
+
+async def test_a_synthetic_tick_never_replaces_a_recent_real_price(redis_client):
+    """The demo walk prices what nothing real prices: a real quote younger than ten minutes stands;
+    an older one, or a synthetic one, is replaced as before."""
+    import time as _time
+
+    from src.engine.paper_trading.tick_feed import (
+        MockTickSource,
+        Tick,
+        get_latest_tick,
+        publish_tick,
+        publish_ticks_once,
+        tick_stream_key,
+    )
+    from src.models.data_source import DataSource
+
+    now_ms = int(_time.time() * 1000)
+    for symbol in ("REALNOW", "REALOLD", "WALKED"):
+        await redis_client.delete(tick_stream_key(symbol))
+    await publish_tick(redis_client, Tick("REALNOW", 101.5, now_ms - 5_000, DataSource.REAL))
+    await publish_tick(redis_client, Tick("REALOLD", 99.0, now_ms - 900_000, DataSource.REAL))
+    await publish_tick(redis_client, Tick("WALKED", 50.0, now_ms - 5_000, DataSource.SYNTHETIC))
+
+    await publish_ticks_once(redis_client, MockTickSource(), ["REALNOW", "REALOLD", "WALKED"])
+
+    kept = await get_latest_tick(redis_client, "REALNOW")
+    assert (kept.price, kept.source) == (101.5, DataSource.REAL)
+    assert (await get_latest_tick(redis_client, "REALOLD")).source == DataSource.SYNTHETIC
+    walked = await get_latest_tick(redis_client, "WALKED")
+    assert walked.source == DataSource.SYNTHETIC and walked.timestamp_ms > now_ms - 5_000
+    for symbol in ("REALNOW", "REALOLD", "WALKED"):
+        await redis_client.delete(tick_stream_key(symbol))
