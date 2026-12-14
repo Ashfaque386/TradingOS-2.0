@@ -58,8 +58,8 @@ export function chipLabel(open: number, critical: number): { text: string; title
     text: `${open} ${noun}`,
     title:
       critical > 0
-        ? `${open} open engine ${noun}, ${critical} critical. Open the paper desk to read them.`
-        : `${open} open engine ${noun}. Open the paper desk to read them.`,
+        ? `${open} open engine ${noun}, ${critical} critical. Open Mission Control to read them.`
+        : `${open} open engine ${noun}. Open Mission Control to read them.`,
   }
 }
 

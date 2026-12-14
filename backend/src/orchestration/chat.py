@@ -30,6 +30,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Literal
 
+import structlog
 from redis.asyncio import Redis
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +39,8 @@ from src.agents.llm_router import LlmRouter, LlmRouterExhaustedError, LlmStreamC
 from src.gateway.schema import LlmProvider
 from src.models.chat_message import ChatMessage, ChatMessageRole
 from src.models.chat_session import ChatSession
+
+logger = structlog.get_logger(__name__)
 
 
 class Unset:
@@ -230,6 +233,12 @@ async def stream_assistant_reply(
     await _clear_abort(redis, session_id)
 
     prompt = _build_prompt(history, user_message)
+    try:  # what the desk is doing today, so the CEO chat answers about the orchestrator's day
+        from src.orchestrator.agents import desk_context
+
+        prompt = f"{await desk_context(db)}\n\n{prompt}"
+    except Exception:  # noqa: BLE001 - the chat still answers without it
+        logger.warning("chat.desk_context_unavailable")
     preferred_provider = _provider_or_none(session.model)
     router = llm_router if llm_router is not None else get_llm_router()
 

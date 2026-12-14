@@ -20,6 +20,7 @@ import structlog
 from sqlalchemy import select
 
 from src.models.orchestrator_decision import OrchestratorDecision
+from src.orchestrator import agents
 
 logger = structlog.get_logger(__name__)
 
@@ -56,12 +57,18 @@ async def look(orchestrator: Any, now: datetime, fetch: Any = None) -> list[Any]
         seen.add(a.key)
         when = f"{a.at:%I:%M %p}".lstrip("0") if a.at else "today"
         text = f" {a.text}" if a.text and a.text != a.subject else ""
+        said = f"NSE announcement from {a.symbol} at {when}: {a.subject}.{text}"[:600]
+        # the News agent's reading, when a model answers: words beside the announcement only
+        words = await agents.write(
+            "news-agent", agents.news_task(a.symbol, said, a.symbol in open_now)
+        )
         out.append(
             Decision(
                 now, st.state, "news", "open_trade" if a.symbol in open_now else "watched",
-                f"NSE announcement from {a.symbol} at {when}: {a.subject}.{text}"[:600],
+                said + (f"\nNews agent: {words}" if words else ""),
                 agent="news-agent", symbol=a.symbol,
-                details={"key": a.key, "link": a.link, "at": a.at.isoformat() if a.at else None},
+                details={"key": a.key, "link": a.link, "at": a.at.isoformat() if a.at else None,
+                         "agent_words": words},
             )
         )  # fmt: skip
     if out:

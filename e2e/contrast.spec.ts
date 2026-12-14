@@ -16,6 +16,7 @@ import { E2E_USERS, login } from './utils'
 const PAGES = [
   '/',
   '/mission-control',
+  '/playbooks',
   '/strategies',
   '/backtests',
   '/portfolio',

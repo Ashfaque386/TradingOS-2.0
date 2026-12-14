@@ -102,11 +102,11 @@ test.describe('the count in the top bar', () => {
   })
 
   test('one warning', () => {
-    expect(chipLabel(1, 0)).toEqual({ text: '1 alert', title: '1 open engine alert. Open the paper desk to read them.' })
+    expect(chipLabel(1, 0)).toEqual({ text: '1 alert', title: '1 open engine alert. Open Mission Control to read them.' })
   })
 
   test('several, some critical', () => {
-    expect(chipLabel(3, 2)).toEqual({ text: '3 alerts', title: '3 open engine alerts, 2 critical. Open the paper desk to read them.' })
+    expect(chipLabel(3, 2)).toEqual({ text: '3 alerts', title: '3 open engine alerts, 2 critical. Open Mission Control to read them.' })
   })
 })
 

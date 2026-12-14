@@ -211,7 +211,7 @@ function PnlCalendar({ days, from, to, picked, onPick }: { days: Map<string, { n
   )
 }
 
-function EquityCurve({ points }: { points: { at: string; symbol: string; equity: number }[] }) {
+export function EquityCurve({ points }: { points: { at: string; symbol: string; equity: number }[] }) {
   if (points.length < 2) return <p className="chatter-empty">The curve draws once two trades have closed.</p>
   const W = 640
   const H = 220

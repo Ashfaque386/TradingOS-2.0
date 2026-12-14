@@ -64,6 +64,7 @@ from src.models.organizational_plan import OrganizationalPlan, PlanStatus
 from src.models.paper_fill import PaperFill
 from src.models.paper_position import PaperPosition
 from src.models.paper_trading_subscription import PaperTradingSubscription
+from src.models.playbook_backtest import PlaybookBacktest
 from src.models.portfolio_recommendation import (
     PortfolioRecommendation,
     PortfolioRecommendationStatus,
@@ -150,6 +151,7 @@ __all__ = [
     "PaperFill",
     "PaperPosition",
     "PaperTradingSubscription",
+    "PlaybookBacktest",
     "PlanStatus",
     "PortfolioRecommendation",
     "PortfolioRecommendationStatus",

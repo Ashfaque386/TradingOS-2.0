@@ -589,13 +589,15 @@ class DecidePortfolioRecommendationRequest(BaseModel):
 
 
 class PortfolioSummaryResponse(BaseModel):
+    """Today's book from the orchestrator's own trades (one pipeline), and the broker's margin."""
+
     as_of: str
-    active_strategy_count: int
-    paper_realized_pnl_today: float
+    playbooks_on: bool
+    mode: str
+    paper_realized_pnl_today: float  # after costs
     paper_costs_today: float = 0.0
     paper_open_position_count: int
-    # How many of those sit on an inactive subscription (no stop-loss, no exits).
-    paper_unmanaged_position_count: int = 0
+    live_realized_pnl_today: float = 0.0  # after costs, at the broker's fills
     live_position_count: int
     broker_configured: bool
     broker_name: str | None
@@ -605,9 +607,9 @@ class PortfolioSummaryResponse(BaseModel):
 
 class PortfolioExposureEntry(BaseModel):
     mode: str
-    strategy_id: str
-    strategy_name: str
+    playbook: str
     symbol: str
+    instrument: str
     exposure: float
 
 
@@ -2773,6 +2775,31 @@ class OrchestratorTradeResponse(BaseModel):
     mark_value: float | None = None
     price_source: str | None = None
     modelled: bool = False
+
+
+class PlaybookBacktestRequest(BaseModel):
+    """A backtest of the playbooks: recorded days from `first_day` to `last_day` (at most 60 are
+    played), the playbooks to play, and settings to change for it."""
+
+    first_day: date_type
+    last_day: date_type
+    playbooks: list[Literal["orb", "ob_retest", "sweep_reversal"]] = Field(default_factory=list)
+    settings: dict[str, float | str] = Field(default_factory=dict)
+    watch_count: int = Field(default=10, ge=1, le=30)
+
+
+class PlaybookBacktestResponse(BaseModel):
+    id: str
+    status: str
+    requested_by: str
+    started_at: str
+    finished_at: str | None
+    first_day: str | None
+    last_day: str | None
+    days: int
+    params: dict[str, Any]
+    results: dict[str, Any]
+    error: str | None
 
 
 class ResearchStudyRequest(BaseModel):

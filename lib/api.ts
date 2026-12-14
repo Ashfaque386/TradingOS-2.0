@@ -1806,12 +1806,14 @@ export const rejectPortfolioRecommendation = (id: string, notes?: string) =>
 
 export type PortfolioSummary = {
   as_of: string
-  active_strategy_count: number
+  playbooks_on: boolean
+  mode: string
+  // the orchestrator's closed paper trades today, after their costs
   paper_realized_pnl_today: number
-  // the costs inside that figure's fills: the realized P&L above is before them
   paper_costs_today: number
   paper_open_position_count: number
-  paper_unmanaged_position_count: number
+  // the orchestrator's closed live trades today, after costs at the broker's fills
+  live_realized_pnl_today: number
   live_position_count: number
   broker_configured: boolean
   broker_name: string | null
@@ -1822,9 +1824,9 @@ export const getPortfolioSummary = () => apiGet<PortfolioSummary>('/api/v1/portf
 
 export type PortfolioExposureEntry = {
   mode: 'paper' | 'live'
-  strategy_id: string
-  strategy_name: string
+  playbook: string
   symbol: string
+  instrument: string
   exposure: number
 }
 export type PortfolioRiskMetrics = {
@@ -3277,6 +3279,44 @@ export interface GoLiveState {
   live_allowed: boolean
 }
 export const getGoLive = () => apiGet<GoLiveState>('/api/v1/orchestrator/go-live')
+
+/** Each agent's work on a day, from the orchestrator's decision log (one pipeline, stage C). */
+export interface AgentWork {
+  agent: string
+  decisions: number
+  steps: Record<string, number>
+  last_at: string | null
+  last: string
+  symbol: string | null
+}
+export const getAgentsWork = (day?: string) => apiGet<AgentWork[]>(`/api/v1/orchestrator/agents${day ? `?day=${day}` : ''}`)
+
+/** Backtests of the playbooks (backend/src/orchestrator/backtest.py). */
+export interface PlaybookBacktestTrade { day: string; symbol: string; playbook: string; side: string; instrument: string; net: number; r: number | null; exit: string | null }
+export interface PlaybookBacktestScore { trades: number; won: number; net: number; avg_r: number | null; by_playbook: Record<string, number> }
+export interface PlaybookBacktest {
+  id: string
+  status: 'running' | 'done' | 'failed'
+  requested_by: string
+  started_at: string
+  finished_at: string | null
+  first_day: string | null
+  last_day: string | null
+  days: number
+  params: { first_day?: string; last_day?: string; playbooks?: string[]; settings?: Record<string, number | string> }
+  results: {
+    score?: PlaybookBacktestScore
+    by_playbook?: Record<string, PlaybookBacktestScore>
+    trades?: PlaybookBacktestTrade[]
+    curve?: { day: string; symbol: string; total: number }[]
+    modelled?: boolean
+  }
+  error: string | null
+}
+export interface PlaybookBacktestRequest { first_day: string; last_day: string; playbooks: string[]; settings: Record<string, number | string> }
+export const listPlaybookBacktests = () => apiGet<PlaybookBacktest[]>('/api/v1/research/backtests')
+export const getPlaybookBacktest = (id: string) => apiGet<PlaybookBacktest>(`/api/v1/research/backtests/${id}`)
+export const startPlaybookBacktest = (body: PlaybookBacktestRequest) => apiPost<PlaybookBacktest>('/api/v1/research/backtests', body)
 export const requestGoLiveSignOff = () => apiPost<{ id: string; status: string; reason: string }>('/api/v1/orchestrator/go-live/sign-off', {})
 export const getOrchestratorPnl = (mode?: TradeMode) =>
   apiGet<OrchestratorPnl>(`/api/v1/orchestrator/pnl${mode ? `?mode=${mode}` : ''}`)

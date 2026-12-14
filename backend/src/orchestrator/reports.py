@@ -158,8 +158,16 @@ def words(
 
 
 async def build(
-    db: AsyncSession, kind: str, start: date, end: date, mode: str = "paper"
+    db: AsyncSession,
+    kind: str,
+    start: date,
+    end: date,
+    mode: str = "paper",
+    *,
+    review: bool = False,
 ) -> OrchestratorReport:
+    """The period's report for one mode, written (again) in place. `review`: the Evaluator's
+    review beneath it, when a model answers (src.orchestrator.agents)."""
     trades = list(
         (
             await db.execute(
@@ -184,6 +192,13 @@ async def build(
     )
     numbers = summarise(trades, decisions)
     title, body = words(kind, start, end, numbers, mode)
+    if review and (numbers["trades"] or numbers["open"] or numbers["weighed"]):
+        from src.orchestrator import agents
+
+        said = await agents.write("evaluator", agents.review_task(body))
+        if said:
+            numbers["review"] = said
+            body = f"{body}\n\nReview (Evaluator): {said}"
     stmt = pg_insert(OrchestratorReport).values(
         kind=kind, mode=mode, period_start=start, period_end=end, title=title, body=body,
         numbers=numbers,
@@ -198,11 +213,13 @@ async def build(
     await db.commit()
     row = (
         await db.execute(
-            select(OrchestratorReport).where(
+            select(OrchestratorReport)
+            .where(
                 OrchestratorReport.kind == kind,
                 OrchestratorReport.period_start == start,
                 OrchestratorReport.mode == mode,
             )
+            .execution_options(populate_existing=True)  # the row just written, not a cached copy
         )
     ).scalar_one()
     return row
@@ -241,7 +258,7 @@ async def run_daily_report_job(
         report = None
         async with session_factory() as db:
             for mode in await modes_in(db, day, day):
-                report = await build(db, "daily", day, day, mode)
+                report = await build(db, "daily", day, day, mode, review=True)
                 await notify(AlertLevel.REPORT, title=report.title, body=report.body)
         return report
     except Exception:  # noqa: BLE001 - tomorrow's runs as usual
@@ -267,7 +284,7 @@ async def run_weekly_report_job(
         report = None
         async with session_factory() as db:
             for mode in await modes_in(db, start, end):
-                report = await build(db, "weekly", start, end, mode)
+                report = await build(db, "weekly", start, end, mode, review=True)
                 await notify(AlertLevel.REPORT, title=report.title, body=report.body)
         return report
     except Exception:  # noqa: BLE001

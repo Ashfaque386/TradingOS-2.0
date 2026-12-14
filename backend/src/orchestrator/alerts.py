@@ -33,10 +33,11 @@ logger = structlog.get_logger(__name__)
 
 _pending: set[asyncio.Task[Any]] = set()
 
+PLAN_TITLE = "Today's plan"
 # (step, verdict) -> (level, title); None for the verdict: any
 RULES: list[tuple[str, str | None, AlertLevel, str]] = [
     ("state", "open", AlertLevel.PLAN, "Opening bell"),
-    ("plan", "day", AlertLevel.PLAN, "Today's plan"),
+    ("plan", "day", AlertLevel.PLAN, PLAN_TITLE),
     ("order", "waiting", AlertLevel.APPROVAL, "Live order waiting for your yes"),
     ("order", "expired", AlertLevel.APPROVAL, "Live order expired"),
     ("order", "submitted", AlertLevel.TRADE, "Live order sent"),
@@ -77,8 +78,15 @@ def message(decision: Any) -> tuple[AlertLevel, str, str] | None:
 
 async def _send(items: Sequence[tuple[AlertLevel, str, str]]) -> None:
     from src.notifications.dispatch import notify
+    from src.orchestrator import agents
 
     for level, title, body in items:
+        if title.startswith(PLAN_TITLE):
+            # the Market analyst's reading of the plan, when a model answers (in the background:
+            # the tick never waits for it)
+            words = await agents.write("market-analyst", agents.plan_task(body))
+            if words:
+                body = f"{body}\n\nMarket analyst: {words}"
         try:
             await notify(level, title=title, body=body)
         except Exception:  # noqa: BLE001 - notify never raises; belt and braces for the loop

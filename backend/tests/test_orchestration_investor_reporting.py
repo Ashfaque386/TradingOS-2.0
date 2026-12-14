@@ -1,105 +1,78 @@
-"""Investor Reporting Agent tests (Phase 19, docs/phase19-audit.md Part
-2.5): real P&L/win-rate figures only, sourced from the same fields
-`/pnl/today` and the Post-Trade Review Agent already use.
-"""
+"""The investor report (one pipeline, stage C): from the orchestrator's own closed trades, paper and
+live apart, each after its costs, by playbook; the reporting agent's narrative when a model answers;
+and a quiet period said as such."""
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
-from src.engine.paper_trading.market_hours import IST
-from src.models.paper_trading_subscription import PaperTradingSubscription
+from src.models.orchestrator_trade import OrchestratorTrade
+from src.orchestration import investor_reporting
 from src.orchestration.investor_reporting import generate_investor_report
-from src.orchestration.strategies import create_strategy, create_version_with_validation
 
-_VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
+WEEK = (date(2026, 12, 7), date(2026, 12, 11))
 
 
-async def test_generate_investor_report_reflects_real_paper_pnl(db_session_factory):
-    from src.models.paper_fill import PaperFill
+def _trade(day: date, mode: str, playbook: str, net: float, status: str = "closed"):
+    return OrchestratorTrade(
+        id=uuid.uuid4(), day=day, mode=mode, playbook=playbook, symbol="S", side="buy",
+        quantity=1, entry_at=datetime.now(UTC), entry_price=100.0, stop=99.0, target=102.0,
+        flat_by="15:10", status=status, costs=5.0, net_pnl=net, details={},
+        instrument="equity", lot_size=1,
+    )  # fmt: skip
 
+
+async def test_the_report_reads_the_orchestrators_trades_by_mode_and_playbook(
+    db_session_factory, monkeypatch
+):
+    async def silent(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("src.orchestrator.agents.write", silent)
     async with db_session_factory() as db:
-        strategy = await create_strategy(db, name="InvestorReportDemo", objective="obj")
-        version = await create_version_with_validation(db, strategy, _VALID_CODE)
-        subscription = PaperTradingSubscription(
-            strategy_version_id=version.id, symbol="WIPRO", builtin_strategy="always_long"
-        )
-        db.add(subscription)
-        await db.flush()
-        db.add(
-            PaperFill(
-                subscription_id=subscription.id,
-                symbol="WIPRO",
-                side="sell",
-                order_group_id=uuid.uuid4(),
-                requested_quantity=10,
-                filled_quantity=10,
-                avg_fill_price=500.0,
-                fully_filled=True,
-                realized_pnl=250.0,
-            )
-        )
+        db.add_all([
+            _trade(date(2026, 12, 8), "paper", "orb", 300.0),
+            _trade(date(2026, 12, 9), "paper", "ob_retest", -100.0),
+            _trade(date(2026, 12, 10), "paper", "orb", 50.0, status="open"),
+            _trade(date(2026, 12, 9), "live", "orb", 40.0),
+            _trade(date(2026, 12, 9), "replay", "orb", 9_999.0),
+            _trade(date(2026, 12, 14), "paper", "orb", 9_999.0),
+        ])  # fmt: skip
         await db.commit()
+        report = await generate_investor_report(db, period_start=WEEK[0], period_end=WEEK[1])
+    text = report.content_markdown
+    assert "## Paper trading" in text and "Net P&L after costs: 200.00 (costs 10.00)" in text
+    assert "Trades closed: 2 (1 won, 1 lost), win rate 50%" in text
+    assert "- Opening-range breakout: 1 trade(s), net 300.00" in text
+    assert "## Live trading" in text and "Net P&L after costs: 40.00 (costs 5.00)" in text
+    assert "9,999" not in text and "Narrative" not in text
 
-    today = datetime.now(IST).date()
+
+async def test_a_quiet_period_says_so_and_asks_no_agent(db_session_factory, monkeypatch):
+    asked = []
+
+    async def ask(*args, **kwargs):
+        asked.append(args)
+        return "words"
+
+    monkeypatch.setattr("src.orchestrator.agents.write", ask)
     async with db_session_factory() as db:
-        report = await generate_investor_report(
-            db, period_start=today - timedelta(days=1), period_end=today, cadence="weekly"
-        )
-
-    assert report.id is not None
-    assert "250.00" in report.content_markdown
-    assert "InvestorReportDemo" in report.content_markdown
-    assert report.cadence == "weekly"
+        report = await generate_investor_report(db, period_start=WEEK[0], period_end=WEEK[1])
+    assert "No paper trade closed this period." in report.content_markdown
+    assert "No live trade closed this period." in report.content_markdown
+    assert asked == []
 
 
-async def test_generate_investor_report_is_honest_about_a_quiet_period(db_session_factory):
-    today = datetime.now(IST).date()
+async def test_the_narrative_is_the_reporting_agents_when_a_model_answers(
+    db_session_factory, monkeypatch
+):
+    async def ask(agent, task, **kwargs):
+        assert agent == "investor-reporting-agent" and "Net P&L after costs" in task
+        return "A steady week."
+
+    monkeypatch.setattr("src.orchestrator.agents.write", ask)
     async with db_session_factory() as db:
-        report = await generate_investor_report(
-            db, period_start=today - timedelta(days=7), period_end=today, cadence="weekly"
-        )
-
-    assert "No paper fills this period." in report.content_markdown
-    assert "0.00" in report.content_markdown
-
-
-async def test_a_period_is_the_ist_calendar_days_it_names(db_session_factory):
-    """A fill at 22:00 UTC is 03:30 IST the next day: a report for that IST day includes it and
-    the report for the day before does not."""
-    from src.models.paper_fill import PaperFill
-
-    async with db_session_factory() as db:
-        strategy = await create_strategy(db, name="IstPeriodDemo", objective="obj")
-        version = await create_version_with_validation(db, strategy, _VALID_CODE)
-        subscription = PaperTradingSubscription(
-            strategy_version_id=version.id, symbol="WIPRO", builtin_strategy="always_long"
-        )
-        db.add(subscription)
-        await db.flush()
-        db.add(
-            PaperFill(
-                subscription_id=subscription.id,
-                symbol="WIPRO",
-                side="sell",
-                order_group_id=uuid.uuid4(),
-                requested_quantity=10,
-                filled_quantity=10,
-                avg_fill_price=500.0,
-                fully_filled=True,
-                realized_pnl=321.0,
-                created_at=datetime(2026, 3, 10, 22, 0, tzinfo=UTC),
-            )
-        )
+        db.add(_trade(date(2026, 12, 8), "paper", "orb", 300.0))
         await db.commit()
-
-    async with db_session_factory() as db:
-        ist_day = await generate_investor_report(
-            db, period_start=date(2026, 3, 11), period_end=date(2026, 3, 11), cadence="weekly"
-        )
-    async with db_session_factory() as db:
-        utc_day = await generate_investor_report(
-            db, period_start=date(2026, 3, 10), period_end=date(2026, 3, 10), cadence="weekly"
-        )
-
-    assert "321.00" in ist_day.content_markdown
-    assert "321.00" not in utc_day.content_markdown
+        report = await generate_investor_report(db, period_start=WEEK[0], period_end=WEEK[1])
+    assert "## Narrative (Investor Reporting Agent)\n\nA steady week." in report.content_markdown
+    assert investor_reporting.INVESTOR_REPORTING_ACTOR == report.generated_by

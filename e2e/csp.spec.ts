@@ -12,6 +12,7 @@ type Violations = { __cspViolations: string[] }
 const PAGES = [
   '/',
   '/mission-control',
+  '/playbooks',
   '/strategies',
   '/backtests',
   '/portfolio',

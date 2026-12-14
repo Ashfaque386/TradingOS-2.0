@@ -24,6 +24,7 @@ import { E2E_USERS, api, login, parseSeedOutput, runSeedScript, tokenFor } from 
 const PAGES = [
   '/',
   '/mission-control',
+  '/playbooks',
   '/strategies',
   '/backtests',
   '/portfolio',
@@ -312,14 +313,6 @@ for (const mode of ['dark', 'light'] as const) {
         open: async () => {
           await page.goto('/screener/chart?symbol=E2EUPA')
           await expect(page.locator('svg.screener-svg')).toBeVisible({ timeout: 30_000 })
-        },
-      },
-      {
-        label: 'Backtest equity and Monte Carlo',
-        open: async () => {
-          await page.goto('/backtests')
-          await page.locator('select.backtest-select').nth(1).selectOption(s.backtestRunId)
-          await expect(page.getByText('95th percentile drawdown')).toBeVisible({ timeout: 30_000 })
         },
       },
       {

@@ -17,6 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.schemas import (
+    PlaybookBacktestRequest,
+    PlaybookBacktestResponse,
     ResearchProposalResponse,
     ResearchStudyRequest,
     ResearchStudyResponse,
@@ -25,9 +27,10 @@ from src.audit.service import write_audit_entry
 from src.core import operator_settings as ops
 from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
+from src.models.playbook_backtest import PlaybookBacktest
 from src.models.research import ResearchProposal, ResearchStudy
 from src.models.user import User
-from src.orchestrator import research
+from src.orchestrator import backtest, research
 
 router = APIRouter(prefix="/research", tags=["research"])
 
@@ -37,6 +40,12 @@ register_policy("GET", "/api/v1/research/studies/{study_id}", roles=list(Role))
 register_policy("POST", "/api/v1/research/studies", roles=_DECIDE)
 register_policy("POST", "/api/v1/research/proposals/{proposal_id}/approve", roles=_DECIDE)
 register_policy("POST", "/api/v1/research/proposals/{proposal_id}/reject", roles=_DECIDE)
+register_policy("GET", "/api/v1/research/backtests", roles=list(Role))
+register_policy("GET", "/api/v1/research/backtests/{backtest_id}", roles=list(Role))
+register_policy(
+    "POST", "/api/v1/research/backtests",
+    roles=[Role.SYSTEM_ADMINISTRATOR, Role.PORTFOLIO_MANAGER, Role.RISK_MANAGER],
+)  # fmt: skip
 
 _running: set[asyncio.Task[Any]] = set()
 
@@ -187,3 +196,75 @@ async def reject_proposal(
     await db.commit()
     await db.refresh(p)
     return _proposal(p)
+
+
+# ---- backtests of the playbooks (one pipeline, stage C)
+
+
+def _backtest(row: PlaybookBacktest) -> PlaybookBacktestResponse:
+    return PlaybookBacktestResponse(
+        id=str(row.id), status=row.status, requested_by=row.requested_by,
+        started_at=row.started_at.isoformat(),
+        finished_at=row.finished_at.isoformat() if row.finished_at else None,
+        first_day=row.first_day.isoformat() if row.first_day else None,
+        last_day=row.last_day.isoformat() if row.last_day else None, days=row.days,
+        params=row.params, results=row.results, error=row.error,
+    )  # fmt: skip
+
+
+@router.get("/backtests")
+async def list_backtests(
+    db: AsyncSession = Depends(get_db), _user: User = Depends(require_role)
+) -> list[PlaybookBacktestResponse]:
+    """The latest playbook backtests, newest first."""
+    return [_backtest(r) for r in await backtest.latest(db)]
+
+
+@router.get("/backtests/{backtest_id}")
+async def get_backtest(
+    backtest_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role),
+) -> PlaybookBacktestResponse:
+    row = await db.get(PlaybookBacktest, backtest_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No such backtest.")
+    return _backtest(row)
+
+
+@router.post("/backtests", status_code=202)
+async def start_backtest(
+    body: PlaybookBacktestRequest,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+) -> PlaybookBacktestResponse:
+    """Starts a backtest of the playbooks in the background; 409 while a backtest or a study runs,
+    422 for an unknown setting or days in the wrong order."""
+    if body.last_day < body.first_day:
+        raise HTTPException(status_code=422, detail="The last day comes before the first.")
+    unknown = sorted(set(body.settings) - set(backtest.SETTABLE))
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Not a setting a backtest takes: {unknown}.")
+    if research.busy():
+        raise HTTPException(status_code=409, detail="A backtest or a study is already running.")
+    params = {
+        "first_day": body.first_day.isoformat(), "last_day": body.last_day.isoformat(),
+        "playbooks": list(body.playbooks) or list[str](backtest.PLAYBOOKS),
+        "settings": body.settings, "watch_count": body.watch_count,
+    }  # fmt: skip
+    row = PlaybookBacktest(requested_by=current_user.email[:128], status="running", params=params)
+    db.add(row)
+    await db.flush()
+    await write_audit_entry(
+        db, actor=current_user.email, action="research.backtest_started",
+        entity_type="playbook_backtest", entity_id=str(row.id), details=params,
+    )  # fmt: skip
+    await db.commit()
+    await db.refresh(row)
+    task = asyncio.get_running_loop().create_task(
+        backtest.run_backtest(session_factory, row.id, watch_count=body.watch_count)
+    )
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    return _backtest(row)

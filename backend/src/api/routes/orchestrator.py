@@ -65,6 +65,7 @@ register_policy("GET", "/api/v1/orchestrator/trades", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/reports", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/pnl", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/go-live", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/agents", roles=list(Role))
 register_policy(
     "POST", "/api/v1/orchestrator/go-live/sign-off",
     roles=[Role.SYSTEM_ADMINISTRATOR, Role.RISK_MANAGER],
@@ -514,3 +515,52 @@ async def request_go_live_sign_off(
     )  # fmt: skip
     await db.commit()
     return {"id": str(request.id), "status": request.status.value, "reason": request.reason}
+
+
+# ---- the agents' work (one pipeline, stage C)
+
+
+@router.get("/agents")
+async def agents_work(
+    day: date | None = None,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role),
+) -> list[dict[str, Any]]:
+    """Each agent's work on a day (today by default), from the decision log: how many decisions,
+    the steps, and the latest with its words. Replays are not counted."""
+    from sqlalchemy import func as sa_func
+
+    chosen = day or _now().date()
+    counts = (
+        await db.execute(
+            select(OrchestratorDecision.agent, OrchestratorDecision.step, sa_func.count())
+            .where(
+                OrchestratorDecision.day == chosen,
+                OrchestratorDecision.mode != "replay",
+                OrchestratorDecision.agent.is_not(None),
+            )
+            .group_by(OrchestratorDecision.agent, OrchestratorDecision.step)
+        )
+    ).all()
+    work: dict[str, dict[str, Any]] = {}
+    for agent, step, n in counts:
+        entry = work.setdefault(str(agent), {"agent": agent, "decisions": 0, "steps": {}})
+        entry["decisions"] += n
+        entry["steps"][step] = n
+    for agent, entry in work.items():
+        last = (
+            await db.execute(
+                select(OrchestratorDecision)
+                .where(
+                    OrchestratorDecision.day == chosen,
+                    OrchestratorDecision.mode != "replay",
+                    OrchestratorDecision.agent == agent,
+                )
+                .order_by(OrchestratorDecision.at.desc())
+                .limit(1)
+            )
+        ).scalar_one()
+        entry["last_at"] = _ist(last.at)
+        entry["last"] = last.reason
+        entry["symbol"] = last.symbol
+    return sorted(work.values(), key=lambda e: -e["decisions"])

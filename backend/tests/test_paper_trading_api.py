@@ -279,8 +279,6 @@ async def test_todays_pnl_endpoint_sums_real_realized_pnl_across_a_stop_loss_exi
     )
     assert position.json()["costs_total"] == pytest.approx(body["costs_total"])
     assert position.json()["net_realized_pnl"] == pytest.approx(body["net_realized_pnl"])
-    summary = await client.get("/api/v1/portfolio/summary", headers=_auth(token))
-    assert summary.json()["paper_costs_today"] == pytest.approx(body["costs_total"])
 
 
 async def test_todays_pnl_endpoint_readable_by_every_role(client, make_user):

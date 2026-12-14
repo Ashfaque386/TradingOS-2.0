@@ -203,6 +203,7 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "tests/test_orchestrator_live.py::test_the_api_lists_approves_by_its_words_and_declines",
     ),
     ("POST", "/research/studies"): (N, "starts an off-day study: a new study each time"),
+    ("POST", "/research/backtests"): (N, "starts a playbook backtest: a new backtest each time"),
     ("POST", "/research/proposals/{proposal_id}/approve"): (
         S,
         "approves a proposal and saves the operating value it names",

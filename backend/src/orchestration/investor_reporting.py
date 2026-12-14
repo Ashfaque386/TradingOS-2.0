@@ -1,41 +1,21 @@
-"""Investor Reporting Agent (Phase 19, docs/phase19-audit.md Part 2.5): a
-real markdown performance narrative on a configurable cadence (weekly by
-default), sourced from the same real figures every other report in this
-app already uses -- `PaperFill.realized_pnl` (the same field `/pnl/today`
-aggregates, Phase 16 Follow-up F) and `LivePosition.realized_pnl` -- never
-a fabricated number. A period with zero trades still produces a real,
-honest report saying so, not a suppressed one (same posture as the
-notification and audit schedulers).
+"""Investor Reporting Agent: a markdown performance report on a configurable cadence (weekly by
+default), from the orchestrator's own closed trades (one pipeline, stage C): paper and live apart,
+each after its costs, by playbook, with the Investor Reporting Agent's narrative when a model
+answers (src.orchestrator.agents). Never a fabricated number: a period with no trade says so.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import date
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.engine.paper_trading.market_hours import IST
 from src.models.investor_report import InvestorReport
-from src.models.live_position import LivePosition
-from src.models.paper_fill import PaperFill
-from src.models.paper_trading_subscription import PaperTradingSubscription
-from src.models.strategy import Strategy
-from src.models.strategy_version import StrategyVersion
-from src.models.trade import Trade
-from src.models.trade_review_finding import TradeReviewFinding
+from src.models.orchestrator_trade import OrchestratorTrade
 
 logger = structlog.get_logger(__name__)
 
 INVESTOR_REPORTING_ACTOR = "system:investor-reporting-agent"
-
-
-def _period_bounds_ist(period_start: date, period_end: date) -> tuple[datetime, datetime]:
-    """The IST calendar days period_start..period_end inclusive, as UTC-comparable bounds.
-
-    IST because the scheduler names the period in IST days."""
-    start = datetime.combine(period_start, time.min, tzinfo=IST)
-    end = datetime.combine(period_end, time.min, tzinfo=IST) + timedelta(days=1)
-    return start, end
 
 
 async def generate_investor_report(
@@ -47,120 +27,65 @@ async def generate_investor_report(
     generated_by: str = INVESTOR_REPORTING_ACTOR,
 ) -> InvestorReport:
     """`generated_by` is who asked: the scheduler's actor by default, or the person who generated it
-    by hand, so the history says which reports a human wrote."""
-    start, end = _period_bounds_ist(period_start, period_end)
+    by hand, so the history says which reports a human wrote. The figures are the orchestrator's
+    own trades (one pipeline): paper and live apart, each after its costs, by playbook."""
+    from src.orchestrator import agents
+    from src.orchestrator.playbooks import LABELS
 
-    total_realized_pnl = (
-        await db.execute(
-            select(func.coalesce(func.sum(PaperFill.realized_pnl), 0.0)).where(
-                PaperFill.created_at >= start, PaperFill.created_at < end
-            )
-        )
-    ).scalar_one()
-
-    closing_fills = (
+    trades = (
         (
             await db.execute(
-                select(PaperFill.realized_pnl).where(
-                    PaperFill.created_at >= start,
-                    PaperFill.created_at < end,
-                    PaperFill.realized_pnl != 0.0,
+                select(OrchestratorTrade).where(
+                    OrchestratorTrade.day >= period_start,
+                    OrchestratorTrade.day <= period_end,
+                    OrchestratorTrade.mode.in_(("paper", "live")),
+                    OrchestratorTrade.status == "closed",
                 )
             )
         )
         .scalars()
         .all()
     )
-    winning = sum(1 for pnl in closing_fills if pnl > 0)
-    losing = sum(1 for pnl in closing_fills if pnl < 0)
-    win_rate = winning / len(closing_fills) if closing_fills else None
-
-    per_strategy = (
-        await db.execute(
-            select(
-                Strategy.name,
-                func.count(PaperFill.id),
-                func.coalesce(func.sum(PaperFill.realized_pnl), 0.0),
-            )
-            .select_from(PaperFill)
-            .join(
-                PaperTradingSubscription, PaperFill.subscription_id == PaperTradingSubscription.id
-            )
-            .join(
-                StrategyVersion, PaperTradingSubscription.strategy_version_id == StrategyVersion.id
-            )
-            .join(Strategy, StrategyVersion.strategy_id == Strategy.id)
-            .where(PaperFill.created_at >= start, PaperFill.created_at < end)
-            .group_by(Strategy.name)
-            .order_by(func.count(PaperFill.id).desc())
-        )
-    ).all()
-
-    live_trades_filled = (
-        await db.execute(
-            select(func.count(Trade.id)).where(
-                Trade.status == "filled", Trade.executed_at >= start, Trade.executed_at < end
-            )
-        )
-    ).scalar_one()
-    live_cumulative_pnl = (
-        await db.execute(select(func.coalesce(func.sum(LivePosition.realized_pnl), 0.0)))
-    ).scalar_one()
-
-    review_findings = (
-        (
-            await db.execute(
-                select(TradeReviewFinding).where(
-                    TradeReviewFinding.review_date >= period_start,
-                    TradeReviewFinding.review_date <= period_end,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-
     lines = [
         f"# Investor Report: {period_start.isoformat()} to {period_end.isoformat()} ({cadence})",
         "",
-        "## Paper Trading Performance",
-        "",
-        f"- Realized P&L this period: {float(total_realized_pnl):.2f}",
-        f"- Closing trades: {len(closing_fills)} ({winning} winning, {losing} losing)"
-        + (
-            f", win rate {win_rate:.0%}"
-            if win_rate is not None
-            else ", no win rate available (no closing trades)"
-        ),
-        "",
-        "## By Strategy",
-        "",
     ]
-    if per_strategy:
-        for name, fills, pnl in per_strategy:
-            lines.append(f"- **{name}**: {fills} fill(s), realized P&L {float(pnl):.2f}")
-    else:
-        lines.append("- No paper fills this period.")
-
-    lines += [
-        "",
-        "## Live Trading",
-        "",
-        f"- Live trades filled this period: {live_trades_filled}",
-        f"- Cumulative realized P&L across all live positions (all time, not only this "
-        f"period): {float(live_cumulative_pnl):.2f}",
-        "",
-        "## Post-Trade Review Commentary",
-        "",
-    ]
-    if review_findings:
-        for finding in review_findings:
+    total_net = 0.0
+    for mode in ("paper", "live"):
+        mine = [t for t in trades if t.mode == mode]
+        net = sum(t.net_pnl or 0.0 for t in mine)
+        costs = sum(t.costs for t in mine)
+        won = sum(1 for t in mine if (t.net_pnl or 0.0) > 0)
+        total_net += net if mode == "paper" else 0.0
+        lines += [f"## {mode.capitalize()} trading", ""]
+        if not mine:
+            lines += [f"- No {mode} trade closed this period.", ""]
+            continue
+        lines += [
+            f"- Net P&L after costs: {net:,.2f} (costs {costs:,.2f})",
+            f"- Trades closed: {len(mine)} ({won} won, {len(mine) - won} lost), win rate "
+            f"{won / len(mine):.0%}",
+        ]
+        by: dict[str, list[OrchestratorTrade]] = {}
+        for trade in mine:
+            by.setdefault(trade.playbook, []).append(trade)
+        for playbook, rows in sorted(by.items()):
             lines.append(
-                f"- {finding.review_date.isoformat()} ({finding.mode}): {finding.commentary}"
+                f"- {LABELS.get(playbook, playbook).capitalize()}: {len(rows)} trade(s), net "
+                f"{sum(r.net_pnl or 0.0 for r in rows):,.2f}"
             )
-    else:
-        lines.append("- No post-trade review findings recorded this period.")
-
+        lines.append("")
+    if trades:
+        said = await agents.write(
+            "investor-reporting-agent",
+            f"{agents.RULES}\nWrite a short narrative for an investor from these figures:\n"
+            + "\n".join(lines),
+        )
+        if said:
+            lines += ["## Narrative (Investor Reporting Agent)", "", said, ""]
+    lines.append(
+        "Paper trades are a simulation on real prices; live trades are at the broker's fills."
+    )
     content = "\n".join(lines) + "\n"
 
     report = InvestorReport(
@@ -178,6 +103,6 @@ async def generate_investor_report(
         "investor_reporting.report_generated",
         period_start=period_start.isoformat(),
         period_end=period_end.isoformat(),
-        realized_pnl=float(total_realized_pnl),
+        realized_pnl=round(total_net, 2),
     )
     return report

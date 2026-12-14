@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import (
@@ -27,22 +27,17 @@ from src.api.schemas import (
 )
 from src.brokers.base import BrokerAdapter, BrokerAuthError, MarginInfo
 from src.brokers.factory import build_configured_adapter
+from src.core.config import get_settings
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.engine.paper_trading.market_hours import IST
-from src.models.live_position import LivePosition
-from src.models.paper_fill import PaperFill
-from src.models.paper_position import PaperPosition
-from src.models.paper_trading_subscription import PaperTradingSubscription
+from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.portfolio_recommendation import (
     PortfolioRecommendation,
     PortfolioRecommendationStatus,
 )
-from src.models.strategy import Strategy
-from src.models.strategy_version import StrategyVersion
 from src.models.user import User
 from src.orchestration.portfolio_advisor import (
-    ALLOCATABLE_STRATEGY_STATUSES,
     decide_recommendation,
     generate_recommendation,
 )
@@ -203,48 +198,25 @@ async def portfolio_summary_endpoint(
     adapter: BrokerAdapter | None = Depends(get_portfolio_broker_adapter),
     _current_user: User = Depends(require_role),
 ) -> PortfolioSummaryResponse:
-    """A single cross-broker-ready dashboard rollup (item 23) -- real
-    active-strategy count, real paper P&L/open-position count, real live
-    position count, and real broker margin when one is configured, never
-    blended or fabricated when a source is unavailable (`available_margin`/
-    `used_margin` stay `null`, not `0.0`, exactly like every other
-    optional-when-unconfigured numeric field in this codebase)."""
-    active_strategy_count = (
-        await db.execute(
-            select(func.count(Strategy.id)).where(
-                Strategy.status.in_(ALLOCATABLE_STRATEGY_STATUSES)
+    """Today's book from the orchestrator's own trades (one pipeline): paper and live apart, what
+    the closed trades made after costs and how many are open, and the broker's margin when one is
+    configured (`null`, never 0, when it is not)."""
+    settings = get_settings()
+    today = datetime.now(IST).date()
+    rows = (
+        (
+            await db.execute(
+                select(OrchestratorTrade).where(
+                    OrchestratorTrade.day == today, OrchestratorTrade.mode.in_(("paper", "live"))
+                )
             )
         )
-    ).scalar_one()
+        .scalars()
+        .all()
+    )
 
-    # The start of today in IST, like /paper-trading/pnl/today: "today" is a trading day.
-    start_of_day = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0)
-    paper_realized_pnl_today, paper_costs_today = (
-        await db.execute(
-            select(
-                func.coalesce(func.sum(PaperFill.realized_pnl), 0.0),
-                func.coalesce(func.sum(PaperFill.costs_total), 0.0),
-            ).where(PaperFill.created_at >= start_of_day)
-        )
-    ).one()
-
-    paper_open_position_count = (
-        await db.execute(select(func.count(PaperPosition.id)).where(PaperPosition.quantity != 0))
-    ).scalar_one()
-    paper_unmanaged_position_count = (
-        await db.execute(
-            select(func.count(PaperPosition.id))
-            .join(
-                PaperTradingSubscription,
-                PaperPosition.subscription_id == PaperTradingSubscription.id,
-            )
-            .where(PaperPosition.quantity != 0, PaperTradingSubscription.is_active.is_(False))
-        )
-    ).scalar_one()
-
-    live_position_count = (
-        await db.execute(select(func.count(LivePosition.id)).where(LivePosition.quantity != 0))
-    ).scalar_one()
+    def closed(mode: str) -> list[OrchestratorTrade]:
+        return [r for r in rows if r.mode == mode and r.status == "closed"]
 
     available_margin: float | None = None
     used_margin: float | None = None
@@ -258,12 +230,13 @@ async def portfolio_summary_endpoint(
 
     return PortfolioSummaryResponse(
         as_of=datetime.now(UTC).isoformat(),
-        active_strategy_count=active_strategy_count,
-        paper_realized_pnl_today=float(paper_realized_pnl_today),
-        paper_costs_today=float(paper_costs_today),
-        paper_open_position_count=paper_open_position_count,
-        paper_unmanaged_position_count=paper_unmanaged_position_count,
-        live_position_count=live_position_count,
+        playbooks_on=settings.orchestrator_playbooks == "on",
+        mode=settings.orchestrator_mode,
+        paper_realized_pnl_today=sum(r.net_pnl or 0.0 for r in closed("paper")),
+        paper_costs_today=sum(r.costs for r in closed("paper")),
+        paper_open_position_count=sum(1 for r in rows if r.mode == "paper" and r.status == "open"),
+        live_realized_pnl_today=sum(r.net_pnl or 0.0 for r in closed("live")),
+        live_position_count=sum(1 for r in rows if r.mode == "live" and r.status == "open"),
         broker_configured=adapter is not None,
         broker_name=adapter.broker_name if adapter is not None else None,
         available_margin=available_margin,
@@ -277,57 +250,33 @@ async def portfolio_risk_metrics_endpoint(
     adapter: BrokerAdapter | None = Depends(get_portfolio_broker_adapter),
     _current_user: User = Depends(require_role),
 ) -> PortfolioRiskMetricsResponse:
-    """The one item-23 piece `/portfolio/summary` deliberately left out
-    (docs/phase20-old-vs-new-comparison.md item 23's `/portfolio/risk-metrics`).
-    Real exposure per open position (`abs(quantity * avg_cost)`, the same
-    average-cost-basis convention `PaperPosition`/`LivePosition` already
-    use) and a real concentration ratio -- never a fabricated VaR model or
-    a comparison against a configured limit that doesn't exist in this
-    codebase (the only two named `RiskLimit`s today are `max_drawdown_pct`
-    and `ws_latency_ms`, neither a concentration/leverage threshold) --
-    the operator reads the real number and judges it themselves. Margin
-    utilization is `null`, not `0.0`, when no broker is configured or it
-    has zero total margin to divide by."""
-    live_rows = (
-        await db.execute(
-            select(LivePosition, Strategy.name)
-            .join(Strategy, LivePosition.strategy_id == Strategy.id)
-            .where(LivePosition.quantity != 0)
-        )
-    ).all()
-    paper_rows = (
-        await db.execute(
-            select(PaperPosition, Strategy.id, Strategy.name)
-            .join(
-                PaperTradingSubscription,
-                PaperPosition.subscription_id == PaperTradingSubscription.id,
+    """Exposure per open orchestrator trade, paper and live (what it ties up: cash, a future's
+    margin, an option structure's capital), the largest one's share, and the broker's margin use
+    (`null` without a broker or with no margin to divide by). Never a fabricated VaR."""
+    open_trades = (
+        (
+            await db.execute(
+                select(OrchestratorTrade).where(
+                    OrchestratorTrade.status == "open",
+                    OrchestratorTrade.mode.in_(("paper", "live")),
+                )
             )
-            .join(
-                StrategyVersion, PaperTradingSubscription.strategy_version_id == StrategyVersion.id
-            )
-            .join(Strategy, StrategyVersion.strategy_id == Strategy.id)
-            .where(PaperPosition.quantity != 0)
         )
-    ).all()
-
+        .scalars()
+        .all()
+    )
     exposure_by_position = [
         PortfolioExposureEntry(
-            mode="live",
-            strategy_id=str(position.strategy_id),
-            strategy_name=strategy_name,
-            symbol=position.symbol,
-            exposure=abs(position.quantity * position.avg_cost),
+            mode=row.mode,
+            playbook=row.playbook,
+            symbol=row.contract or row.symbol,
+            instrument=row.instrument,
+            exposure=abs(
+                float((row.details or {}).get("capital") or 0.0)
+                or (row.entry_value or row.entry_price) * row.quantity
+            ),
         )
-        for position, strategy_name in live_rows
-    ] + [
-        PortfolioExposureEntry(
-            mode="paper",
-            strategy_id=str(strategy_id),
-            strategy_name=strategy_name,
-            symbol=position.symbol,
-            exposure=abs(position.quantity * position.avg_cost),
-        )
-        for position, strategy_id, strategy_name in paper_rows
+        for row in open_trades
     ]
     exposure_by_position.sort(key=lambda e: e.exposure, reverse=True)
 

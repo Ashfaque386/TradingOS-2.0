@@ -1395,6 +1395,31 @@
     .journal-when, .journal-what, .journal-out, .journal-r { grid-column: 1 / -1; }
   }
 
+  /* Agent Fleet: today's work (components/agents/todays-work.tsx) */
+  .todays-work { border: 1px solid var(--border); border-radius: .8rem; padding: .9rem 1rem; }
+  .todays-work h2 { margin: 0 0 .6rem; font-size: 1rem; }
+  .todays-work ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  .todays-work li { display: grid; gap: .15rem; font-size: .86rem; }
+  .todays-work small { color: var(--muted-foreground); font-size: .78rem; }
+
+  /* Playbooks and playbook backtests (components/playbooks, components/research/backtests-view.tsx) */
+  .playbook-cards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+  .playbook-cards li { border: 1px solid var(--border); border-radius: .8rem; padding: .9rem 1rem; background: var(--card); }
+  .playbook-cards h2 { margin: 0 0 .5rem; font-size: 1.05rem; }
+  .playbook-cards dl { margin: 0; display: grid; gap: .45rem; }
+  .playbook-cards dt { font-size: .74rem; color: var(--muted-foreground); }
+  .playbook-cards dd { margin: 0; font-size: .88rem; }
+  .playbook-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .45rem; font-size: .88rem; }
+  .backtest-form { display: grid; gap: .7rem; margin-bottom: 1.2rem; }
+  .backtest-fields { display: flex; flex-wrap: wrap; gap: .8rem; }
+  .backtest-fields label { display: grid; gap: .25rem; font-size: .8rem; color: var(--muted-foreground); }
+  .backtest-fields input, .backtest-fields select { font: inherit; padding: .4rem .55rem; border-radius: .45rem; border: 1px solid var(--border); background: var(--background); color: var(--foreground); }
+  .backtest-playbooks { display: flex; flex-wrap: wrap; gap: .9rem; border: 0; padding: 0; margin: 0; font-size: .86rem; }
+  .backtest-playbooks legend { font-size: .8rem; color: var(--muted-foreground); margin-bottom: .3rem; }
+  .backtest-playbooks label { display: flex; align-items: center; gap: .35rem; }
+  .backtest-trades summary { cursor: pointer; margin: .6rem 0; }
+  .journal-link { background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
+
   /* The go-live gate (components/settings/go-live-panel.tsx) */
   .go-live-checks { list-style: none; margin: .6rem 0; padding: 0; display: grid; gap: .4rem; }
   .go-live-checks li { display: grid; grid-template-columns: 5.5rem 1fr; gap: .1rem .7rem; align-items: baseline; }

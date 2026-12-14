@@ -254,12 +254,8 @@ async def test_an_open_position_is_flagged_unmanaged_once_its_subscription_is_in
 
     # While the subscription is active the position is managed everywhere.
     unrealized = (await client.get("/api/v1/paper-trading/pnl/unrealized", headers=headers)).json()
-    summary = (await client.get("/api/v1/portfolio/summary", headers=headers)).json()
     positions = (await client.get("/api/v1/orders/positions", headers=headers)).json()
     assert unrealized["unmanaged_positions"] == 0
-    assert (
-        summary["paper_open_position_count"] == 1 and summary["paper_unmanaged_position_count"] == 0
-    )
     assert [p["managed"] for p in positions if p["mode"] == "paper"] == [True]
 
     async with db_session_factory() as db:
@@ -268,11 +264,8 @@ async def test_an_open_position_is_flagged_unmanaged_once_its_subscription_is_in
         await db.commit()
 
     unrealized = (await client.get("/api/v1/paper-trading/pnl/unrealized", headers=headers)).json()
-    summary = (await client.get("/api/v1/portfolio/summary", headers=headers)).json()
     positions = (await client.get("/api/v1/orders/positions", headers=headers)).json()
     assert unrealized["unmanaged_positions"] == 1
-    assert summary["paper_open_position_count"] == 1  # still open, still counted...
-    assert summary["paper_unmanaged_position_count"] == 1  # ...and now flagged
     assert [p["managed"] for p in positions if p["mode"] == "paper"] == [False]
 
 

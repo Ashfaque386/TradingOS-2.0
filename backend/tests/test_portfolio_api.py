@@ -16,12 +16,8 @@ from sqlalchemy import select
 from src.core.roles import Role
 from src.models.audit_log import AuditLog
 from src.models.backtest_run import BacktestRun, BacktestStatus
-from src.models.live_position import LivePosition
-from src.models.paper_fill import PaperFill
-from src.models.paper_position import PaperPosition
 from src.models.portfolio_recommendation import PortfolioRecommendation
 from src.models.strategy import StrategyStatus
-from src.orchestration.paper_trading import enroll_in_paper_trading
 from src.orchestration.strategies import create_strategy, create_version_with_validation
 
 _VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
@@ -253,60 +249,6 @@ async def test_decide_recommendation_requires_operator_role(client: AsyncClient,
     assert resp.status_code == 403
 
 
-async def test_portfolio_summary_reports_real_counts_and_pnl(
-    client: AsyncClient, make_user, db_session_factory
-):
-    strategy_id, version_id = await _make_allocatable_strategy(
-        db_session_factory,
-        name="SummaryStock",
-        status=StrategyStatus.PAPER_TRADING.value,
-        metrics=None,
-    )
-
-    async with db_session_factory() as db:
-        subscription = await enroll_in_paper_trading(
-            db, strategy_version_id=version_id, symbol="SUMMARYSTOCK"
-        )
-        db.add(
-            PaperFill(
-                subscription_id=subscription.id,
-                symbol="SUMMARYSTOCK",
-                side="sell",
-                order_group_id=uuid.uuid4(),
-                requested_quantity=10,
-                filled_quantity=10,
-                avg_fill_price=105.0,
-                fully_filled=True,
-                realized_pnl=250.0,
-            )
-        )
-        db.add(
-            PaperPosition(
-                subscription_id=subscription.id, symbol="SUMMARYSTOCK", quantity=5, avg_cost=100.0
-            )
-        )
-        db.add(
-            LivePosition(
-                strategy_id=strategy_id, symbol="SUMMARYSTOCK", quantity=10, avg_cost=100.0
-            )
-        )
-        await db.commit()
-
-    await make_user("pf-summary@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
-    token = await _login(client, "pf-summary@example.com", "supersecret1")
-
-    resp = await client.get("/api/v1/portfolio/summary", headers=_auth(token))
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["active_strategy_count"] >= 1
-    assert body["broker_configured"] is False
-    assert body["available_margin"] is None
-    assert body["used_margin"] is None
-    assert body["paper_realized_pnl_today"] == 250.0
-    assert body["paper_open_position_count"] == 1
-    assert body["live_position_count"] == 1
-
-
 async def test_portfolio_summary_readable_by_every_role(client: AsyncClient, make_user):
     for i, role in enumerate(
         [
@@ -321,64 +263,6 @@ async def test_portfolio_summary_readable_by_every_role(client: AsyncClient, mak
         token = await _login(client, email, "supersecret1")
         resp = await client.get("/api/v1/portfolio/summary", headers=_auth(token))
         assert resp.status_code == 200, f"role {role} was denied summary access"
-
-
-async def test_risk_metrics_computes_real_exposure_and_concentration(
-    client: AsyncClient, make_user, db_session_factory
-):
-    strategy_id, version_id = await _make_allocatable_strategy(
-        db_session_factory,
-        name="RiskStock",
-        status=StrategyStatus.LIVE.value,
-        metrics=None,
-    )
-
-    async with db_session_factory() as db:
-        subscription = await enroll_in_paper_trading(
-            db, strategy_version_id=version_id, symbol="RISKPAPER"
-        )
-        # Paper exposure: |20 * 50| = 1000.
-        db.add(
-            PaperPosition(
-                subscription_id=subscription.id, symbol="RISKPAPER", quantity=20, avg_cost=50.0
-            )
-        )
-        # Live exposure: |10 * 300| = 3000 -- the larger of the two, so it
-        # must sort first and drive the concentration ratio.
-        db.add(
-            LivePosition(strategy_id=strategy_id, symbol="RISKLIVE", quantity=10, avg_cost=300.0)
-        )
-        await db.commit()
-
-    await make_user("pf-risk1@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
-    token = await _login(client, "pf-risk1@example.com", "supersecret1")
-
-    resp = await client.get("/api/v1/portfolio/risk-metrics", headers=_auth(token))
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["open_position_count"] == 2
-    assert body["total_exposure"] == 4000.0
-    assert body["exposure_by_position"][0]["mode"] == "live"
-    assert body["exposure_by_position"][0]["exposure"] == 3000.0
-    assert body["exposure_by_position"][1]["exposure"] == 1000.0
-    assert body["largest_position_concentration_pct"] == 75.0
-    assert body["broker_configured"] is False
-    assert body["margin_utilization_pct"] is None
-
-
-async def test_risk_metrics_reports_null_concentration_with_no_open_positions(
-    client: AsyncClient, make_user
-):
-    await make_user("pf-risk2@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
-    token = await _login(client, "pf-risk2@example.com", "supersecret1")
-
-    resp = await client.get("/api/v1/portfolio/risk-metrics", headers=_auth(token))
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["open_position_count"] == 0
-    assert body["total_exposure"] == 0.0
-    assert body["exposure_by_position"] == []
-    assert body["largest_position_concentration_pct"] is None
 
 
 async def test_risk_metrics_readable_by_every_role(client: AsyncClient, make_user):

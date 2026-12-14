@@ -66,10 +66,15 @@ class Variant:
     name: str
     key: str | None = None  # the one setting it changes; None for the current settings
     value: float | None = None
+    # a backtest's chosen settings (src.orchestrator.backtest): several at once
+    more: tuple[tuple[str, Any], ...] = ()
 
     @property
     def overrides(self) -> dict[str, Any]:
-        return {self.key: self.value} if self.key else {}
+        out = dict(self.more)
+        if self.key:
+            out[self.key] = self.value
+        return out
 
 
 def variants(current: Mapping[str, float]) -> list[Variant]:
@@ -157,7 +162,7 @@ async def simulate(
     )
     trader.start_day(setups.day, {"fno_ban": frozenset(), "results": frozenset()}, lots)
     await trader.load_history(source, setups.watched)
-    buffer = variant.value if variant.key == "stop_buffer_atr" else None
+    buffer = variant.overrides.get("stop_buffer_atr")
     by_minute: dict[datetime, list[Signal]] = {}
     for s in setups.setups:
         by_minute.setdefault(s.at, []).append(with_buffer(s, buffer) if buffer is not None else s)
@@ -301,6 +306,13 @@ def report_words(study: Mapping[str, Any]) -> str:
 # ---------------------------------------------------------------- a study
 
 
+async def _lots(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+    """The F&O lot sizes, by underlying."""
+    async with session_factory() as db:
+        rows = (await db.execute(select(FoUnderlying.symbol, FoUnderlying.lot_size))).all()
+    return {s: lot for s, lot in rows if lot}
+
+
 def study_days(today: date, days: int) -> list[tuple[date, Any]]:
     """The last `days` recorded days before `today`, each with the store that has it."""
     from src.orchestrator.replay import recorded_days, store_for
@@ -353,14 +365,7 @@ async def run_study(
             chosen = study_days(today, days)
             if len(chosen) < FOLDS:
                 raise ValueError(f"only {len(chosen)} recorded days; a study needs {FOLDS} or more")
-            async with session_factory() as db:
-                lots = {
-                    s: lot
-                    for s, lot in (
-                        await db.execute(select(FoUnderlying.symbol, FoUnderlying.lot_size))
-                    ).all()
-                    if lot
-                }
+            lots = await _lots(session_factory)
             results: dict[str, dict[date, list[dict[str, Any]]]] = {v.name: {} for v in trying}
             setups_total = 0
             for day, store in chosen:

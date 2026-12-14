@@ -211,6 +211,26 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   confirms it, and the applied value reaches the engine at once and after a restart. They are no
   longer operating values.
 
+## The agents, the reports and the backtests (one pipeline, stage C)
+
+- **The agents are the orchestrator's roles**: each decision names the agent whose step it was, and
+  Agent Fleet shows each one's work today (`GET /api/v1/orchestrator/agents`). Four also write,
+  through the LLM router, when a model is configured and the agent is on
+  (`backend/src/orchestrator/agents.py`): the News agent reads an NSE announcement about a watched
+  or traded stock; the Market analyst reads the day's plan (with the plan alert, in the
+  background); the Evaluator reviews the daily and weekly reports; the CEO chat answers with the
+  desk in front of it. Their words are shown and kept; nothing reads them to decide a trade. A
+  model that is off or slower than 25 s leaves them out, and no step waits.
+- **Investor reports and the portfolio** read the orchestrator's own trades: paper and live apart,
+  after costs, by playbook. The allocation advice between strategies is gone from the page.
+- **Backtests** replay the playbooks on recorded sessions (`backend/src/orchestrator/backtest.py`,
+  table `playbook_backtests`): the days, the playbooks and settings to change (target, stop buffer,
+  edge, instrument, money limits) are chosen on the page; each day's setups are found as a live day
+  finds them and played through the real pipeline in memory. One heavy job at a time: a backtest
+  and a research study share a lock.
+- **Playbooks** (`/playbooks`) opens its section: each playbook's rules, the steps before every
+  trade, the settings and limits, and its 90-day record, paper and live.
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,
