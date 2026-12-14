@@ -2775,6 +2775,41 @@ class OrchestratorTradeResponse(BaseModel):
     modelled: bool = False
 
 
+class ResearchStudyRequest(BaseModel):
+    days: int = Field(default=30, ge=4, le=120)
+    watch_count: int = Field(default=10, ge=1, le=30)
+
+
+class ResearchProposalResponse(BaseModel):
+    id: str
+    study_id: str
+    key: str
+    current: Any
+    proposed: Any
+    reason: str
+    evidence: dict[str, Any]
+    status: str
+    decided_by: str | None
+    decided_at: str | None
+    created_at: str
+
+
+class ResearchStudyResponse(BaseModel):
+    id: str
+    status: str
+    requested_by: str
+    started_at: str
+    finished_at: str | None
+    first_day: str | None
+    last_day: str | None
+    days: int
+    params: dict[str, Any]
+    results: dict[str, Any]
+    report: str
+    error: str | None
+    proposals: list[ResearchProposalResponse]
+
+
 class OrchestratorReportResponse(BaseModel):
     id: str
     kind: str

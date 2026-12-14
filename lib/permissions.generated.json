@@ -557,6 +557,18 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/research/studies": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/research/studies/{study_id}": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/risk-limits": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -973,6 +985,18 @@
     "SystemAdministrator"
   ],
   "POST /api/v1/portfolio/recommendations/{recommendation_id}/reject": [
+    "PortfolioManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/research/proposals/{proposal_id}/approve": [
+    "PortfolioManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/research/proposals/{proposal_id}/reject": [
+    "PortfolioManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/research/studies": [
     "PortfolioManager",
     "SystemAdministrator"
   ],

@@ -69,6 +69,7 @@ from src.models.portfolio_recommendation import (
 )
 from src.models.prompt_version import PromptVersion, PromptVersionStatus
 from src.models.refresh_token import RefreshToken
+from src.models.research import ResearchProposal, ResearchStudy
 from src.models.result_artefact import ResultArtefact
 from src.models.risk_limit import RiskLimit, RiskLimitChangeRequest, RiskLimitChangeStatus
 from src.models.scheduled_job_override import ScheduledJobOverride
@@ -136,6 +137,8 @@ __all__ = [
     "OrchestratorDecision",
     "OrchestratorReport",
     "OrchestratorTrade",
+    "ResearchProposal",
+    "ResearchStudy",
     "OptimizationRun",
     "Order",
     "OrganizationRun",

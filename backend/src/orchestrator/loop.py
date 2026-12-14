@@ -30,7 +30,7 @@ from src.models.orchestrator_decision import OrchestratorDecision
 from src.orchestrator.playbooks import orb_signal, structure_signals
 from src.orchestrator.sources import IST, BarSource
 from src.orchestrator.states import LABELS, DayState, StateAt, phases, state_at
-from src.orchestrator.trading import Trader
+from src.orchestrator.trading import Limits, Trader
 from src.orchestrator.watch import WatchDay, choose, look, range_end
 
 logger = structlog.get_logger(__name__)
@@ -76,7 +76,11 @@ class Orchestrator:
         playbooks: Callable[[], bool] = lambda: False,
         market: Market = NSE,
         overrides: dict[str, Any] | None = None,
+        trader: Trader | None = None,
+        record: bool = True,
     ) -> None:
+        """`trader`: a stand-in (the research's setup collector). `record` False: the decisions
+        are returned, not written (a study's days)."""
         self.session_factory = session_factory
         self.source = source
         self.mode = mode
@@ -85,7 +89,10 @@ class Orchestrator:
         self.watch_count = watch_count
         self.playbooks = playbooks
         self.market = market
-        self.trader = Trader(session_factory, mode=mode, run_id=run_id, overrides=overrides)
+        self.trader = trader or Trader(
+            session_factory, mode=mode, run_id=run_id, overrides=overrides
+        )
+        self.record = record
         self._state: DayState | None = None
         self._watch: WatchDay | None = None
         self._watched_minute: datetime | None = None
@@ -163,7 +170,7 @@ class Orchestrator:
                     out.append(self._summary(now, st))
         else:
             self._state = None
-        if out:
+        if out and self.record:
             await self._write(out)
         self._update_status(now, st, enabled)
         return out
@@ -270,7 +277,10 @@ class Orchestrator:
             if entries_open:
                 minute_bars = self.source.minute_bars(w.day, symbol, now)
                 # the structure scan is CPU work: off the event loop, so the API stays responsive
-                found = await asyncio.to_thread(structure_signals, symbol, minute_bars)
+                buffer = Limits.resolve(self.trader.overrides).stop_buffer_atr
+                found = await asyncio.to_thread(
+                    structure_signals, symbol, minute_bars, buffer_atr=buffer
+                )
                 for signal in found:
                     out += await self.trader.consider(signal, minute_bars, st)
             if symbol in w.triggers:

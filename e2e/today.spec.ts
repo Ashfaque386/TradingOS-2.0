@@ -67,7 +67,7 @@ test('on a phone the sections are the bottom tab bar and the page does not scrol
   await login(page, E2E_USERS.pm)
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
-  await expect(page).toHaveURL('/analysis')
+  await expect(page).toHaveURL('/research')
   await expect(page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' })).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)

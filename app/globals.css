@@ -1391,6 +1391,16 @@
     .journal-when, .journal-what, .journal-out, .journal-r { grid-column: 1 / -1; }
   }
 
+  /* Research: the off-day studies (components/research/research-view.tsx) */
+  .research-proposals { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+  .research-proposals li { border: 1px solid var(--primary); border-radius: .7rem; padding: .9rem 1rem; background: color-mix(in srgb, var(--card) 80%, var(--background)); }
+  .research-proposals h3 { margin: 0 0 .35rem; font-size: 1rem; }
+  .research-proposals p { margin: 0 0 .6rem; font-size: .88rem; color: var(--muted-foreground); }
+  .research-actions, .research-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+  .research-confirm span { font-size: .86rem; }
+  .research-verdict { text-align: left !important; font-size: .82rem; color: var(--muted-foreground); }
+  .journal-table small { color: var(--muted-foreground); font-size: .72rem; }
+
   /* The playbooks' paper trades */
   .trades { display: grid; gap: .9rem; }
   .trades-total { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--glass-border); border: 1px solid var(--glass-border); border-radius: .7rem; overflow: hidden; }

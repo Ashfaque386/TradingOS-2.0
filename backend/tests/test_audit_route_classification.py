@@ -190,6 +190,12 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("PUT", "/settings/operating-values/{key}"): (S, "saves an operating value"),
     ("PUT", "/orchestrator/control"): (S, "saves the orchestrator's on/off operating value"),
     ("POST", "/orchestrator/replays"): (N, "plays a recorded session: a new run each time"),
+    ("POST", "/research/studies"): (N, "starts an off-day study: a new study each time"),
+    ("POST", "/research/proposals/{proposal_id}/approve"): (
+        S,
+        "approves a proposal and saves the operating value it names",
+    ),
+    ("POST", "/research/proposals/{proposal_id}/reject"): (S, "rejects a pending proposal"),
     ("DELETE", "/settings/operating-values/{key}"): (
         X,
         "tests/test_operator_settings.py::"

@@ -228,6 +228,11 @@ class Settings(BaseSettings):
     orchestrator_futures_margin_pct: float = 15.0  # of a future's value, tied up as margin
     # Phase 5: an open trade's move from its entry that rings the `trade` alert (once each way).
     orchestrator_move_alert_pct: float = 1.0
+    # Phase 6: how far beyond an order block its stop sits, in ATR (a sweep's adds what this has
+    # over 0.1); the research's variants try others.
+    orchestrator_stop_buffer_atr: float = 0.1
+    # Phase 6: the off-day research study runs on its own (a day without a session, or after 19:00).
+    orchestrator_research: Literal["on", "off"] = "on"
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

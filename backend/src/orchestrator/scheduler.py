@@ -16,7 +16,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import get_settings
-from src.orchestrator import alerts, news, reports
+from src.orchestrator import alerts, news, reports, research
 from src.orchestrator.loop import Orchestrator
 from src.orchestrator.sources import IST, LiveScreenerSource
 
@@ -27,6 +27,7 @@ JOB_ID = "orchestrator_tick"
 NEWS_JOB_ID = "orchestrator_news"
 DAILY_REPORT_JOB_ID = "orchestrator_daily_report"
 WEEKLY_REPORT_JOB_ID = "orchestrator_weekly_report"
+RESEARCH_JOB_ID = "orchestrator_research"
 
 _orchestrator: Orchestrator | None = None
 
@@ -109,6 +110,15 @@ def start_orchestrator_scheduler(
         id=WEEKLY_REPORT_JOB_ID,
         replace_existing=True,
         misfire_grace_time=12 * 3600,
+    )
+    # Off-day research (research.py): looks every 30 minutes; runs once a day when it is due.
+    scheduler.add_job(
+        research.run_research_job,
+        IntervalTrigger(minutes=30),
+        args=[session_factory],
+        id=RESEARCH_JOB_ID,
+        max_instances=1,
+        coalesce=True,
     )
     scheduler.start()
     return scheduler

@@ -1,0 +1,380 @@
+"""Phase 6: the off-day research. Its variants, finding a day's setups once, playing a variant over
+them, the walk-forward check and its proposals, a whole study, its schedule, and the API that starts
+one and approves or rejects what it proposes."""
+
+from datetime import date, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from src.core import operator_settings as ops
+from src.core.config import get_settings
+from src.core.roles import Role
+from src.models.audit_log import AuditLog
+from src.models.research import ResearchProposal, ResearchStudy
+from src.orchestrator import research
+from src.orchestrator.playbooks import Signal, with_buffer
+from tests.test_orchestrator_trading import DAY, breakout_day
+
+PASSWORD = "supersecret1"
+
+
+@pytest.fixture
+def lenient(monkeypatch):
+    s = get_settings()
+    for name, value in (
+        ("orchestrator_min_edge", -100.0),
+        ("orchestrator_capital", 500_000.0),
+        ("orchestrator_max_loss_per_trade", 2_500.0),
+        ("orchestrator_max_daily_loss", 7_500.0),
+        ("orchestrator_max_trades_per_day", 5),
+        ("orchestrator_target_r", 2.0),
+        ("orchestrator_instrument", "cash"),
+        ("orchestrator_stop_buffer_atr", 0.1),
+    ):
+        monkeypatch.setattr(s, name, value)
+    return s
+
+
+def rec(net: float, risk: float = 100.0, playbook: str = "orb") -> dict:
+    return {"net_pnl": net, "max_loss": risk, "playbook": playbook, "status": "closed"}
+
+
+# ---------------------------------------------------------------- the parts
+
+
+def test_the_variants_change_one_setting_at_a_time():
+    got = research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0})
+    assert [(v.name, v.key, v.value) for v in got] == [
+        ("current", None, None),
+        ("target 1.5R", "target_r", 1.5),
+        ("target 2.5R", "target_r", 2.5),
+        ("stop buffer 0.25 ATR", "stop_buffer_atr", 0.25),
+        ("stop buffer 0.5 ATR", "stop_buffer_atr", 0.5),
+        ("minimum edge -5", "min_edge", -5.0),
+        ("minimum edge +5", "min_edge", 5.0),
+    ]
+    assert got[1].overrides == {"target_r": 1.5} and got[0].overrides == {}
+    low = research.variants({"target_r": 1.2, "stop_buffer_atr": 0.4, "min_edge": 3.0})
+    assert [v.value for v in low if v.key == "target_r"] == [1.7]  # never under 1R
+    assert [v.value for v in low if v.key == "stop_buffer_atr"] == [1.0, 2.0]
+
+
+def test_a_setup_is_re_stopped_for_another_buffer():
+    ob = Signal(
+        "A",
+        "ob_retest",
+        "buy",
+        datetime(2026, 12, 4, 10, 0),
+        100.0,
+        99.0,
+        "x",
+        "x",
+        {"atr": 2.0, "edge": 99.5},
+    )
+    assert with_buffer(ob, 0.5).stop == 98.5
+    assert with_buffer(ob, 0.0).stop == 99.45  # at least a tick
+    sweep = Signal(
+        "A", "sweep_reversal", "sell", ob.at, 100.0, 101.05, "x", "x", {"atr": 2.0, "edge": 101.0}
+    )
+    assert with_buffer(sweep, 0.1).stop == 101.05 and with_buffer(sweep, 0.6).stop == 102.0
+    orb = Signal("A", "orb", "buy", ob.at, 100.0, 99.0, "x", "x", {})
+    assert with_buffer(orb, 2.0) is orb
+
+
+def test_scores_and_the_parts_of_the_days():
+    s = research.score([rec(50), rec(-100), rec(150, playbook="ob_retest")])
+    assert (s["trades"], s["won"], s["net"], s["avg_r"]) == (3, 2, 100.0, round(100 / 300, 3))
+    assert s["by_playbook"] == {"orb": 2, "ob_retest": 1}
+    assert research.score([])["avg_r"] is None
+    days = [DAY + timedelta(days=i) for i in range(10)]
+    parts = research.chunks(list(reversed(days)), 4)
+    assert [len(p) for p in parts] == [3, 3, 2, 2] and parts[0][0] == DAY
+    assert research.chunks(days[:2], 4) == [[days[0]], [days[1]]]
+
+
+def results_for(days, good: str, good_r: float, current_r: float, n: int = 10):
+    """Every variant loses a little each day; `good` wins `good_r` an R and the current settings
+    `current_r`, `n` trades a day."""
+    names = ["current", "target 2.5R", "minimum edge +5"]
+    out = {name: {} for name in names}
+    for d in days:
+        for name in names:
+            r = good_r if name == good else current_r if name == "current" else -0.2
+            out[name][d] = [rec(r * 100) for _ in range(n)]
+    return out
+
+
+def test_walk_forward_picks_on_the_past_and_judges_on_the_next_part():
+    days = [DAY + timedelta(days=i) for i in range(8)]
+    wf = research.walk_forward(results_for(days, "target 2.5R", 0.4, 0.1), days)
+    assert [s["picked"] for s in wf["steps"]] == ["target 2.5R"] * 3
+    assert (
+        wf["picked_out_of_sample"]["avg_r"] == 0.4 and wf["current_out_of_sample"]["avg_r"] == 0.1
+    )
+    assert wf["picks"] == {"target 2.5R": 3}
+    by_name = {
+        v.name: v
+        for v in research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0})
+    }
+    winner = research.proposal(wf, by_name)
+    assert winner is not None and (winner.key, winner.value) == ("target_r", 2.5)
+
+
+def test_no_proposal_without_enough_trades_an_edge_or_a_winner():
+    days = [DAY + timedelta(days=i) for i in range(8)]
+    names = {
+        v.name: v
+        for v in research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0})
+    }
+    thin = research.walk_forward(
+        results_for(days, "target 2.5R", 0.4, 0.1, n=1), days, min_trades=1
+    )
+    assert research.proposal(thin, names) is None  # 6 out-of-sample trades, under 20
+    close = research.walk_forward(results_for(days, "target 2.5R", 0.13, 0.1), days)
+    assert research.proposal(close, names) is None  # 0.03R better: under 0.05R
+    current = research.walk_forward(results_for(days, "current", 0.3, 0.3), days)
+    assert current["picks"] == {"current": 3} and research.proposal(current, names) is None
+
+
+# ---------------------------------------------------------------- a day, and a variant
+
+
+async def test_a_days_setups_are_found_once_and_played_by_a_variant(db_session_factory, lenient):
+    found = await research.collect(db_session_factory, breakout_day(), DAY, watch_count=2)
+    assert found.watched == ["UPCO", "QUIETCO"]
+    orb = [s for s in found.setups if s.playbook == "orb"]
+    assert len(orb) == 1 and orb[0].symbol == "UPCO"
+    async with db_session_factory() as db:  # a study writes no decisions
+        from src.models.orchestrator_decision import OrchestratorDecision
+
+        assert (await db.execute(select(OrchestratorDecision))).first() is None
+
+    current = await research.simulate(
+        db_session_factory, breakout_day(), found, research.Variant("current"), {}
+    )
+    assert current and current[0]["symbol"] == "UPCO" and current[0]["net_pnl"] > 0
+    wide = await research.simulate(
+        db_session_factory,
+        breakout_day(),
+        found,
+        research.Variant("target 4R", "target_r", 4.0),
+        {},
+    )
+    assert wide[0]["net_pnl"] != current[0]["net_pnl"]  # a farther target, another outcome
+    async with db_session_factory() as db:  # and no trades
+        from src.models.orchestrator_trade import OrchestratorTrade
+
+        assert (await db.execute(select(OrchestratorTrade))).first() is None
+
+
+# ---------------------------------------------------------------- a whole study
+
+
+async def test_a_study_runs_writes_its_report_and_proposes(
+    db_session_factory, monkeypatch, lenient
+):
+    days = [DAY - timedelta(days=i) for i in range(8, 0, -1)]
+    monkeypatch.setattr(research, "study_days", lambda today, n: [(d, object()) for d in days])
+
+    async def collect(sf, source, day, watch_count):
+        return research.DaySetups(day, ["A"], [])
+
+    async def simulate(sf, source, setups, variant, lots, replays=research.STUDY_REPLAYS):
+        r = 0.4 if variant.name == "target 2.5R" else 0.1 if variant.name == "current" else -0.2
+        return [rec(r * 100) for _ in range(10)]
+
+    monkeypatch.setattr(research, "collect", collect)
+    monkeypatch.setattr(research, "simulate", simulate)
+    async with db_session_factory() as db:
+        old = ResearchStudy(requested_by="t", status="done", days=0, report="")
+        db.add(old)
+        await db.flush()
+        db.add(
+            ResearchProposal(
+                study_id=old.id,
+                key="orchestrator_target_r",
+                current=2.0,
+                proposed=3.0,
+                reason="older",
+                status="pending",
+            )
+        )
+        await db.commit()
+    study = await research.run_study(db_session_factory, requested_by="tester", today=DAY)
+    assert study.status == "done" and study.days == 8 and study.first_day == days[0]
+    assert "Proposed: the target from 2 to 2.5" in study.report
+    assert "Walk-forward: picked target 2.5R (3×)" in study.report
+    assert study.params["variants"][0] == "current"
+    async with db_session_factory() as db:
+        props = (await db.execute(select(ResearchProposal))).scalars().all()
+    assert sorted(p.status for p in props) == ["pending", "superseded"]
+    new = next(p for p in props if p.status == "pending")
+    assert (new.key, new.current, new.proposed) == ("orchestrator_target_r", 2.0, 2.5)
+
+
+async def test_a_study_with_too_few_days_fails_and_says_why(
+    db_session_factory, monkeypatch, lenient
+):
+    monkeypatch.setattr(research, "study_days", lambda today, n: [(DAY, object())])
+    study = await research.run_study(db_session_factory, requested_by="tester", today=DAY)
+    assert study.status == "failed" and "only 1 recorded days" in study.error
+
+
+def test_the_study_days_are_the_recorded_ones_before_today(monkeypatch, tmp_path):
+    from src.orchestrator import replay
+    from src.orchestrator.sources import StoreSource
+
+    folder = tmp_path / "sessions"
+    folder.mkdir()
+    for d in ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"):
+        (folder / f"{d}.json").write_text("{}")
+    store = StoreSource(tmp_path, "test")
+    monkeypatch.setattr(replay, "stores", lambda: [store])
+    got = research.study_days(date(2026, 12, 4), 2)
+    assert [d.isoformat() for d, _ in got] == ["2026-12-02", "2026-12-03"]
+
+
+async def test_the_research_job_runs_once_a_day_off_hours(db_session_factory, monkeypatch):
+    ran = []
+
+    async def fake(sf, **kwargs):
+        ran.append(kwargs)
+
+    monkeypatch.setattr(research, "run_study", fake)
+    s = get_settings()
+
+    class Clock:
+        now_value = datetime(2026, 12, 14, 12, 0)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_value.replace(tzinfo=tz)
+
+        @staticmethod
+        def combine(*args, **kwargs):
+            return datetime.combine(*args, **kwargs)
+
+    monkeypatch.setattr(research, "datetime", Clock)
+    monkeypatch.setattr(s, "orchestrator_research", "off")
+    await research.run_research_job(db_session_factory)
+    monkeypatch.setattr(s, "orchestrator_research", "on")
+    await research.run_research_job(db_session_factory)  # a trading day before 19:00
+    assert ran == []
+    Clock.now_value = datetime(2026, 12, 14, 19, 30)
+    await research.run_research_job(db_session_factory)
+    assert len(ran) == 1
+    Clock.now_value = datetime(2026, 12, 13, 10, 0)  # a Sunday
+    await research.run_research_job(db_session_factory)
+    assert len(ran) == 2
+    async with db_session_factory() as db:
+        db.add(
+            ResearchStudy(
+                requested_by="t",
+                status="done",
+                days=0,
+                report="",
+                started_at=datetime(2026, 12, 13, 4, 0).astimezone(),
+            )
+        )
+        await db.commit()
+    await research.run_research_job(db_session_factory)  # one already today
+    assert len(ran) == 2
+
+
+# ---------------------------------------------------------------- the API
+
+
+async def _token(client, make_user, email: str, role: Role) -> dict[str, str]:
+    await make_user(email, PASSWORD, role)
+    resp = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+async def test_starting_a_study_over_the_api(client, make_user, db_session_factory, monkeypatch):
+    started = []
+
+    async def fake(sf, **kwargs):
+        started.append(kwargs)
+
+    monkeypatch.setattr(research, "run_study", fake)
+    pm = await _token(client, make_user, "res-pm@example.com", Role.PORTFOLIO_MANAGER)
+    auditor = await _token(client, make_user, "res-aud@example.com", Role.READ_ONLY_AUDITOR)
+    url = "/api/v1/research/studies"
+    assert (await client.post(url, json={}, headers=auditor)).status_code == 403
+    assert (await client.post(url, json={"days": 2}, headers=pm)).status_code == 422
+    resp = await client.post(url, json={"days": 20, "watch_count": 5}, headers=pm)
+    assert resp.status_code == 202 and resp.json()["status"] == "running"
+    import asyncio
+
+    await asyncio.sleep(0)
+    assert started and started[0]["days"] == 20 and started[0]["watch_count"] == 5
+    listed = (await client.get(url, headers=auditor)).json()
+    assert len(listed) == 1 and listed[0]["requested_by"] == "res-pm@example.com"
+    one = await client.get(f"{url}/{listed[0]['id']}", headers=auditor)
+    assert one.status_code == 200 and one.json()["proposals"] == []
+    import uuid
+
+    assert (await client.get(f"{url}/{uuid.uuid4()}", headers=auditor)).status_code == 404
+    monkeypatch.setattr(research, "busy", lambda: True)
+    assert (await client.post(url, json={}, headers=pm)).status_code == 409
+    async with db_session_factory() as db:
+        actions = (await db.execute(select(AuditLog.action))).scalars().all()
+    assert "research.study_started" in actions
+
+
+async def test_approving_a_proposal_saves_the_setting_and_rejecting_does_not(
+    client, make_user, db_session_factory, lenient
+):
+    async with db_session_factory() as db:
+        study = ResearchStudy(requested_by="t", status="done", days=8, report="r")
+        db.add(study)
+        await db.flush()
+        yes = ResearchProposal(
+            study_id=study.id,
+            key="orchestrator_target_r",
+            current=2.0,
+            proposed=2.5,
+            reason="Proposed: the target from 2 to 2.5.",
+        )
+        no = ResearchProposal(
+            study_id=study.id,
+            key="orchestrator_min_edge",
+            current=0.0,
+            proposed=5.0,
+            reason="Proposed: the minimum edge from 0 to 5.",
+        )
+        bad = ResearchProposal(
+            study_id=study.id,
+            key="orchestrator_target_r",
+            current=2.0,
+            proposed=99.0,
+            reason="out of bounds",
+        )
+        db.add_all([yes, no, bad])
+        await db.commit()
+    pm = await _token(client, make_user, "res-pm2@example.com", Role.PORTFOLIO_MANAGER)
+    auditor = await _token(client, make_user, "res-aud2@example.com", Role.READ_ONLY_AUDITOR)
+    base = "/api/v1/research/proposals"
+    assert (await client.post(f"{base}/{yes.id}/approve", headers=auditor)).status_code == 403
+    ok = await client.post(f"{base}/{yes.id}/approve", headers=pm)
+    assert ok.status_code == 200 and ok.json()["status"] == "approved"
+    assert get_settings().orchestrator_target_r == 2.5
+    again = await client.post(f"{base}/{yes.id}/reject", headers=pm)
+    assert again.status_code == 409
+    rejected = await client.post(f"{base}/{no.id}/reject", headers=pm)
+    assert (
+        rejected.json()["status"] == "rejected" and get_settings().orchestrator_min_edge == -100.0
+    )
+    refused = await client.post(f"{base}/{bad.id}/approve", headers=pm)
+    assert refused.status_code == 422
+    import uuid
+
+    assert (await client.post(f"{base}/{uuid.uuid4()}/approve", headers=pm)).status_code == 404
+    async with db_session_factory() as db:
+        rows = (await db.execute(select(AuditLog))).scalars().all()
+    actions = [r.action for r in rows]
+    assert "research.proposal_approved" in actions and "research.proposal_rejected" in actions
+    changed = next(r for r in rows if r.action == "operator_setting.changed")
+    assert changed.details["from_research_proposal"] == str(yes.id)
+    ops.apply_value("orchestrator_target_r", 2.0)

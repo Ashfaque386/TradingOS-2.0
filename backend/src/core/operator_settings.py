@@ -492,6 +492,29 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=20.0,
     ),
     OperatingValue(
+        "orchestrator_research",
+        "orchestrator",
+        "Off-day research",
+        "On: once a day without a session, or after 7 PM on one, the playbooks are played again on "
+        "the last 30 recorded days with the current settings and variants of them, and a change is "
+        "proposed when the variant did better on days it never saw. Nothing changes until a person "
+        "approves it.",
+        "choice",
+        choices=("on", "off"),
+    ),
+    OperatingValue(
+        "orchestrator_stop_buffer_atr",
+        "orchestrator",
+        "Stop buffer",
+        "How far beyond an order block the order-block retest puts its stop, in average true "
+        "ranges of the minute bars (at least a tick). A sweep reversal's stop moves out by what "
+        "this adds over 0.1.",
+        "number",
+        unit="ATR",
+        minimum=0.0,
+        maximum=3.0,
+    ),
+    OperatingValue(
         "orchestrator_allow_short",
         "orchestrator",
         "Intraday shorts",

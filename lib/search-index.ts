@@ -36,6 +36,7 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   { label: 'Orders & Trades', href: '/orders', section: 'trades', keywords: 'orders trades ledger fills' },
   { label: 'Portfolio', href: '/portfolio', section: 'trades', keywords: 'allocation recommendations accept reject risk metrics' },
   { label: 'Investor Reports', href: '/investor-reports', section: 'trades', keywords: 'report weekly monthly performance download markdown' },
+  { label: 'Playbook research', href: '/research', section: 'research', keywords: 'study walk-forward variants proposals approve reject off-day research target stop buffer edge' },
   { label: 'Market Analysis', href: '/analysis', section: 'research', keywords: 'vix sectors option chain indicators holidays calendar trading days data lake providers' },
   { label: 'Screener', href: '/screener', section: 'research', keywords: 'scanner order block liquidity board strength bullish bearish market overview sectors breadth f&o' },
   { label: 'Backtests', href: '/backtests', section: 'research', keywords: 'backtest monte carlo equity' },

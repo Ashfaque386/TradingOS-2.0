@@ -98,6 +98,7 @@ class Limits:
     futures_margin_pct: float
     min_days_to_expiry: int
     rate: float
+    stop_buffer_atr: float = 0.1
 
     @classmethod
     def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
@@ -117,6 +118,7 @@ class Limits:
             "futures_margin_pct": s.orchestrator_futures_margin_pct,
             "min_days_to_expiry": s.paper_options_min_days_to_expiry,
             "rate": s.risk_free_rate,
+            "stop_buffer_atr": s.orchestrator_stop_buffer_atr,
         }
         names = {f.name for f in fields(cls)}
         values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
@@ -201,8 +203,15 @@ class Trader:
         run_id: uuid.UUID | None,
         overrides: Mapping[str, Any] | None = None,
         reader: ins.DerivativesReader | None = None,
+        persist: bool = True,
+        replays: int = REPLAYS,
     ) -> None:
+        """`persist` False: the trades are kept in `records`, never written (the research's
+        what-if days). `replays`: the Time Machine's, fewer for a study."""
         self.session_factory = session_factory
+        self.persist = persist
+        self.replays = replays
+        self.records: dict[uuid.UUID, dict[str, Any]] = {}
         self.mode = mode
         self.run_id = run_id
         self.overrides = dict(overrides or {})
@@ -251,6 +260,10 @@ class Trader:
             bars = aggregate(raw.get(symbol, []), NSE)
             book.history[symbol] = bars
         return bars
+
+    def _db(self) -> Any:
+        """A session, or (not persisting) one that keeps nothing."""
+        return self.session_factory() if self.persist else _NoSession()
 
     async def resume(self) -> int:
         """After a restart: the day's open paper trades back into the book, so they are managed and
@@ -480,7 +493,7 @@ class Trader:
                 tm_plan,
                 market=NSE,
                 tick=TICK,
-                replays=REPLAYS,
+                replays=self.replays,
                 until=NSE_FLAT_BY,
                 cost_per_unit=cost_per_unit,
             )
@@ -609,7 +622,13 @@ class Trader:
         # 8. the paper fill
         entry_costs = position.costs(plan.entry, now, quantity, opening=True, side=signal.side)
         row_id = uuid.uuid4()
-        async with self.session_factory() as db:
+        if not self.persist:
+            self.records[row_id] = {
+                "day": book.day, "symbol": signal.symbol, "playbook": signal.playbook,
+                "side": signal.side, "instrument": position.kind, "status": "open",
+                "max_loss": round(max_loss, 2), "net_pnl": None,
+            }  # fmt: skip
+        async with self._db() as db:
             db.add(
                 OrchestratorTrade(
                     id=row_id,
@@ -1009,7 +1028,7 @@ class Trader:
         return out
 
     async def _mark(self, trade: Open, price: float | None, at: datetime) -> None:
-        if price is None or self.mode == "replay":
+        if price is None or self.mode == "replay" or not self.persist:
             return
         async with self.session_factory() as db:
             row = await db.get(OrchestratorTrade, trade.id)
@@ -1030,7 +1049,11 @@ class Trader:
         exit_costs = trade.position.costs(price, at, trade.quantity, opening=False, side=trade.side)
         costs = trade.entry_costs + exit_costs
         net = gross - costs
-        async with self.session_factory() as db:
+        if not self.persist and trade.id in self.records:
+            self.records[trade.id].update(
+                status="closed", net_pnl=net, gross_pnl=gross, costs=costs, exit_reason=reason
+            )
+        async with self._db() as db:
             row = await db.get(OrchestratorTrade, trade.id)
             if row is not None:
                 row.status, row.exit_at, row.exit_price, row.exit_reason = (
@@ -1147,6 +1170,25 @@ def position_from(row: OrchestratorTrade) -> ins.Position:
         structure=state.get("structure"), price_source=state.get("price_source") or "",
         modelled=bool(state.get("modelled")),
     )  # fmt: skip
+
+
+class _NoSession:
+    """Stands in for a session when the trades are not persisted: adds nothing, finds nothing."""
+
+    async def __aenter__(self) -> _NoSession:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    def add(self, row: object) -> None:
+        return None
+
+    async def get(self, model: object, key: object) -> None:
+        return None
+
+    async def commit(self) -> None:
+        return None
 
 
 async def paper_account(db: AsyncSession) -> tuple[float, float, list[OrchestratorTrade]]:

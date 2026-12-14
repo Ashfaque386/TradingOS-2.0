@@ -32,6 +32,7 @@ from src.api.routes import (
     orders,
     paper_trading,
     portfolio,
+    research,
     risk,
     risk_limits,
     screener,
@@ -48,6 +49,7 @@ api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(orchestration.router)
 api_router.include_router(orchestrator.router)
+api_router.include_router(research.router)
 api_router.include_router(agents.router)
 api_router.include_router(memory.router)
 api_router.include_router(strategies.router)

@@ -82,6 +82,7 @@ def structure_signals(
     tick: float = 0.05,
     prev_high: float | None = None,
     prev_low: float | None = None,
+    buffer_atr: float = 0.1,
 ) -> list[Signal]:
     """The order-block retests and liquidity sweeps that fired on the last 1-minute bar."""
     if len(minute_bars) < 20:  # the Screener's structure needs some history first
@@ -98,7 +99,7 @@ def structure_signals(
         if block.tested_at != t or block.mitigated_at is not None:
             continue
         side: Side = "buy" if block.direction > 0 else "sell"
-        buffer = max(tick, (atr[t] or 0.0) * 0.1)
+        buffer = max(tick, (atr[t] or 0.0) * buffer_atr)
         raw = block.bottom - buffer if side == "buy" else block.top + buffer
         word = "demand" if side == "buy" else "supply"
         out.append(
@@ -108,7 +109,8 @@ def structure_signals(
                 f"{symbol} came back into a fresh {word} block "
                 f"({block.bottom:,.2f} to {block.top:,.2f}, formed at bar {block.formed_at}) and "
                 f"the minute closed at {last.close:,.2f}.",
-                {"block": {"bottom": block.bottom, "top": block.top, "formed_at": block.formed_at,
+                {"atr": atr[t], "edge": block.bottom if side == "buy" else block.top,
+                 "block": {"bottom": block.bottom, "top": block.top, "formed_at": block.formed_at,
                            "event": block.event_kind, "fvg": block.has_fvg}},
             )
         )  # fmt: skip
@@ -118,7 +120,8 @@ def structure_signals(
         side = "sell" if level.side == "buy" else "buy"  # trade against the poke
         poke = bars[max(level.known_at + 1, 0) : t + 1]
         extreme = max(b.high for b in poke) if side == "sell" else min(b.low for b in poke)
-        raw = extreme + tick if side == "sell" else extreme - tick
+        pad = max(tick, (atr[t] or 0.0) * (buffer_atr - 0.1)) if buffer_atr > 0.1 else tick
+        raw = extreme + pad if side == "sell" else extreme - pad
         where = LEVEL_WORDS.get(level.kind, level.kind)
         out.append(
             Signal(
@@ -126,10 +129,29 @@ def structure_signals(
                 "just beyond the sweep's extreme",
                 f"{symbol} poked {'above' if side == 'sell' else 'below'} {where} at "
                 f"{level.level:,.2f} and closed back inside at {last.close:,.2f}.",
-                {"level": {"kind": level.kind, "level": level.level, "extreme": extreme}},
+                {"atr": atr[t], "edge": extreme,
+                 "level": {"kind": level.kind, "level": level.level, "extreme": extreme}},
             )
         )  # fmt: skip
     return out
+
+
+def with_buffer(signal: Signal, buffer_atr: float, tick: float = 0.05) -> Signal:
+    """The same setup with its stop placed for another buffer (the research's variants): an order
+    block's stop `buffer_atr` ATR beyond the block (at least a tick), a sweep's a tick beyond its
+    extreme plus whatever the buffer adds over 0.1 ATR. An opening-range breakout, or a setup that
+    kept no edge, is unchanged."""
+    from dataclasses import replace
+
+    atr, edge = signal.details.get("atr"), signal.details.get("edge")
+    if signal.playbook == "orb" or atr is None or edge is None:
+        return signal
+    if signal.playbook == "ob_retest":
+        pad = max(tick, float(atr) * buffer_atr)
+    else:
+        pad = max(tick, float(atr) * (buffer_atr - 0.1)) if buffer_atr > 0.1 else tick
+    raw = float(edge) - pad if signal.side == "buy" else float(edge) + pad
+    return replace(signal, stop=away_from_entry(raw, tick, signal.side))
 
 
 def orb_signal(symbol: str, look: dict[str, Any], tick: float = 0.05) -> Signal | None:

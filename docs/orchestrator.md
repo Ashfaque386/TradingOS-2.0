@@ -124,6 +124,30 @@ setups were weighed and why the rest were not traded. On the Trades screen (Trad
 beside the journal: totals for a period, the P&L calendar, the equity curve, each playbook and
 instrument, and each trade with its chart, its odds and the decisions behind it.
 
+## Off-day research (Phase 6)
+
+On a day without a session, or after 19:00 on one, once a day while "Off-day research" is on
+(`orchestrator_research`), a study plays the playbooks again on the last 30 recorded days
+(`backend/src/orchestrator/research.py`):
+
+1. each day's setups are found once, by the same loop as a live day, with a stand-in trader that
+   notes them;
+2. those setups go through the real trade pipeline with the current settings and with one setting
+   changed at a time: the target half an R either side, a wider stop buffer (2.5 and 5 times,
+   `orchestrator_stop_buffer_atr`), the minimum edge five points either side. Trades stay in
+   memory: a study writes no trades and no decisions. The odds use 1,000 replays (seed 19);
+3. walk-forward: the days are split in time order into four parts; for each of the last three, the
+   variant with the best average R (after costs) on the parts before it, with at least 8 trades, is
+   judged on that part beside the current settings;
+4. a change is proposed only when one variant was picked in two parts or more and did at least
+   0.05R better than the current settings on the days it never saw, over 20 trades or more.
+
+The study, its report and its proposals are kept (`research_studies`, `research_proposals`) and
+shown on Research > Playbook research, which can also start a study now. A proposal changes nothing
+until an administrator or a portfolio manager approves it there: the approval saves the operating
+value exactly as Settings does, and both are in the audit log. A newer proposal for the same value
+supersedes a pending one. A study takes about a minute a day studied.
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,
