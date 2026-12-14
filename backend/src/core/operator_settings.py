@@ -341,9 +341,30 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "orchestrator_mode",
         "orchestrator",
         "Trade on",
-        "Paper only: the live path comes with its own approvals in a later phase.",
+        "Paper, or live through the broker. Live: stocks only (futures and options stay on "
+        "paper), each entry waits for a yes that names it unless live autonomy is on. Read when a "
+        "session starts: a change during one takes effect the next session.",
         "choice",
-        choices=("paper",),
+        choices=("paper", "live"),
+    ),
+    OperatingValue(
+        "orchestrator_live_autonomy",
+        "orchestrator",
+        "Live autonomy",
+        "Off: each live entry waits for a person to type its exact words. On: the orchestrator "
+        "sends what its checks passed by itself. Exits always go with their entry's yes.",
+        "choice",
+        choices=("off", "on"),
+    ),
+    OperatingValue(
+        "orchestrator_ticket_seconds",
+        "orchestrator",
+        "Live approval window",
+        "How long a live entry waits for its yes before it expires.",
+        "integer",
+        unit="s",
+        minimum=30,
+        maximum=600,
     ),
     OperatingValue(
         "orchestrator_watch_count",

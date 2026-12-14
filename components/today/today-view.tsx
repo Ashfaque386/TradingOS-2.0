@@ -14,6 +14,7 @@ import {
   getLanes,
   getOrchestratorDecisions,
   getOrchestratorTrades,
+  getLiveOrders,
   getOrchestratorStatus,
   getRecordedDays,
   getTodaysPaperPnl,
@@ -39,6 +40,7 @@ import { AgentFloor } from './agent-floor'
 import { DayRibbon } from './day-ribbon'
 import { LiveLanes } from './live-lanes'
 import { RangeRadar } from './range-radar'
+import { LiveOrders } from './live-orders'
 import { TradesPanel } from './trades-panel'
 
 const STATE_LABEL = { pre_open: 'Pre-open', open: 'Open', wind_down: 'Wind-down', post: 'After the close', off: 'Market shut' } as const
@@ -69,10 +71,12 @@ export function TodayView() {
   const { marketHours, killSwitch } = useConsoleState()
   const mayControl = can(role, 'PUT /api/v1/orchestrator/control')
   const mayReplay = can(role, 'POST /api/v1/orchestrator/replays')
+  const mayDecideLive = can(role, 'POST /api/v1/orchestrator/live-orders/{ticket_id}/approve')
 
   const status = usePolling(getOrchestratorStatus, { intervalMs: 5_000 })
   const live = usePolling(() => getOrchestratorDecisions({ limit: 200 }), { intervalMs: 5_000 })
   const liveTrades = usePolling(() => getOrchestratorTrades(), { intervalMs: 10_000 })
+  const liveOrders = usePolling(() => getLiveOrders(), { intervalMs: 5_000 })
   const pnl = usePolling(getTodaysPaperPnl, { intervalMs: 20_000 })
   const unrealized = usePolling(getUnrealizedPaperPnl, { intervalMs: 20_000 })
 
@@ -296,8 +300,16 @@ export function TodayView() {
           </section>
         </div>
         <div className="today-side">
+          {!replay && (status.data?.mode === 'live' || (liveOrders.data ?? []).length > 0) && (
+            <section aria-labelledby="live-orders-title" className="today-live-orders">
+              <h2 id="live-orders-title">Live orders</h2>
+              <p className="today-sub">Each live entry waits for a yes that names it, unless live autonomy is on. Its exits go with that yes.</p>
+              {liveOrders.error && <ErrorNotice message={`The live orders are not updating: ${liveOrders.error}`} onRetry={() => void liveOrders.refresh()} />}
+              <LiveOrders orders={liveOrders.data ?? []} mayDecide={mayDecideLive} onChanged={() => void liveOrders.refresh()} />
+            </section>
+          )}
           <section aria-labelledby="trades-title">
-            <h2 id="trades-title">Paper trades</h2>
+            <h2 id="trades-title">{!replay && status.data?.mode === 'live' ? 'Trades' : 'Paper trades'}</h2>
             <p className="today-sub">Each trade&apos;s stop, entry and target, where its price is, and the odds it was taken on.</p>
             {!replay && liveTrades.error && <ErrorNotice message={`The trades are not updating: ${liveTrades.error}`} onRetry={() => void liveTrades.refresh()} />}
             <TradesPanel trades={trades} minute={replay ? replay.minute : null} lanes={lanes} playbooksOn={playbooksOn} />

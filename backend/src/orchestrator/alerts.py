@@ -8,7 +8,10 @@ day-trader-skill's alert rules, on the operator's channels:
   and an NSE announcement about a watched stock;
 - `trade`: every paper entry (with its stop, target and odds) and exit (with its P&L after costs),
   an exit the risk gate holds, an open trade's move past the move alert (once each way), the
-  flat-by reminder, and an announcement about a stock with a trade open.
+  flat-by reminder, and an announcement about a stock with a trade open; live mode's (Phase 7) as
+  well: an order sent, declined, refused or rejected, and a live exit sent;
+- `approval`: a live entry waiting for a person's yes, with the words that approve it, and one that
+  expired unanswered.
 
 Only a real day alerts: a replay never reaches this module (src.orchestrator.scheduler sends the
 live loop's decisions; src.orchestrator.replay does not). Sent in the background so a slow channel
@@ -34,6 +37,14 @@ _pending: set[asyncio.Task[Any]] = set()
 RULES: list[tuple[str, str | None, AlertLevel, str]] = [
     ("state", "open", AlertLevel.PLAN, "Opening bell"),
     ("plan", "day", AlertLevel.PLAN, "Today's plan"),
+    ("order", "waiting", AlertLevel.APPROVAL, "Live order waiting for your yes"),
+    ("order", "expired", AlertLevel.APPROVAL, "Live order expired"),
+    ("order", "submitted", AlertLevel.TRADE, "Live order sent"),
+    ("order", "declined", AlertLevel.TRADE, "Live order declined"),
+    ("order", "failed", AlertLevel.TRADE, "Live order not sent"),
+    ("order", "rejected", AlertLevel.TRADE, "Live order rejected"),
+    ("order", "cancelled", AlertLevel.TRADE, "Live order cancelled"),
+    ("exit", "sent", AlertLevel.TRADE, "Live exit sent"),
     ("order", "filled", AlertLevel.TRADE, "Paper entry"),
     ("exit", "held", AlertLevel.TRADE, "Exit held"),
     ("exit", None, AlertLevel.TRADE, "Paper exit"),
@@ -57,6 +68,8 @@ def message(decision: Any) -> tuple[AlertLevel, str, str] | None:
     if found is None:
         return None
     level, title = found
+    if (getattr(decision, "details", None) or {}).get("live"):
+        title = title.replace("Paper ", "Live ")
     title = f"{title} — {decision.symbol}" if decision.symbol else title
     at = f"{decision.at:%H:%M} IST"
     return level, title, f"{decision.reason}\n({at})"

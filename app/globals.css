@@ -1391,6 +1391,21 @@
     .journal-when, .journal-what, .journal-out, .journal-r { grid-column: 1 / -1; }
   }
 
+  /* Live orders on Today (components/today/live-orders.tsx) */
+  .today-live-orders { border: 1px solid var(--primary); border-radius: .8rem; padding: .9rem 1rem; }
+  .live-waiting, .live-done { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+  .live-done { margin-top: .8rem; gap: .35rem; font-size: .84rem; }
+  .live-done li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; border-top: 1px solid var(--border); padding-top: .35rem; }
+  .live-done-how { color: var(--muted-foreground); }
+  .live-ticket { display: grid; gap: .45rem; }
+  .live-ticket-words { margin: 0; font-size: .92rem; }
+  .live-ticket-clock { margin: 0; font-size: .8rem; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .live-ticket-result { margin: 0; font-weight: 600; }
+  .live-ticket-form { display: grid; gap: .45rem; }
+  .live-ticket-form label { font-size: .86rem; }
+  .live-ticket-form input { font: inherit; padding: .45rem .6rem; border-radius: .45rem; border: 1px solid var(--border); background: var(--background); color: var(--foreground); }
+  .live-phrase { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+
   /* Research: the off-day studies (components/research/research-view.tsx) */
   .research-proposals { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
   .research-proposals li { border: 1px solid var(--primary); border-radius: .7rem; padding: .9rem 1rem; background: color-mix(in srgb, var(--card) 80%, var(--background)); }

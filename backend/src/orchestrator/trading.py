@@ -26,7 +26,10 @@ instrument is valued at that price. An exit is never held back by a day limit; o
 still passes the risk gate, so a tripped kill switch holds it (Phase 6's rule), and the decision
 log says so until it can go.
 
-One trade per underlying per day. Nothing here can place a live order: the mode is paper or replay.
+One trade per underlying per day. In live mode (Phase 7) step 8 is a ticket instead of a paper
+fill (src.orchestrator.live): an entry waits for a person's yes that names it, unless live autonomy
+is on, and the trade opens only when the broker confirms the fill, at the broker's price; its exits
+go as tickets too, at once, and close it at the broker's price. Live trades stocks only.
 """
 
 from __future__ import annotations
@@ -143,6 +146,7 @@ class Open:
     entry_value: float = 0.0  # the instrument's, a unit
     capital: float = 0.0  # cash or margin it ties up
     moved: set[str] = field(default_factory=set)  # the move alerts rung: "up", "down"
+    exiting: uuid.UUID | None = None  # live: the exit ticket at the broker
 
     @property
     def sign(self) -> int:
@@ -169,6 +173,31 @@ class Book:
     lists: dict[str, frozenset[str] | None] = field(default_factory=dict)
     lots: dict[str, int] = field(default_factory=dict)
     held_said: set[str] = field(default_factory=set)
+    tickets: dict[uuid.UUID, str] = field(
+        default_factory=dict
+    )  # live: each ticket's status, as said
+
+
+def ticket_said(ticket: Any) -> tuple[str, str]:
+    """A live ticket's verdict and sentence for the decision log."""
+    status, words = ticket.status, ticket.words
+    if status == "waiting":
+        until = ticket.expires_at.astimezone(IST) if ticket.expires_at else None
+        by = f" by {clock12(until.time())} IST" if until else ""
+        return "waiting", (
+            f"Waiting for your yes: {words} To send it, type “{ticket.phrase}” on the Today "
+            f"screen{by}."
+        )
+    if status == "submitted":
+        how = "on live autonomy" if ticket.autonomous else f"approved by {ticket.decided_by}"
+        return "submitted", f"Sent to {ticket.broker_name} ({how}): {words}"
+    if status == "declined":
+        return "declined", f"Declined by {ticket.decided_by}, not sent: {words}"
+    if status == "expired":
+        return "expired", f"Expired, not sent: nobody approved it in time. {words}"
+    if status in ("failed", "rejected", "cancelled"):
+        return status, f"Not done: {ticket.reason}. {words}"
+    return status, words
 
 
 def round_trip_costs(price: float, quantity: int, side: str) -> float:
@@ -219,6 +248,9 @@ class Trader:
         self.book: Book | None = None
         self._history_source: Any = None
         self._history_tried: dict[str, datetime] = {}
+        from src.orchestrator import live
+
+        self.adapter_factory: live.AdapterFactory = live.default_adapter  # live mode's broker
 
     # ---- the day
 
@@ -307,7 +339,32 @@ class Trader:
                 capital=float(row.details.get("capital") or 0.0),
             )  # fmt: skip
             resumed += 1
+        if self.mode == "live":
+            await self._resume_tickets()
         return resumed
+
+    async def _resume_tickets(self) -> None:
+        """Live: the day's tickets as already said, their underlyings taken, and an open trade whose
+        exit is at the broker marked so."""
+        from src.orchestrator import live
+
+        book = self.book
+        assert book is not None
+        by_id = {o.id: o for o in book.open.values()}
+        for t in await live.tickets_for(self.session_factory, book.day):
+            book.tickets[t.id] = t.status
+            if t.kind == "entry" and t.symbol not in book.taken:
+                book.taken.add(t.symbol)
+                book.placed.append(
+                    risk_budget.PlacedToday(
+                        t.symbol,
+                        "buy" if t.side == "buy" else "sell",
+                        "entry",
+                        t.plan.get("max_loss"),
+                    )  # fmt: skip
+                )
+            if t.kind == "exit" and t.status == "submitted" and t.trade_id in by_id:
+                by_id[t.trade_id].exiting = t.id
 
     def _derivatives_reader(self) -> ins.DerivativesReader | None:
         if self.reader is None:
@@ -619,6 +676,51 @@ class Trader:
                 say("risk", "blocked", f"The risk gate refused it: {blocked}", "risk-manager")
                 return out
 
+        # 8 (live mode). a ticket for the broker instead of a paper fill
+        if self.mode == "live":
+            from src.orchestrator import live
+
+            if position.kind != "equity":
+                say(
+                    "order",
+                    "blocked",
+                    "Live trading takes stocks only for now: futures and option structures stay "
+                    "on paper.",
+                    "execution-agent",
+                )
+                return out
+            autonomous = get_settings().orchestrator_live_autonomy == "on"
+            ticket_plan = {
+                "entry": plan.entry, "stop": plan.stop, "target": plan.target,
+                "reference": plan.entry, "risk_fingerprint": verdict["fingerprint"],
+                "playbook": signal.playbook, "signal": signal.reason,
+                "stop_label": signal.stop_label, "max_loss": round(max_loss, 2),
+                "capital": round(capital_unit * quantity, 2), "odds": odds,
+                "flat_by": f"{NSE_FLAT_BY:%H:%M}", "label": label,
+            }  # fmt: skip
+            async with self.session_factory() as db:
+                ticket = await live.open_entry(
+                    db,
+                    live.Entry(
+                        book.day, self.run_id, signal.symbol, signal.side, quantity,
+                        self._ticket_words(signal, plan, quantity, max_loss, label), ticket_plan,
+                    ),
+                    autonomous=autonomous,
+                )  # fmt: skip
+            book.taken.add(signal.symbol)
+            book.placed.append(
+                risk_budget.PlacedToday(order.symbol, order.side, "entry", round(max_loss, 2))
+            )
+            if autonomous:
+                ticket = await live.submit(self.session_factory, ticket.id, self.adapter_factory())
+            book.tickets[ticket.id] = ticket.status
+            verdict_word, words = ticket_said(ticket)
+            say(
+                "order", verdict_word, words, "execution-agent",
+                ticket_id=str(ticket.id), phrase=ticket.phrase, live=True,
+            )  # fmt: skip
+            return out
+
         # 8. the paper fill
         entry_costs = position.costs(plan.entry, now, quantity, opening=True, side=signal.side)
         row_id = uuid.uuid4()
@@ -717,10 +819,16 @@ class Trader:
             basis = position.basis
             margin = position.kind == "future"
             capital_unit = (plan.entry + basis) * (lim.futures_margin_pct / 100 if margin else 1)
+            # live: the position cap holds at the dearest fill the order may still take (half the
+            # stop's distance past the plan, src.orchestrator.live), where the risk gate's house
+            # limit judges it
+            pct = lim.max_position_pct
+            if self.mode == "live" and plan.entry > 0:
+                pct *= plan.entry / (plan.entry + abs(plan.entry - plan.stop) / 2)
             limits = budget.BudgetLimits(
                 budget=lim.capital,
                 max_loss_per_trade=lim.max_loss_per_trade,
-                max_position_pct=lim.max_position_pct,
+                max_position_pct=pct,
                 min_reward_risk=lim.target_r * 0.99,
             )
             try:
@@ -841,6 +949,17 @@ class Trader:
         ]  # fmt: skip
 
     @staticmethod
+    def _ticket_words(
+        signal: Signal, plan: exit_plan.ExitPlan, quantity: int, max_loss: float, label: str
+    ) -> str:
+        verb = "Buy" if signal.side == "buy" else "Sell short"
+        return (
+            f"{verb} {quantity} {signal.symbol} at market, live ({label}): planned entry "
+            f"{_rs(plan.entry)}, stop {_rs(plan.stop)}, target {_rs(plan.target)}, out by "
+            f"{clock12(NSE_FLAT_BY)}. The most it can lose: {_rs0(max_loss)} with costs."
+        )
+
+    @staticmethod
     def _fill_words(
         signal: Signal,
         position: ins.Position,
@@ -894,7 +1013,7 @@ class Trader:
             async with self.session_factory() as db:
                 await create_order_intent(
                     db,
-                    mode="paper",
+                    mode="live" if self.mode == "live" else "paper",
                     symbol=symbol,
                     side=side,
                     quantity=quantity,
@@ -909,7 +1028,7 @@ class Trader:
                     stop_loss_exit=stop_exit,
                 )
         except KillSwitchTrippedError:
-            return "the paper kill switch is tripped"
+            return f"the {'live' if self.mode == 'live' else 'paper'} kill switch is tripped"
         except OrderIntentRejectedError as exc:
             return "; ".join(getattr(exc, "reasons", []) or [str(exc)])
         return None
@@ -920,10 +1039,14 @@ class Trader:
         from src.orchestrator.loop import Decision
 
         book = self.book
-        if book is None or not book.open:
+        if book is None:
             return []
         out: list[Decision] = []
+        if self.mode == "live":
+            out += await self._live_sync(now, st)
         for symbol, trade in list(book.open.items()):
+            if trade.exiting is not None:
+                continue  # live: its exit is at the broker
             bars = [
                 b
                 for b in source.minute_bars(book.day, symbol, now)
@@ -954,6 +1077,9 @@ class Trader:
                     await self._mark(trade, mark, trade.checked_through)
                     if mark is not None:
                         out += self._move_alert(trade, mark, now, st)
+                continue
+            if self.mode == "live":
+                out += await self._live_exit(trade, exit_price, reason, now, st)
                 continue
             if self.mode != "replay":
                 exit_value = trade.position.unit_value(exit_price, exit_at)
@@ -1024,8 +1150,176 @@ class Trader:
         for symbol, trade in list(book.open.items()):
             bars = source.minute_bars(book.day, symbol, now)
             price = bars[-1].close if bars else trade.entry
+            if self.mode == "live":
+                if trade.exiting is None:
+                    out += await self._live_exit(trade, price, "session_end", now, st)
+                continue
             out.append(await self._close(trade, price, now, "session_end", st))
         return out
+
+    # ---- live mode (Phase 7): tickets, fills, exits
+
+    async def _live_sync(self, now: datetime, st: StateAt) -> list[Decision]:
+        """Each minute in live mode: waiting entries past their time expire, the broker's order book
+        settles what was sent, an entry a person approved is sent if it was not yet, and each
+        change is said once. A filled entry opens its trade at the broker's price; a filled exit
+        closes it at the broker's price."""
+        from src.orchestrator import live
+        from src.orchestrator.loop import Decision
+
+        book = self.book
+        assert book is not None
+        adapter = self.adapter_factory()
+        await live.expire(self.session_factory, book.day)
+        await live.reconcile(self.session_factory, adapter, book.day)
+        out: list[Decision] = []
+        for t in await live.tickets_for(self.session_factory, book.day):
+            if t.status == "approved":
+                t = await live.submit(self.session_factory, t.id, adapter)
+            if book.tickets.get(t.id) == t.status:
+                continue
+            book.tickets[t.id] = t.status
+            playbook = t.plan.get("playbook")
+            if t.kind == "entry":
+                if t.status == "filled":
+                    if t.trade_id is None:
+                        out.append(await self._live_filled(t, now, st))
+                    continue
+                verdict_word, words = ticket_said(t)
+                out.append(
+                    Decision(
+                        now, st.state, "order", verdict_word, words, agent="execution-agent",
+                        symbol=t.symbol, playbook=playbook,
+                        details={"ticket_id": str(t.id), "phrase": t.phrase, "live": True},
+                    )
+                )  # fmt: skip
+                continue
+            trade = next((o for o in book.open.values() if o.id == t.trade_id), None)
+            if trade is None:
+                continue
+            if t.status == "filled" and t.fill_price:
+                out.append(await self._close(trade, t.fill_price, now, t.plan["reason"], st))
+            elif t.status in ("failed", "rejected", "cancelled"):
+                trade.exiting = None  # tried again the next minute
+                out.append(
+                    Decision(
+                        now, st.state, "exit", "held",
+                        f"{t.symbol}'s exit was not done: {t.reason}. It is tried again each "
+                        "minute.",
+                        agent="execution-agent", symbol=t.symbol, playbook=trade.playbook,
+                        details={"ticket_id": str(t.id), "live": True},
+                    )
+                )  # fmt: skip
+        return out
+
+    async def _live_filled(self, t: Any, now: datetime, st: StateAt) -> Decision:
+        """An entry the broker filled: the trade, at the broker's average price."""
+        from src.orchestrator.loop import Decision
+
+        book = self.book
+        assert book is not None
+        plan, price = t.plan, float(t.fill_price)
+        position = ins.equity(t.symbol)
+        costs = position.costs(price, now, t.quantity, opening=True, side=t.side)
+        flat_by = time.fromisoformat(plan.get("flat_by") or f"{NSE_FLAT_BY:%H:%M}")
+        row_id = uuid.uuid4()
+        async with self.session_factory() as db:
+            db.add(
+                OrchestratorTrade(
+                    id=row_id, day=book.day, mode="live", run_id=self.run_id,
+                    playbook=plan.get("playbook") or "", symbol=t.symbol, side=t.side,
+                    quantity=t.quantity, entry_at=now.replace(tzinfo=IST), entry_price=price,
+                    stop=plan["stop"], target=plan["target"], flat_by=flat_by.strftime("%H:%M"),
+                    status="open", costs=costs, mark_price=price, mark_at=now.replace(tzinfo=IST),
+                    odds=plan.get("odds"),
+                    details={
+                        "signal": plan.get("signal"), "stop_label": plan.get("stop_label"),
+                        "max_loss": plan.get("max_loss"), "capital": round(price * t.quantity, 2),
+                        "position": position_state(position), "ticket_id": str(t.id),
+                        "planned_entry": plan.get("entry"), "approved_by": t.decided_by,
+                        "broker": t.broker_name, "broker_order_id": t.broker_order_id,
+                    },
+                    instrument="equity", contract=None, lot_size=1, legs=position.legs_json(),
+                    entry_value=price, mark_value=price, price_source="the broker's fill",
+                    modelled=False,
+                )
+            )  # fmt: skip
+            from src.models.orchestrator_live_order import OrchestratorLiveOrder
+
+            row = await db.get(OrchestratorLiveOrder, t.id)
+            if row is not None:
+                row.trade_id = row_id
+            await db.commit()
+        book.open[t.symbol] = Open(
+            row_id, t.symbol, plan.get("playbook") or "", t.side, t.quantity, price, plan["stop"],
+            plan["target"], flat_by, float(plan.get("max_loss") or 0.0), costs,
+            checked_through=now.replace(second=0, microsecond=0), position=position,
+            entry_value=price, capital=price * t.quantity,
+        )  # fmt: skip
+        verb = "Bought" if t.side == "buy" else "Sold short"
+        return Decision(
+            now, st.state, "order", "filled",
+            f"{verb} {t.quantity} {t.symbol} at {_rs(price)} live, the broker's fill (planned "
+            f"{_rs(plan.get('entry') or price)}): stop {_rs(plan['stop'])}, target "
+            f"{_rs(plan['target'])}, out by {clock12(flat_by)}. Costs so far {_rs(costs)}.",
+            agent="execution-agent", symbol=t.symbol, playbook=plan.get("playbook"),
+            details={
+                "trade_id": str(row_id), "ticket_id": str(t.id), "quantity": t.quantity,
+                "price": price, "unit_value": price, "live": True,
+            },
+        )  # fmt: skip
+
+    async def _live_exit(
+        self, trade: Open, price: float, reason: str, now: datetime, st: StateAt
+    ) -> list[Decision]:
+        """A live trade's exit: a ticket sent at once on its entry's yes. Not sent: said once, and
+        tried again the next minute."""
+        from src.orchestrator import live
+        from src.orchestrator.loop import Decision
+
+        book = self.book
+        assert book is not None
+        side = "sell" if trade.side == "buy" else "buy"
+        what = {
+            "stop": "its stop", "target": "its target",
+            "flat_by": f"the flat-by time, {clock12(trade.flat_by)}",
+            "session_end": "the end of the session",
+        }[reason]  # fmt: skip
+        verb = "Sell" if side == "sell" else "Buy back"
+        words = f"{verb} {trade.quantity} {trade.symbol} at market, live: {what} ({_rs(price)})."
+        async with self.session_factory() as db:
+            row = await db.get(OrchestratorTrade, trade.id)
+            approved_by = (row.details or {}).get("approved_by") if row is not None else None
+            ticket = await live.open_exit(
+                db, day=book.day, run_id=self.run_id, trade_id=trade.id, symbol=trade.symbol,
+                side=side, quantity=trade.quantity, reason=reason, words=words,
+                approved_by=approved_by,
+            )  # fmt: skip
+        ticket = await live.submit(self.session_factory, ticket.id, self.adapter_factory())
+        book.tickets[ticket.id] = ticket.status
+        details = {"ticket_id": str(ticket.id), "live": True, "reason": reason}
+        if ticket.status == "submitted":
+            trade.exiting = ticket.id
+            book.held_said.discard(trade.symbol)
+            return [
+                Decision(
+                    now, st.state, "exit", "sent", f"{words} Sent to {ticket.broker_name}.",
+                    agent="execution-agent", symbol=trade.symbol, playbook=trade.playbook,
+                    details=details,
+                )
+            ]  # fmt: skip
+        if trade.symbol in book.held_said:
+            return []
+        book.held_said.add(trade.symbol)
+        return [
+            Decision(
+                now, st.state, "exit", "held",
+                f"{trade.symbol}'s exit at {what} was not sent: {ticket.reason}. It is tried again "
+                "each minute.",
+                agent="execution-agent", symbol=trade.symbol, playbook=trade.playbook,
+                details=details,
+            )
+        ]  # fmt: skip
 
     async def _mark(self, trade: Open, price: float | None, at: datetime) -> None:
         if price is None or self.mode == "replay" or not self.persist:
@@ -1106,6 +1400,7 @@ class Trader:
                 "costs": round(costs, 2),
                 "net": round(net, 2),
                 "reason": reason,
+                "live": self.mode == "live",
             },
         )
 

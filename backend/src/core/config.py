@@ -201,11 +201,15 @@ class Settings(BaseSettings):
     # is not delivering. An operating value; its rollback is setting it back to polling.
     screener_feed: Literal["polling", "streaming"] = "polling"
     # The Trading Day Orchestrator (src/orchestrator): the loop that runs the trading day. Off until
-    # the operator turns it on (Settings > Operating values, or the Today screen). Its mode is
-    # paper only until the live path is built (Phase 7). How many stocks it watches: the most
+    # the operator turns it on (Settings > Operating values, or the Today screen). Its mode, paper
+    # or live (Phase 7), is read when a session starts. How many stocks it watches: the most
     # traded of the F&O universe in the session's first 15 minutes.
     orchestrator: Literal["on", "off"] = "off"
-    orchestrator_mode: Literal["paper"] = "paper"
+    orchestrator_mode: Literal["paper", "live"] = "paper"
+    # Phase 7: in live mode, an entry waits this long for a person's yes that names it, unless the
+    # live autonomy switch is on (then the orchestrator sends what its checks passed by itself).
+    orchestrator_live_autonomy: Literal["on", "off"] = "off"
+    orchestrator_ticket_seconds: int = 120
     orchestrator_watch_count: int = 10
     # Phase 3: the equity playbooks trade on paper only while this is on (off: they are watched and
     # their signals logged, nothing is traded). The paper account they trade, and its day budget.

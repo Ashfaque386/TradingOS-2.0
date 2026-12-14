@@ -6,6 +6,10 @@ trading day"), saved the same way and written to the audit log; the decision log
 turned it on or off. A portfolio manager may do it from the Today screen as well as an
 administrator. A replay places nothing: anyone who may read the desk may watch one, and a risk
 manager or portfolio manager may start one.
+
+Live mode's orders (Phase 7, src.orchestrator.live): anyone may read today's tickets; an
+administrator or a risk manager, the tier that signs off live trading, approves one by typing its
+exact words, or declines it. An approved entry is sent to the broker in the same request.
 """
 
 import uuid
@@ -18,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.api.schemas import (
     LaneResponse,
     LanesResponse,
+    LiveOrderDecisionRequest,
+    LiveOrderResponse,
     OrchestratorControlRequest,
     OrchestratorDecisionResponse,
     OrchestratorReplayRequest,
@@ -38,6 +44,7 @@ from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_report import OrchestratorReport
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.user import User
+from src.orchestrator import live
 from src.orchestrator.loop import Orchestrator
 from src.orchestrator.replay import recorded_days, replay_day, store_for
 from src.orchestrator.scheduler import get_orchestrator
@@ -58,6 +65,16 @@ register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
 register_policy("POST", "/api/v1/orchestrator/replays", roles=_REPLAY_ROLES)
+_LIVE_DECISION_ROLES = [Role.SYSTEM_ADMINISTRATOR, Role.RISK_MANAGER]
+register_policy("GET", "/api/v1/orchestrator/live-orders", roles=list(Role))
+register_policy(
+    "POST", "/api/v1/orchestrator/live-orders/{ticket_id}/approve", roles=_LIVE_DECISION_ROLES
+)
+register_policy(
+    "POST", "/api/v1/orchestrator/live-orders/{ticket_id}/decline", roles=_LIVE_DECISION_ROLES
+)
+# The broker for an approved order; a test replaces it.
+live_adapter_factory: live.AdapterFactory = live.default_adapter
 
 
 def _now() -> datetime:
@@ -323,3 +340,69 @@ async def orchestrator_lanes(
             )
         )
     return LanesResponse(day=day.isoformat(), source=source.name, lanes=lanes)
+
+
+# ---- live mode's orders (Phase 7)
+
+
+def _live_order(t: object) -> LiveOrderResponse:
+    from src.models.orchestrator_live_order import OrchestratorLiveOrder
+
+    assert isinstance(t, OrchestratorLiveOrder)
+
+    def iso(x: datetime | None) -> str | None:
+        return x.isoformat() if x else None
+
+    return LiveOrderResponse(
+        id=str(t.id), day=t.day.isoformat(), kind=t.kind,
+        trade_id=str(t.trade_id) if t.trade_id else None, symbol=t.symbol, side=t.side,
+        quantity=t.quantity, product=t.product, phrase=t.phrase, status=t.status,
+        autonomous=t.autonomous, words=t.words, plan=t.plan, created_at=t.created_at.isoformat(),
+        expires_at=iso(t.expires_at), decided_by=t.decided_by, decided_at=iso(t.decided_at),
+        broker_name=t.broker_name, broker_order_id=t.broker_order_id, quote_price=t.quote_price,
+        fill_price=t.fill_price, reason=t.reason,
+    )  # fmt: skip
+
+
+@router.get("/live-orders")
+async def list_live_orders(
+    day: date | None = Query(default=None),
+    _user: User = Depends(require_role),
+) -> list[LiveOrderResponse]:
+    """A day's live order tickets (today by default), oldest first."""
+    rows = await live.tickets_for(get_session_factory(), day or _now().date())
+    return [_live_order(t) for t in rows]
+
+
+async def _decide(ticket_id: uuid.UUID, user: User, *, approve: bool, words: str) -> object:
+    factory = get_session_factory()
+    try:
+        async with factory() as db:
+            ticket = await live.decide(
+                db, ticket_id, actor=user.email, approve=approve, words=words
+            )
+    except live.TicketRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.reason) from exc
+    if approve:
+        ticket = await live.submit(factory, ticket.id, live_adapter_factory())
+    return ticket
+
+
+@router.post("/live-orders/{ticket_id}/approve")
+async def approve_live_order(
+    ticket_id: uuid.UUID,
+    body: LiveOrderDecisionRequest,
+    user: User = Depends(require_role),
+) -> LiveOrderResponse:
+    """A yes to a waiting live entry, naming it: its exact words. Sent to the broker at once; the
+    answer says whether it went (`submitted`) or why not (`failed`, with its reason)."""
+    return _live_order(await _decide(ticket_id, user, approve=True, words=body.words))
+
+
+@router.post("/live-orders/{ticket_id}/decline")
+async def decline_live_order(
+    ticket_id: uuid.UUID,
+    user: User = Depends(require_role),
+) -> LiveOrderResponse:
+    """A no to a waiting live entry: it is never sent."""
+    return _live_order(await _decide(ticket_id, user, approve=False, words=""))

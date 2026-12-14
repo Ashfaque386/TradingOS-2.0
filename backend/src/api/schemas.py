@@ -2810,6 +2810,39 @@ class ResearchStudyResponse(BaseModel):
     proposals: list[ResearchProposalResponse]
 
 
+class LiveOrderResponse(BaseModel):
+    """One of the orchestrator's live order tickets (src.orchestrator.live, Phase 7)."""
+
+    id: str
+    day: str
+    kind: str
+    trade_id: str | None
+    symbol: str
+    side: str
+    quantity: int
+    product: str
+    phrase: str
+    status: str
+    autonomous: bool
+    words: str
+    plan: dict[str, Any]
+    created_at: str
+    expires_at: str | None
+    decided_by: str | None
+    decided_at: str | None
+    broker_name: str | None
+    broker_order_id: str | None
+    quote_price: float | None
+    fill_price: float | None
+    reason: str | None
+
+
+class LiveOrderDecisionRequest(BaseModel):
+    """A yes names the order: its exact words, such as "BUY 44 SBIN K7Q2"."""
+
+    words: str = Field(default="", max_length=128)
+
+
 class OrchestratorReportResponse(BaseModel):
     id: str
     kind: str

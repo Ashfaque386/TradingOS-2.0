@@ -30,7 +30,9 @@ class AlertLevel(StrEnum):
     The orchestrator's (src.orchestrator.alerts, Phase 5): `PLAN` the opening bell, the day's plan
     when the stocks are chosen, and NSE announcements about a watched stock; `TRADE` each paper
     entry and exit, a held exit, a move past the alert threshold, the flat-by reminder, and an
-    announcement about a stock with a trade open; `REPORT` the daily and weekly reports.
+    announcement about a stock with a trade open; `REPORT` the daily and weekly reports;
+    `APPROVAL` (Phase 7) a live order waiting for a person's yes, with the words that approve it,
+    and one that expired unanswered.
     """
 
     KILL_SWITCH = "kill-switch"
@@ -42,3 +44,4 @@ class AlertLevel(StrEnum):
     PLAN = "plan"
     TRADE = "trade"
     REPORT = "report"
+    APPROVAL = "approval"

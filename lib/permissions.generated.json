@@ -437,6 +437,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/orchestrator/live-orders": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/orchestrator/replays/days": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -940,6 +946,14 @@
   ],
   "POST /api/v1/orchestration/runs/{run_id}/retry": [
     "PortfolioManager",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/orchestrator/live-orders/{ticket_id}/approve": [
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/orchestrator/live-orders/{ticket_id}/decline": [
     "RiskManager",
     "SystemAdministrator"
   ],

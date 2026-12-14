@@ -110,6 +110,7 @@ test('engine alerts can be turned on for a channel, next to the other levels', a
       'Engine alerts',
       "The day's plan and news",
       'Paper trades (entries, exits, moves)',
+      'Live orders waiting for your yes',
       'Daily and weekly reports',
       'Screener alerts (analytics)',
     ])

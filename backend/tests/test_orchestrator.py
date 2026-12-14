@@ -267,6 +267,7 @@ async def test_the_live_tick_follows_the_operating_value(db_session_factory, mon
 
     class Probe:
         mode = "paper"
+        trader = type("NoDay", (), {"book": None})()
 
         async def tick(self, now, *, enabled):
             seen.append(enabled)

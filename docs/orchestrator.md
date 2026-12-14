@@ -148,6 +148,46 @@ until an administrator or a portfolio manager approves it there: the approval sa
 value exactly as Settings does, and both are in the audit log. A newer proposal for the same value
 supersedes a pending one. A study takes about a minute a day studied.
 
+## Live mode (Phase 7)
+
+"Trade on" (`orchestrator_mode`) is paper or live, read when a session starts: a change during one
+takes effect the next session. Only an administrator changes it, or live autonomy. Live trades
+stocks only, intraday (MIS): the brokers' adapters send every order to NSE's cash market, so
+futures and option structures stay on paper (the decision log says so for each).
+
+In live mode every step up to the order is the same as on paper, and the risk gate runs against
+the live kill switch. A live trade is sized so that its position cap still holds at the dearest
+fill it may take (half the stop's distance past the plan). Then, instead of a paper fill, the order
+becomes a ticket (`backend/src/orchestrator/live.py`, table `orchestrator_live_orders`):
+
+- **an entry waits for a yes that names it**: its exact words, such as `BUY 44 SBIN K7Q2`, the code
+  taken from the order's fingerprint. A vague "yes", "ok" or "approve all" is refused, as is another
+  order's words (day-trader-skill's broker rule). It waits `orchestrator_ticket_seconds` (120 s),
+  then expires. The `approval` alert says what is asked and the words, on the operator's channels;
+  the yes is given on the Today screen (Live orders) by an administrator or a risk manager, the tier
+  that signs off live trading. A channel's reply does not approve anything.
+- **live autonomy** (`orchestrator_live_autonomy`, off): on, the orchestrator approves its own
+  entries and sends them at once.
+- **exits go with their entry's yes**, at once: the stop, the target, the flat-by time, the end of
+  the session. A stop never waits for a person. One not sent is said once and tried again each
+  minute.
+
+Right before the broker, `submit` checks, in order: the ticket is the order that was approved (its
+fingerprint worked out again), it has not expired, a broker is connected, a fresh quote the exchange
+stamped today, for an entry that the price has not run past its stop or target or more than half
+the stop's distance from the planned entry, and that the account's margin covers it; then the risk
+gate in live mode (the live kill switch first, then compliance with the exchange's own price band).
+Only then a market order. Any refusal leaves the ticket `failed` with its reason, in the decision
+log, the alerts and the audit log.
+
+A trade opens only when the broker's order book says the entry filled, at the broker's average
+price, and closes when its exit fills, at the broker's price; a rejected or cancelled order opens or
+closes nothing. Each minute the loop expires late tickets, reads the order book, sends an entry a
+person approved if the approval's own request did not, and says each change once. After a restart
+the day's tickets are read back, and an open trade whose exit is at the broker is not exited twice.
+
+The first live session stays the operator's to run (`docs/runbooks/first-session.md`).
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,

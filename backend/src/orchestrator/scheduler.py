@@ -50,8 +50,10 @@ def build_orchestrator(session_factory: async_sessionmaker[AsyncSession]) -> Orc
 
 async def tick_job(orchestrator: Orchestrator) -> None:
     settings = get_settings()
-    orchestrator.mode = settings.orchestrator_mode
     now = datetime.now(IST).replace(tzinfo=None)
+    book = orchestrator.trader.book
+    if book is None or book.day != now.date():  # the mode is read when a session starts
+        orchestrator.mode = settings.orchestrator_mode
     try:
         decisions = await orchestrator.tick(now, enabled=settings.orchestrator == "on")
     except Exception:  # noqa: BLE001 - the next tick runs as usual

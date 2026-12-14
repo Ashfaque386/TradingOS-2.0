@@ -2015,9 +2015,9 @@ export const listLlmProviderModels = (provider: string) =>
 
 // ---- Notification channels (write-only secrets) ----
 export type NotificationChannelName = 'telegram' | 'discord' | 'slack'
-export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner' | 'plan' | 'trade' | 'report'
+export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner' | 'plan' | 'trade' | 'approval' | 'report'
 export const NOTIFICATION_CHANNELS: NotificationChannelName[] = ['telegram', 'discord', 'slack']
-export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'plan', 'trade', 'report', 'scanner']
+export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'plan', 'trade', 'approval', 'report', 'scanner']
 /** What a channel saved for the first time receives. The Screener's `scanner` alerts are analytics,
  * not something the system needs a person for: a channel gets them only once they are ticked. */
 export const DEFAULT_ALERT_LEVELS: AlertLevel[] = ALERT_LEVELS.filter((level) => level !== 'scanner')
@@ -3200,6 +3200,38 @@ export interface OrchestratorReport {
   }
   created_at: string
 }
+// ---- Live mode's orders (backend/src/orchestrator/live.py, Phase 7) ----
+
+export type LiveOrderStatus = 'waiting' | 'approved' | 'submitted' | 'filled' | 'rejected' | 'cancelled' | 'failed' | 'expired' | 'declined'
+export interface LiveOrder {
+  id: string
+  day: string
+  kind: 'entry' | 'exit'
+  trade_id: string | null
+  symbol: string
+  side: 'buy' | 'sell'
+  quantity: number
+  product: string
+  /** the exact words that approve it, such as "BUY 44 SBIN K7Q2" */
+  phrase: string
+  status: LiveOrderStatus
+  autonomous: boolean
+  words: string
+  plan: Record<string, unknown>
+  created_at: string
+  expires_at: string | null
+  decided_by: string | null
+  decided_at: string | null
+  broker_name: string | null
+  broker_order_id: string | null
+  quote_price: number | null
+  fill_price: number | null
+  reason: string | null
+}
+export const getLiveOrders = (day?: string) => apiGet<LiveOrder[]>(`/api/v1/orchestrator/live-orders${day ? `?day=${day}` : ''}`)
+export const approveLiveOrder = (id: string, words: string) => apiPost<LiveOrder>(`/api/v1/orchestrator/live-orders/${id}/approve`, { words })
+export const declineLiveOrder = (id: string) => apiPost<LiveOrder>(`/api/v1/orchestrator/live-orders/${id}/decline`, {})
+
 export const getOrchestratorReports = (kind?: 'daily' | 'weekly', limit = 30) => {
   const q = new URLSearchParams({ limit: String(limit) })
   if (kind) q.set('kind', kind)
