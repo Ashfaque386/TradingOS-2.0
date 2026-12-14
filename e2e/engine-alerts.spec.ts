@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
-// What the trading engine has needed a person for: the panel on the Paper Desk, the count in the top
+// What the trading engine has needed a person for: the panel on Mission Control, the count in the top
 // bar that leads to it, and Settings' line about the path from Prometheus to a channel. The episodes
 // are written by backend/scripts/seed_e2e_engine_alerts.py, as the watcher, the engine and
 // Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
 // their own, so nothing here counts alerts in total.
 
-test('the paper desk lists open and cleared alerts and shows the subscription an alert is about', async ({ page }) => {
+test('Mission Control lists open and cleared alerts', async ({ page }) => {
   const { symbol, suffix } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.pm)
-  await page.goto('/paper-trading')
+  await page.goto('/mission-control')
   const panel = page.getByRole('region', { name: 'Engine alerts' })
   await expect(panel).toBeVisible()
 
@@ -24,7 +24,6 @@ test('the paper desk lists open and cleared alerts and shows the subscription an
 
   const prometheus = panel.getByTestId('engine-alert').filter({ hasText: `arriving too old to act on (${suffix})` })
   await expect(prometheus).toContainText('Raised by: Prometheus')
-  await expect(prometheus.getByRole('button', { name: 'Show on the desk' })).toHaveCount(0) // not about one subscription
 
   // What has cleared stays in the panel, folded away.
   const cleared = panel.locator('details.pt-engine-cleared')
@@ -34,10 +33,6 @@ test('the paper desk lists open and cleared alerts and shows the subscription an
   await expect(stop).toContainText('Happened at the time shown')
   await expect(cleared.getByTestId('engine-alert').filter({ hasText: `${symbol} is not trading` })).toContainText('Cleared before it was sent')
 
-  // An alert about a subscription takes you to it, opened.
-  await unwatched.getByRole('button', { name: 'Show on the desk' }).click()
-  await expect(page.getByTestId(`lane-${symbol}`)).toBeVisible()
-  await expect(page.getByTestId(`lane-${symbol}`).locator('.pt-lane-body')).toBeVisible()
 })
 
 test('the top bar counts open alerts from any page and leads to the panel', async ({ page }) => {
@@ -47,11 +42,11 @@ test('the top bar counts open alerts from any page and leads to the panel', asyn
   const chip = page.getByTestId('engine-alerts-chip')
   await expect(chip).toBeVisible({ timeout: 15_000 })
   await expect(chip).toHaveAttribute('aria-label', /open engine alerts?, \d+ critical/)
-  await expect(chip).toHaveAttribute('href', '/paper-trading#engine-alerts')
+  await expect(chip).toHaveAttribute('href', '/mission-control#engine-alerts')
 
   await chip.click()
 
-  await expect(page).toHaveURL(/\/paper-trading#engine-alerts$/)
+  await expect(page).toHaveURL(/\/mission-control#engine-alerts$/)
   await expect(page.getByRole('region', { name: 'Engine alerts' })).toBeVisible()
 })
 
@@ -93,7 +88,7 @@ test('an auditor can read the alerts too, and nothing on the panel changes them'
   const { symbol } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.auditor)
-  await page.goto('/paper-trading')
+  await page.goto('/mission-control')
 
   const panel = page.getByRole('region', { name: 'Engine alerts' })
   await expect(panel.getByTestId('engine-alert').filter({ hasText: `${symbol} is holding a position nobody is watching` })).toBeVisible()

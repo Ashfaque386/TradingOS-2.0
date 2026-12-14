@@ -111,10 +111,10 @@ export function TopBar({
           <span className="hidden sm:inline capitalize">{systemHealth}</span>
         </div>
 
-        {/* Open engine alerts: links to the panel on the paper desk */}
+        {/* Open engine alerts: links to the panel on Mission Control */}
         {alertsChip && engineAlerts && (
           <Link
-            href="/paper-trading#engine-alerts"
+            href="/mission-control#engine-alerts"
             title={alertsChip.title}
             aria-label={alertsChip.title}
             data-testid="engine-alerts-chip"

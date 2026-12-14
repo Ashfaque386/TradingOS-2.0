@@ -144,14 +144,6 @@ test('enabling autonomy through the confirmation modal auto-resolves the next re
   expect(intents[0].status).not.toBe('generated')
   expect(['submitted', 'failed']).toContain(intents[0].status)
 
-  // Orders & Trades shows the same real, resolved outcome -- the durable
-  // record of what the safety layer let through or blocked, independent
-  // of this workspace's own transient "Last result" line.
-  await page.goto('/orders')
-  await page.getByRole('tab', { name: /Live Order Intents/i }).click()
-  const historyRow = page.locator('.intent-row', { hasText: symbol }).first()
-  await expect(historyRow).toBeVisible({ timeout: 15_000 })
-  await expect(historyRow.locator('.outcome')).not.toContainText(/GENERATED|PENDING/i)
 })
 
 test('a tripped kill switch blocks generation even with autonomy enabled', async ({ page }) => {

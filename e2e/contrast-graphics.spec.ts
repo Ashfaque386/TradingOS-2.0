@@ -26,9 +26,7 @@ const PAGES = [
   '/mission-control',
   '/strategies',
   '/backtests',
-  '/orders',
   '/portfolio',
-  '/paper-trading',
   '/agent-fleet',
   '/analysis',
   '/audit',
@@ -322,16 +320,6 @@ for (const mode of ['dark', 'light'] as const) {
           await page.goto('/backtests')
           await page.locator('select.backtest-select').nth(1).selectOption(s.backtestRunId)
           await expect(page.getByText('95th percentile drawdown')).toBeVisible({ timeout: 30_000 })
-        },
-      },
-      {
-        label: 'Paper desk payoff',
-        open: async () => {
-          await page.goto('/paper-trading')
-          const lane = page.getByTestId(`lane-${s.paperUnderlying}`)
-          await lane.getByRole('button', { name: new RegExp(`${s.paperUnderlying} credit spread`) }).click()
-          await lane.getByRole('tab', { name: 'Payoff' }).click()
-          await expect(lane.getByRole('img', { name: /Payoff at expiry/ })).toBeVisible()
         },
       },
       {

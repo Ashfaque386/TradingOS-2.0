@@ -9,7 +9,7 @@ import { usePolling } from '@/lib/use-polling'
 const ICON = { critical: AlertOctagon, warning: AlertTriangle, info: Info } as const
 const CLEARED_SHOWN = 10
 
-function Row({ alert, now, onShow, cleared }: { alert: EngineAlert; now: Date; onShow: (id: string) => void; cleared: boolean }) {
+function Row({ alert, now, cleared }: { alert: EngineAlert; now: Date; cleared: boolean }) {
   const Icon = cleared ? CheckCircle2 : ICON[alert.severity]
   return (
     <li
@@ -27,11 +27,6 @@ function Row({ alert, now, onShow, cleared }: { alert: EngineAlert; now: Date; o
           <time dateTime={alert.opened_at}>{new Date(alert.opened_at).toLocaleString()}</time> · {alertFacts(alert, now).join(' · ')}
         </p>
       </div>
-      {alert.subscription_id && (
-        <button type="button" className="button-secondary" onClick={() => onShow(alert.subscription_id as string)}>
-          Show on the desk
-        </button>
-      )}
     </li>
   )
 }
@@ -41,7 +36,7 @@ function Row({ alert, now, onShow, cleared }: { alert: EngineAlert; now: Date; o
  * alert closes itself when the problem is gone; nothing here dismisses one that is still true. The same
  * alerts go to the channels subscribed to "Engine alerts" in Settings.
  */
-export function EngineAlertsPanel({ onShowSubscription }: { onShowSubscription: (id: string) => void }) {
+export function EngineAlertsPanel() {
   const { data, error, lastUpdated, refresh } = usePolling(() => listEngineAlerts('all', 60), { intervalMs: 30_000 })
   const { open, cleared } = splitAlerts(data?.alerts ?? [])
   const now = lastUpdated ?? new Date()
@@ -53,7 +48,7 @@ export function EngineAlertsPanel({ onShowSubscription }: { onShowSubscription: 
         <p>
           {data
             ? data.open_count === 0
-              ? 'Nothing is open. The engine checks the desk every minute.'
+              ? 'Nothing is open. The engine is checked every minute.'
               : `${data.open_count} open${data.critical_open_count ? `, ${data.critical_open_count} critical` : ''}. Each closes by itself when the problem is gone.`
             : 'Loading…'}
         </p>
@@ -62,7 +57,7 @@ export function EngineAlertsPanel({ onShowSubscription }: { onShowSubscription: 
       {open.length > 0 && (
         <ul className="pt-attention" aria-label="Open engine alerts">
           {open.map((alert) => (
-            <Row key={alert.id} alert={alert} now={now} onShow={onShowSubscription} cleared={false} />
+            <Row key={alert.id} alert={alert} now={now} cleared={false} />
           ))}
         </ul>
       )}
@@ -71,7 +66,7 @@ export function EngineAlertsPanel({ onShowSubscription }: { onShowSubscription: 
           <summary>Recently cleared ({cleared.length})</summary>
           <ul className="pt-attention" aria-label="Cleared engine alerts">
             {cleared.slice(0, CLEARED_SHOWN).map((alert) => (
-              <Row key={alert.id} alert={alert} now={now} onShow={onShowSubscription} cleared />
+              <Row key={alert.id} alert={alert} now={now} cleared />
             ))}
           </ul>
         </details>

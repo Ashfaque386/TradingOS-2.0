@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { LiveLanes } from '@/components/today/live-lanes'
 import {
   type Lane,
   type OrchestratorDecision,
   type OrchestratorTrade,
+  type TradeMode,
   getJournal,
+  getLiveOrders,
   getLanes,
   getOrchestratorDecisions,
   getOrchestratorReports,
@@ -26,6 +28,9 @@ import {
 } from '@/lib/journal'
 import { EXIT_WORDS, PLAYBOOK_LABEL, clock12, inr, minutesOf, tradeAt, tradeWhat } from '@/lib/today'
 import { usePolling } from '@/lib/use-polling'
+import { LiveOrders } from '@/components/today/live-orders'
+import { useAuth } from '@/components/auth/auth-provider'
+import { can } from '@/lib/permissions'
 
 function rupees(x: number): string {
   return `${x > 0 ? '+' : x < 0 ? '−' : ''}₹${Math.abs(x).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
@@ -41,15 +46,27 @@ function istToday(): string {
 
 const INSTRUMENT_LABEL: Record<string, string> = { equity: 'Cash', future: 'Futures', option: 'Options' }
 
-// The playbooks' paper trades over a period: what they made, day by day and trade by trade, and why.
+// The playbooks' trades over a period, paper or live (one pipeline, two modes): what they made, day
+// by day and trade by trade, and why. Live also shows the day's live orders.
 export function JournalView() {
+  const { role } = useAuth()
+  const mayDecideLive = can(role, 'POST /api/v1/orchestrator/live-orders/{ticket_id}/approve')
+  const [mode, setMode] = useState<TradeMode>('paper')
   const [period, setPeriod] = useState<Period>('30d')
   const [pickedDay, setPickedDay] = useState<string | null>(null)
   const [open, setOpen] = useState<OrchestratorTrade | null>(null)
   const today = istToday()
   const since = periodStart(period, today)
-  const journal = usePolling(() => getJournal(since, today), { intervalMs: 30_000 })
-  const reports = usePolling(() => getOrchestratorReports(undefined, 20), { intervalMs: 120_000 })
+  const journal = usePolling(() => getJournal(since, today, mode), { intervalMs: 30_000 })
+  const reports = usePolling(() => getOrchestratorReports(undefined, 20, mode), { intervalMs: 120_000 })
+  const liveOrders = usePolling(() => getLiveOrders(), { intervalMs: 10_000, enabled: mode === 'live' })
+  // a new mode or period is asked for at once, not at the next poll
+  const refreshJournal = journal.refresh
+  const refreshReports = reports.refresh
+  useEffect(() => {
+    void refreshJournal()
+    void refreshReports()
+  }, [mode, since, refreshJournal, refreshReports])
 
   const trades = useMemo(() => journal.data ?? [], [journal.data])
   const tot = useMemo(() => totals(trades), [trades])
@@ -63,8 +80,15 @@ export function JournalView() {
     <div className="journal">
       <header className="journal-head">
         <div>
-          <h1>Playbook trades</h1>
-          <p className="today-sub">The orchestrator&apos;s paper trades: what each playbook made after costs, day by day, and why each trade was taken. Replays are never counted here.</p>
+          <h1>Trades</h1>
+          <p className="today-sub">The orchestrator&apos;s trades, paper or live: what each playbook made after costs, day by day, and why each trade was taken. Replays are never counted here.</p>
+        </div>
+        <div className="journal-periods journal-mode" role="group" aria-label="Paper or live">
+          {(['paper', 'live'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPickedDay(null); setOpen(null) }}>
+              {m === 'paper' ? 'Paper' : 'Live'}
+            </button>
+          ))}
         </div>
         <div className="journal-periods" role="group" aria-label="Period">
           {PERIODS.map((p) => (
@@ -76,6 +100,14 @@ export function JournalView() {
       </header>
 
       {journal.error && <ErrorNotice message={`The trades are not loading: ${journal.error}`} onRetry={() => void journal.refresh()} />}
+
+      {mode === 'live' && (
+        <section aria-labelledby="live-orders-title" className="today-live-orders">
+          <h2 id="live-orders-title">Today&apos;s live orders</h2>
+          {liveOrders.error && <ErrorNotice message={`The live orders are not loading: ${liveOrders.error}`} onRetry={() => void liveOrders.refresh()} />}
+          <LiveOrders orders={liveOrders.data ?? []} mayDecide={mayDecideLive} onChanged={() => void liveOrders.refresh()} />
+        </section>
+      )}
 
       <dl className="journal-totals" aria-label="Totals for the period">
         <div><dt>Net P&amp;L after costs</dt><dd className={tone(tot.net)}>{journal.data ? rupees(tot.net) : '—'}</dd></div>
@@ -116,7 +148,7 @@ export function JournalView() {
           {pickedDay && <button type="button" className="today-button journal-clear" onClick={() => setPickedDay(null)}>Every day</button>}
         </h2>
         {shown.length === 0 ? (
-          <p className="chatter-empty">{journal.data ? 'No paper trade in this period. The playbooks trade only while "Trade the playbooks on paper" is on.' : 'Loading…'}</p>
+          <p className="chatter-empty">{!journal.data ? 'Loading…' : mode === 'paper' ? 'No paper trade in this period. The playbooks trade only while "Trade the playbooks on paper" is on.' : 'No live trade in this period. Live trading starts when "Trade on" is set to live.'}</p>
         ) : (
           <JournalTable trades={shown} open={open} onOpen={(t) => setOpen(open?.id === t.id ? null : t)} />
         )}

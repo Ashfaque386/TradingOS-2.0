@@ -130,7 +130,11 @@
 
   /* A text box, select or text area always shows where the keyboard is (WCAG 2.4.7), whatever an
      older rule set its outline to (several set `outline: 0`). Important, so it wins over them. */
-  input:focus-visible, select:focus-visible, textarea:focus-visible {
+  /* A date or time box is focused part by part (day, month, year, then its calendar button, where
+     `:focus` no longer matches it): `:focus-within` keeps its outline through all of them. */
+  input:focus-visible, select:focus-visible, textarea:focus-visible,
+  input[type="date"]:focus-within, input[type="time"]:focus-within,
+  input[type="datetime-local"]:focus-within {
     outline: 2px solid var(--ring) !important;
     outline-offset: 1px;
   }

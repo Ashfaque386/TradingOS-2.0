@@ -98,7 +98,7 @@ test('the top bar says degraded and unknown, not healthy and open, when the shel
   await page.route('**/api/v1/kill-switch/**', down)
   await page.route('**/api/v1/market-data/market-hours', down)
 
-  await page.goto('/orders')
+  await page.goto('/investor-reports')
 
   const topBar = page.locator('header')
   await expect(topBar.getByText('degraded', { exact: true })).toBeVisible()
@@ -122,18 +122,18 @@ test('the pages share one read of the kill switches and market hours instead of 
   const afterShell = { ...seen }
   expect(afterShell.paper).toBeGreaterThan(0) // the shell did read them (twice in dev, where React mounts effects twice)
 
-  // Trades opens on its first page, Playbook trades; the Paper Desk is beside it.
+  // Trades opens on its first page, the trades; Investor Reports is beside it.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
-  await expect(page.getByRole('heading', { name: 'Playbook trades' })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Paper Desk' }).click()
-  await expect(page.getByRole('heading', { name: 'Paper desk' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Trades', exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Investor Reports' }).click()
+  await expect(page).toHaveURL('/investor-reports')
   await page.waitForTimeout(1500)
 
-  // Moving to the Paper Desk asked for nothing more: it uses the shell's read, and the shell did not restart.
+  // Moving between pages asked for nothing more: they use the shell's read, and the shell did not restart.
   expect(seen).toEqual(afterShell)
 })
 
-// ---- Slice 2: what the console says when a sign-in is refused, and the pre-trade check ----
+// ---- Slice 2: what the console says when a sign-in is refused ----
 
 
 function answer(route: Route, status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -183,29 +183,3 @@ test('a sign-in the server fails on says the server had a problem, not that the 
   await expect(page.getByText('Connectivity error')).toHaveCount(0)
 })
 
-test('the order form is a dry-run pre-trade check: it needs real numbers and sends nothing', async ({ page }) => {
-  await login(page, E2E_USERS.admin)
-  await page.goto('/orders')
-
-  const run = page.getByRole('button', { name: 'Run pre-trade check' })
-  await expect(page.getByRole('heading', { name: 'Pre-trade check' })).toBeVisible()
-  await expect(run).toBeDisabled() // nothing is pre-filled with a made-up price or portfolio value
-
-  await page.getByLabel('SYMBOL', { exact: true }).fill('E2ECHECK')
-  await page.getByLabel('QUANTITY').fill('10')
-  await page.getByLabel('PROPOSED PRICE').fill('100')
-  await page.getByLabel('REFERENCE PRICE').fill('100')
-  await page.getByLabel('PORTFOLIO VALUE').fill('1000000')
-  await run.click()
-  // exact: the panel's intro sentence also says "would be allowed".
-  await expect(page.getByText('Would be allowed', { exact: true })).toBeVisible()
-  await expect(page.getByText(/passes every paper pre-trade check\. Nothing was sent\./)).toBeVisible()
-
-  // The same order against a tiny portfolio breaks the position limit: refused, with the reason.
-  await page.getByLabel('PORTFOLIO VALUE').fill('1000')
-  await run.click()
-  await expect(page.getByText('Would be refused', { exact: true })).toBeVisible()
-  await expect(page.getByText('Would be allowed', { exact: true })).toHaveCount(0)
-
-  await expect(page.getByText('Review LIVE order')).toHaveCount(0)
-})

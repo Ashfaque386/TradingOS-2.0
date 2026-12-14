@@ -3232,16 +3232,34 @@ export const getLiveOrders = (day?: string) => apiGet<LiveOrder[]>(`/api/v1/orch
 export const approveLiveOrder = (id: string, words: string) => apiPost<LiveOrder>(`/api/v1/orchestrator/live-orders/${id}/approve`, { words })
 export const declineLiveOrder = (id: string) => apiPost<LiveOrder>(`/api/v1/orchestrator/live-orders/${id}/decline`, {})
 
-export const getOrchestratorReports = (kind?: 'daily' | 'weekly', limit = 30) => {
+export type TradeMode = 'paper' | 'live'
+export const getOrchestratorReports = (kind?: 'daily' | 'weekly', limit = 30, mode?: TradeMode) => {
   const q = new URLSearchParams({ limit: String(limit) })
   if (kind) q.set('kind', kind)
+  if (mode) q.set('mode', mode)
   return apiGet<OrchestratorReport[]>(`/api/v1/orchestrator/reports?${q.toString()}`)
 }
-export const getJournal = (since: string, until?: string) => {
+export const getJournal = (since: string, until?: string, mode?: TradeMode) => {
   const q = new URLSearchParams({ since, limit: '2000' })
   if (until) q.set('until', until)
+  if (mode) q.set('mode', mode)
   return apiGet<OrchestratorTrade[]>(`/api/v1/orchestrator/trades?${q.toString()}`)
 }
+/** Today's money in one mode, from the orchestrator's own trades (the session's mode by default). */
+export interface OrchestratorPnl {
+  mode: TradeMode
+  day: string
+  closed: number
+  open: number
+  realized_gross: number
+  realized_costs: number
+  realized_net: number
+  /** the open trades at their last mark, less what it cost to open them */
+  open_net: number
+  marked_at: string | null
+}
+export const getOrchestratorPnl = (mode?: TradeMode) =>
+  apiGet<OrchestratorPnl>(`/api/v1/orchestrator/pnl${mode ? `?mode=${mode}` : ''}`)
 // ---- The off-day research (backend/src/orchestrator/research.py, Phase 6) ----
 
 export interface ResearchScore { trades: number; won: number; net: number; avg_r: number | null; by_playbook: Record<string, number> }

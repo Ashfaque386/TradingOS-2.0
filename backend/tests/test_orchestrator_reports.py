@@ -6,6 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from src.api.routes import orchestrator as routes_module
 from src.core.config import get_settings
 from src.core.roles import Role
 from src.data import nse_lists
@@ -463,3 +464,73 @@ async def test_the_reports_and_the_journal_over_the_api(
     ).json()
     assert len(journal) == 2 and {t["symbol"] for t in journal} == {"UPCO", "DOWNCO"}
     assert (await client.get("/api/v1/orchestrator/reports")).status_code == 401
+
+
+# ---------------------------------------------------------------- one pipeline: by mode, once
+
+
+def _decision(symbol: str, step: str, verdict: str, minute: int, mode: str = "paper"):
+    return OrchestratorDecision(
+        at=datetime.combine(DAY, datetime.min.time()).astimezone() + timedelta(minutes=minute),
+        day=DAY, mode=mode, state="open", step=step, verdict=verdict, symbol=symbol,
+        playbook="orb", reason="x", details={},
+    )  # fmt: skip
+
+
+def test_each_setup_counts_once_and_by_its_last_reason():
+    ds = [
+        # weighed twice (a restart), skipped on odds then, on the second look, too late
+        _decision("A", "signal", "seen", 1), _decision("A", "odds", "skipped", 2),
+        _decision("A", "signal", "stale", 30),
+        # seen too late, nothing else
+        _decision("B", "signal", "stale", 5),
+        # traded: weighed, never counted as skipped
+        _decision("C", "signal", "seen", 6), _decision("C", "odds", "skipped", 7),
+        _decision("C", "order", "filled", 40),
+        # a skip with no signal seen is not a setup
+        _decision("D", "odds", "skipped", 8),
+    ]  # fmt: skip
+    n = reports.summarise([], ds)
+    assert n["weighed"] == 3
+    assert n["skipped"] == {"signal/stale": 2}
+    assert sum(n["skipped"].values()) <= n["weighed"]
+
+
+async def test_a_live_day_gets_its_own_report(db_session_factory, sent):
+    async with db_session_factory() as db:
+        db.add(_decision("UPCO", "signal", "seen", 1, mode="live"))
+        await db.commit()
+    await reports.run_daily_report_job(db_session_factory, today=DAY)
+    async with db_session_factory() as db:
+        rows = {r.mode: r for r in (await db.execute(select(OrchestratorReport))).scalars()}
+    assert set(rows) == {"paper", "live"}
+    assert rows["live"].title.endswith("(live)") and rows["live"].body.startswith(
+        "No live trade was taken."
+    )
+    assert rows["live"].body.endswith("Live trades, at the broker's fills.")
+    assert [t for _, t, _ in sent[-2:]] == [rows["paper"].title, rows["live"].title]
+
+
+async def test_trades_reports_and_pnl_by_mode_over_the_api(
+    client, make_user, db_session_factory, lenient, monkeypatch
+):
+    await traded_day(db_session_factory, lenient)
+    monkeypatch.setattr(routes_module, "_now", lambda: datetime.combine(DAY, datetime.min.time()))
+    async with db_session_factory() as db:
+        await reports.build(db, "daily", DAY, DAY)
+    auditor = await _token(client, make_user, "mode-aud@example.com", Role.READ_ONLY_AUDITOR)
+    base = "/api/v1/orchestrator"
+    paper = (await client.get(f"{base}/trades?day={DAY}&mode=paper", headers=auditor)).json()
+    live = (await client.get(f"{base}/trades?day={DAY}&mode=live", headers=auditor)).json()
+    assert len(paper) == 2 and live == []
+    assert (await client.get(f"{base}/trades?mode=dry", headers=auditor)).status_code == 422
+    assert (await client.get(f"{base}/reports?mode=live", headers=auditor)).json() == []
+    assert len((await client.get(f"{base}/reports?mode=paper", headers=auditor)).json()) == 1
+    pnl = (await client.get(f"{base}/pnl?mode=paper", headers=auditor)).json()
+    assert (pnl["mode"], pnl["closed"], pnl["open"]) == ("paper", 2, 0)
+    assert pnl["realized_net"] == pytest.approx(sum(t["net_pnl"] for t in paper), abs=0.01)
+    assert pnl["realized_net"] == pytest.approx(
+        pnl["realized_gross"] - pnl["realized_costs"], abs=0.02
+    )
+    default = (await client.get(f"{base}/pnl", headers=auditor)).json()
+    assert default["mode"] == "paper"

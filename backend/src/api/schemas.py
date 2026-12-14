@@ -2810,6 +2810,20 @@ class ResearchStudyResponse(BaseModel):
     proposals: list[ResearchProposalResponse]
 
 
+class OrchestratorPnlResponse(BaseModel):
+    """Today's money in one of the orchestrator's modes (from its own trades)."""
+
+    mode: str
+    day: str
+    closed: int
+    open: int
+    realized_gross: float
+    realized_costs: float
+    realized_net: float
+    open_net: float  # the open trades at their last mark, less the costs paid to open them
+    marked_at: str | None
+
+
 class LiveOrderResponse(BaseModel):
     """One of the orchestrator's live order tickets (src.orchestrator.live, Phase 7)."""
 

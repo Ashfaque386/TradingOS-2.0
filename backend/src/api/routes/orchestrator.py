@@ -26,6 +26,7 @@ from src.api.schemas import (
     LiveOrderResponse,
     OrchestratorControlRequest,
     OrchestratorDecisionResponse,
+    OrchestratorPnlResponse,
     OrchestratorReplayRequest,
     OrchestratorReplayResponse,
     OrchestratorReportResponse,
@@ -61,6 +62,7 @@ register_policy("GET", "/api/v1/orchestrator/status", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/decisions", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/trades", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/reports", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/pnl", roles=list(Role))
 register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
@@ -164,6 +166,7 @@ async def orchestrator_trades(
     run_id: uuid.UUID | None = None,
     since: date | None = None,
     until: date | None = None,
+    mode: str | None = Query(default=None, pattern="^(paper|live)$"),
     limit: int = Query(default=100, ge=1, le=2000),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
@@ -184,6 +187,8 @@ async def orchestrator_trades(
         query = query.where(
             OrchestratorTrade.day == (day or _now().date()), OrchestratorTrade.mode != "replay"
         )
+    if mode is not None and run_id is None:
+        query = query.where(OrchestratorTrade.mode == mode)
     rows = (
         await db.execute(query.order_by(OrchestratorTrade.entry_at.desc()).limit(limit))
     ).scalars()
@@ -204,17 +209,65 @@ async def orchestrator_trades(
     ]  # fmt: skip
 
 
+@router.get("/pnl")
+async def orchestrator_pnl(
+    mode: str | None = Query(default=None, pattern="^(paper|live)$"),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_role),
+) -> OrchestratorPnlResponse:
+    """Today's money in one mode (the session's by default): what the closed trades made after
+    their costs, and where the open ones stand at their last mark, their entry costs paid."""
+    from src.orchestrator.trading import position_from
+
+    today = _now().date()
+    chosen = mode or ("live" if get_settings().orchestrator_mode == "live" else "paper")
+    rows = (
+        await db.execute(
+            select(OrchestratorTrade).where(
+                OrchestratorTrade.day == today, OrchestratorTrade.mode == chosen
+            )
+        )
+    ).scalars()
+    gross = costs = net = 0.0
+    n_closed = n_open = 0
+    open_pnl = 0.0
+    marked: datetime | None = None
+    for r in rows:
+        if r.status == "closed":
+            n_closed += 1
+            gross += r.gross_pnl or 0.0
+            costs += r.costs
+            net += r.net_pnl or 0.0
+            continue
+        n_open += 1
+        sign = position_from(r).side_sign(r.side)
+        mark = r.mark_value if r.mark_value is not None else r.mark_price
+        entry = r.entry_value if r.entry_value is not None else r.entry_price
+        if mark is not None:
+            open_pnl += (mark - entry) * r.quantity * sign - r.costs
+        if r.mark_at is not None and (marked is None or r.mark_at > marked):
+            marked = r.mark_at
+    return OrchestratorPnlResponse(
+        mode=chosen, day=today.isoformat(), closed=n_closed, open=n_open,
+        realized_gross=round(gross, 2), realized_costs=round(costs, 2),
+        realized_net=round(net, 2), open_net=round(open_pnl, 2), marked_at=_ist(marked),
+    )  # fmt: skip
+
+
 @router.get("/reports")
 async def orchestrator_reports(
     kind: str | None = Query(default=None, pattern="^(daily|weekly)$"),
+    mode: str | None = Query(default=None, pattern="^(paper|live)$"),
     limit: int = Query(default=30, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> list[OrchestratorReportResponse]:
-    """The playbooks' daily and weekly reports, newest first."""
+    """The playbooks' daily and weekly reports, newest first; one mode's when asked."""
     query = select(OrchestratorReport)
     if kind is not None:
         query = query.where(OrchestratorReport.kind == kind)
+    if mode is not None:
+        query = query.where(OrchestratorReport.mode == mode)
     rows = (
         await db.execute(query.order_by(OrchestratorReport.period_start.desc()).limit(limit))
     ).scalars()

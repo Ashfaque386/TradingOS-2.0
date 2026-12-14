@@ -21,9 +21,9 @@ test('the monitor trips the paper switch on a real drawdown, the banner says why
   runSeedScript('seed_e2e_equity.py', ['--peak', '50000000'])
 
   await login(page, E2E_USERS.risk)
-  await page.goto('/paper-trading')
+  await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Equity and drawdown · paper' })).toBeVisible()
-  await page.getByRole('button', { name: 'Measure now' }).click()
+  await page.getByRole('region', { name: 'paper equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
 
   const banner = page.getByRole('alert').filter({ hasText: 'The paper kill switch is tripped' })
   await expect(banner).toBeVisible({ timeout: 15_000 })
@@ -50,7 +50,7 @@ test('the monitor trips the paper switch on a real drawdown, the banner says why
   await dialog.getByRole('button', { name: 'Reset paper kill switch' }).click()
   await expect(banner).toHaveCount(0, { timeout: 15_000 })
 
-  await page.getByRole('button', { name: 'Measure now' }).click()
+  await page.getByRole('region', { name: 'paper equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
   await expect(page.getByText('Measured now: within the limit.')).toBeVisible({ timeout: 15_000 })
   const after = await api<KillSwitch>(riskToken, '/api/v1/kill-switch/paper')
   expect(after.body.tripped).toBe(false)

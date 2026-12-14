@@ -42,7 +42,7 @@ test('kill switch trips on a real drawdown and a risk manager can reset it from 
 
   // The banner is on every page, not only Today, and says why and by how much.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
-  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Orders & Trades' }).click()
+  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Investor Reports' }).click()
   const banner = page.getByRole('alert').filter({ hasText: 'The paper kill switch is tripped' })
   await expect(banner).toBeVisible()
   await expect(banner).toContainText('Drawdown 20.0% against a')

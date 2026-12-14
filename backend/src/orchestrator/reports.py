@@ -71,14 +71,23 @@ def summarise(
             bucket["trades"] += 1
             bucket["won"] += int((t.net_pnl or 0) > 0)
             bucket["net"] = round(bucket["net"] + (t.net_pnl or 0.0), 2)
-    weighed = len(
-        {
-            (d.day, d.symbol, d.playbook)
-            for d in decisions
-            if d.step == "signal" and d.verdict == "seen"
-        }
-    )
-    skipped = Counter((d.step, d.verdict) for d in decisions if (d.step, d.verdict) in SKIP_WORDS)
+    # each setup (a stock's playbook on a day) once: weighed when its signal was seen (in time or
+    # too late), and skipped for the last reason it was not traded, so the reasons never add up to
+    # more setups than were weighed (a restart weighs a stock again: it counts once)
+    setups: dict[tuple[Any, Any, Any], list[OrchestratorDecision]] = defaultdict(list)
+    for d in sorted(decisions, key=lambda x: x.at):
+        setups[(d.day, d.symbol, d.playbook)].append(d)
+    weighed = 0
+    skipped: Counter[tuple[str, str]] = Counter()
+    for ds in setups.values():
+        if not any(d.step == "signal" and d.verdict in ("seen", "stale") for d in ds):
+            continue
+        weighed += 1
+        if any(d.step == "order" for d in ds):
+            continue
+        last = [(d.step, d.verdict) for d in ds if (d.step, d.verdict) in SKIP_WORDS]
+        if last:
+            skipped[last[-1]] += 1
     best = max(closed, key=lambda t: t.net_pnl or 0.0, default=None)
     worst = min(closed, key=lambda t: t.net_pnl or 0.0, default=None)
     return {
@@ -104,18 +113,22 @@ def _pair(key: str) -> tuple[str, str]:
     return step, verdict
 
 
-def words(kind: str, start: date, end: date, n: dict[str, Any]) -> tuple[str, str]:
+def words(
+    kind: str, start: date, end: date, n: dict[str, Any], mode: str = "paper"
+) -> tuple[str, str]:
     """(title, body) in plain sentences."""
     when = f"{start:%A %d %B %Y}" if kind == "daily" else f"{start:%d %b} to {end:%d %b %Y}"
     title = f"{'Daily' if kind == 'daily' else 'Weekly'} report, {when}"
+    if mode != "paper":
+        title += f" ({mode})"
     lines: list[str] = []
     if n["trades"] == 0 and n["open"] == 0:
-        lines.append("No paper trade was taken.")
+        lines.append(f"No {mode} trade was taken.")
     else:
         won = f"{n['won']} of {n['trades']} won" if n["trades"] else "none closed"
         avg = f", an average of {n['avg_r']:+.2f}R" if n["avg_r"] is not None else ""
         lines.append(
-            f"{n['trades']} paper trade{'s' if n['trades'] != 1 else ''} closed, {won}: "
+            f"{n['trades']} {mode} trade{'s' if n['trades'] != 1 else ''} closed, {won}: "
             f"{_rs(n['net'])} after {_rs(n['costs']).lstrip('+')} of costs{avg}."
         )
         if n["open"]:
@@ -136,7 +149,11 @@ def words(kind: str, start: date, end: date, n: dict[str, Any]) -> tuple[str, st
             f"{n['weighed']} setup{'s' if n['weighed'] != 1 else ''} weighed"
             + (f"; {', '.join(parts)}." if parts else ".")
         )
-    lines.append("Paper trades. A simulation is not a prediction.")
+    lines.append(
+        "Paper trades. A simulation is not a prediction."
+        if mode == "paper"
+        else "Live trades, at the broker's fills."
+    )
     return title, "\n".join(lines)
 
 
@@ -166,7 +183,7 @@ async def build(
         ).scalars()
     )
     numbers = summarise(trades, decisions)
-    title, body = words(kind, start, end, numbers)
+    title, body = words(kind, start, end, numbers, mode)
     stmt = pg_insert(OrchestratorReport).values(
         kind=kind, mode=mode, period_start=start, period_end=end, title=title, body=body,
         numbers=numbers,
@@ -191,6 +208,23 @@ async def build(
     return row
 
 
+async def modes_in(db: AsyncSession, start: date, end: date) -> list[str]:
+    """The modes a period's report is written for: paper always, live when it traded or decided
+    anything live."""
+    live = (
+        await db.execute(
+            select(OrchestratorDecision.id)
+            .where(
+                OrchestratorDecision.mode == "live",
+                OrchestratorDecision.day >= start,
+                OrchestratorDecision.day <= end,
+            )
+            .limit(1)
+        )
+    ).first()
+    return ["paper", "live"] if live else ["paper"]
+
+
 async def run_daily_report_job(
     session_factory: async_sessionmaker[AsyncSession], today: date | None = None
 ) -> OrchestratorReport | None:
@@ -204,9 +238,11 @@ async def run_daily_report_job(
     if not is_nse_trading_day(day):
         return None
     try:
+        report = None
         async with session_factory() as db:
-            report = await build(db, "daily", day, day)
-        await notify(AlertLevel.REPORT, title=report.title, body=report.body)
+            for mode in await modes_in(db, day, day):
+                report = await build(db, "daily", day, day, mode)
+                await notify(AlertLevel.REPORT, title=report.title, body=report.body)
         return report
     except Exception:  # noqa: BLE001 - tomorrow's runs as usual
         logger.exception("orchestrator.daily_report_failed")
@@ -228,9 +264,11 @@ async def run_weekly_report_job(
     else:
         start, end = monday, monday + timedelta(days=4)
     try:
+        report = None
         async with session_factory() as db:
-            report = await build(db, "weekly", start, end)
-        await notify(AlertLevel.REPORT, title=report.title, body=report.body)
+            for mode in await modes_in(db, start, end):
+                report = await build(db, "weekly", start, end, mode)
+                await notify(AlertLevel.REPORT, title=report.title, body=report.body)
         return report
     except Exception:  # noqa: BLE001
         logger.exception("orchestrator.weekly_report_failed")

@@ -17,8 +17,7 @@ import {
   getLiveOrders,
   getOrchestratorStatus,
   getRecordedDays,
-  getTodaysPaperPnl,
-  getUnrealizedPaperPnl,
+  getOrchestratorPnl,
   replayRecordedDay,
   setOrchestrator,
 } from '@/lib/api'
@@ -77,8 +76,7 @@ export function TodayView() {
   const live = usePolling(() => getOrchestratorDecisions({ limit: 200 }), { intervalMs: 5_000 })
   const liveTrades = usePolling(() => getOrchestratorTrades(), { intervalMs: 10_000 })
   const liveOrders = usePolling(() => getLiveOrders(), { intervalMs: 5_000 })
-  const pnl = usePolling(getTodaysPaperPnl, { intervalMs: 20_000 })
-  const unrealized = usePolling(getUnrealizedPaperPnl, { intervalMs: 20_000 })
+  const pnl = usePolling(() => getOrchestratorPnl(), { intervalMs: 20_000 })
 
   const [replay, setReplay] = useState<Replay | null>(null)
   const [speedMs, setSpeedMs] = useState(450)
@@ -334,18 +332,18 @@ export function TodayView() {
 
       <section className="today-safety" aria-label="Money and safety">
         <div>
-          <span>Today&apos;s realized P&amp;L, before costs</span>
-          <strong className={pnl.data ? (pnl.data.realized_pnl < 0 ? 'down' : pnl.data.realized_pnl > 0 ? 'up' : '') : ''}>
-            {pnl.data ? rupees(pnl.data.realized_pnl) : '—'}
+          <span>Today&apos;s {pnl.data?.mode ?? 'paper'} P&amp;L, after costs</span>
+          <strong className={pnl.data ? (pnl.data.realized_net < 0 ? 'down' : pnl.data.realized_net > 0 ? 'up' : '') : ''}>
+            {pnl.data ? rupees(pnl.data.realized_net) : '—'}
           </strong>
-          {pnl.data && <small>{rupees(pnl.data.net_realized_pnl)} after ₹{pnl.data.costs_total.toFixed(0)} of costs · {pnl.data.fill_count} fills</small>}
+          {pnl.data && <small>{pnl.data.closed} trade{pnl.data.closed === 1 ? '' : 's'} closed · {rupees(pnl.data.realized_gross)} before ₹{pnl.data.realized_costs.toFixed(0)} of costs</small>}
         </div>
         <div>
-          <span>Unrealized P&amp;L</span>
-          <strong className={unrealized.data?.unrealized_pnl == null ? '' : unrealized.data.unrealized_pnl < 0 ? 'down' : unrealized.data.unrealized_pnl > 0 ? 'up' : ''}>
-            {unrealized.data?.unrealized_pnl == null ? '—' : rupees(unrealized.data.unrealized_pnl)}
+          <span>Open trades</span>
+          <strong className={!pnl.data || pnl.data.open === 0 ? '' : pnl.data.open_net < 0 ? 'down' : pnl.data.open_net > 0 ? 'up' : ''}>
+            {!pnl.data ? '—' : pnl.data.open === 0 ? 'None' : rupees(pnl.data.open_net)}
           </strong>
-          {unrealized.data && <small>{unrealized.data.price_source === 'none' ? 'no price feed' : `priced from ${unrealized.data.price_source}`}</small>}
+          {pnl.data && pnl.data.open > 0 && <small>{pnl.data.open} open, at the last mark, less the costs to open them</small>}
         </div>
         <div>
           <span>Kill switch</span>
@@ -360,7 +358,7 @@ export function TodayView() {
         <div>
           <span>Market hours</span>
           <strong>{marketHours === null ? '—' : marketHours.is_open ? 'OPEN' : 'CLOSED'}</strong>
-          <small>Live trading stays off until its own approvals are built.</small>
+          <small>{status.data?.mode === 'live' ? 'Live: each entry waits for your yes.' : 'The session is on paper.'}</small>
         </div>
       </section>
 

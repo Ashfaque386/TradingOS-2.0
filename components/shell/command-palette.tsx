@@ -20,7 +20,7 @@ import { useFocusTrap } from '@/lib/use-focus-trap'
 import { type SearchEntity, navFor } from '@/lib/search-index'
 import { PALETTES, usePreferences } from '@/components/providers/preferences-provider'
 import { THEME_MODES, modeLabel } from '@/lib/theme'
-import { getAgents, isAuthenticated, listOrders, listStrategies } from '@/lib/api'
+import { getAgents, isAuthenticated, listStrategies } from '@/lib/api'
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'tradingos:open-command-palette'
 
@@ -191,11 +191,7 @@ export function CommandPalette() {
     if (!open || !isAuthenticated()) return
     let cancelled = false
     async function load() {
-      const [agentsRes, strategiesRes, ordersRes] = await Promise.allSettled([
-        getAgents(),
-        listStrategies(),
-        listOrders({ limit: 50 }),
-      ])
+      const [agentsRes, strategiesRes] = await Promise.allSettled([getAgents(), listStrategies()])
       if (cancelled) return
       const next: SearchEntity[] = []
       if (agentsRes.status === 'fulfilled') {
@@ -206,14 +202,6 @@ export function CommandPalette() {
       if (strategiesRes.status === 'fulfilled') {
         for (const strategy of strategiesRes.value) {
           next.push({ kind: 'strategy', name: strategy.name, detail: `${strategy.instrument_class} · ${strategy.status}`, href: `/strategies/${strategy.id}` })
-        }
-      }
-      if (ordersRes.status === 'fulfilled') {
-        const seen = new Set<string>()
-        for (const order of ordersRes.value.items.slice(0, 30)) {
-          if (seen.has(order.symbol)) continue
-          seen.add(order.symbol)
-          next.push({ kind: 'order', name: order.symbol, detail: `${order.mode} · ${order.status}`, href: '/orders' })
         }
       }
       setEntities(next)
@@ -266,7 +254,7 @@ export function CommandPalette() {
               setActiveIndex(0) // a new query starts at its first result
             }}
             onKeyDown={onKeyDown}
-            placeholder="Jump to a page, search strategies, orders, agents, or run an action..."
+            placeholder="Jump to a page, search strategies, agents, or run an action..."
             aria-label="Command palette search"
             className="cmdk-input"
           />
