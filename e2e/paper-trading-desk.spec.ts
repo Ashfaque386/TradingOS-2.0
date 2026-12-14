@@ -1,10 +1,32 @@
 import { expect, test, type Page } from '@playwright/test'
-import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
+import { E2E_USERS, api, login, parseSeedOutput, runSeedScript, tokenFor } from './utils'
 
 // The paper-trading desk against the real backend and database. The seed script writes what the
 // engine would have left behind (positions, fills with costs, a switched-off subscription that
 // still holds shares, a credit spread); see backend/scripts/seed_e2e_paper_desk.py. There is no
-// market data in this environment, so nothing is priced -- and the desk has to say so.
+// broker here. Whether a position has a price depends on the hour and on what ran before: with the
+// market shut nothing is priced; while it is open the scheduled tick job publishes prices from the
+// synthetic feed, or publishes nothing once a test has stored (fake) broker credentials that the
+// broker refuses. So the desk is checked against the API: it shows a price exactly when the API
+// has one, and says "never priced" (never zero) when it has none.
+
+const AGREE_WITHIN = 30_000 // ticks are published every 3 s and the desk polls
+
+type Sub = { id: string; symbol: string; last_tick: { price: number } | null }
+type Position = { quantity: number; mark_price: number | null }
+
+async function subscription(token: string, symbol: string): Promise<Sub> {
+  const subs = (await api<Sub[]>(token, '/api/v1/paper-trading/subscriptions')).body
+  const found = subs.find((s) => s.symbol === symbol)
+  if (!found) throw new Error(`no subscription for ${symbol}`)
+  return found
+}
+
+async function positionPriced(token: string, symbol: string): Promise<boolean> {
+  const sub = await subscription(token, symbol)
+  const rows = (await api<Position[]>(token, `/api/v1/paper-trading/subscriptions/${sub.id}/positions`)).body
+  return rows.some((r) => r.quantity !== 0 && r.mark_price !== null)
+}
 
 // The desk's "Needs attention" list. The Engine alerts panel below it also renders open critical
 // alerts with role="alert", for the same positions, so an unscoped query sees both.
@@ -13,8 +35,11 @@ const needsAttention = (page: Page) => page.getByRole('region', { name: 'Needs a
 test.describe('paper-trading desk', () => {
   let seeded: Record<string, string>
 
-  test.beforeAll(() => {
+  let token = ''
+
+  test.beforeAll(async () => {
     seeded = parseSeedOutput(runSeedScript('seed_e2e_paper_desk.py'))
+    token = await tokenFor(E2E_USERS.admin)
   })
 
   test('shows what is open, what it cost, and that nothing is priced', async ({ page }) => {
@@ -31,11 +56,19 @@ test.describe('paper-trading desk', () => {
     const alert = needsAttention(page).getByRole('alert').filter({ hasText: seeded.loose })
     await expect(alert).toContainText('holding a position nobody is watching')
 
-    // An open position with no price shows as unknown, never as zero.
     const held = page.getByTestId(`lane-${seeded.held}`)
     await held.getByRole('button', { name: new RegExp(seeded.held) }).click()
-    await expect(held.getByText('never priced')).toBeVisible()
-    await expect(held.getByText('unknown')).toBeVisible()
+    // The desk agrees with the API: "never priced" exactly when the API has no price for it.
+    await expect
+      .poll(async () => (await positionPriced(token, seeded.held)) === ((await held.getByText('never priced').count()) === 0), { timeout: AGREE_WITHIN })
+      .toBe(true)
+    if (await positionPriced(token, seeded.held)) {
+      await expect(held.getByText('never priced')).toHaveCount(0)
+    } else {
+      // An open position with no price shows as unknown, never as zero.
+      await expect(held.getByText('never priced')).toBeVisible()
+      await expect(held.getByText('unknown').first()).toBeVisible()
+    }
 
     // Where its costs went, from the fill that was charged.
     await held.getByRole('tab', { name: 'Costs and fills' }).click()
@@ -58,8 +91,10 @@ test.describe('paper-trading desk', () => {
     await expect(spread).toContainText('+₹2,500')
     await expect(spread).toContainText('−₹2,500')
     await expect(spread).toContainText('24450')
-    // Nothing prices the underlying here, so no "now" line is drawn or described.
-    await expect(spread.locator('.pt-spot-line')).toHaveCount(0)
+    // The "now" line is drawn and described exactly when something has priced the underlying.
+    await expect
+      .poll(async () => ((await subscription(token, seeded.underlying)).last_tick !== null) === ((await spread.locator('.pt-spot-line').count()) === 1), { timeout: AGREE_WITHIN })
+      .toBe(true)
   })
 
   test('closing an unwatched position: says what it would do, and asks to be confirmed', async ({ page }) => {

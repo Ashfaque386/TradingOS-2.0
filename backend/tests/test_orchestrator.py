@@ -182,7 +182,7 @@ async def test_no_bars_is_said_once(db_session_factory):
     orch = Orchestrator(db_session_factory, FakeSource({}), sessions=regular_session)
     decisions = await run_day(orch, start=(9, 29), end=(9, 40))
     nodata = [d for d in decisions if d.verdict == "no_data"]
-    assert len(nodata) == 1 and "minute Screener must be on" in nodata[0].reason
+    assert len(nodata) == 1 and "minute Screener reads them" in nodata[0].reason
 
 
 async def test_the_status_after_the_close_points_at_the_next_pre_open(db_session_factory):

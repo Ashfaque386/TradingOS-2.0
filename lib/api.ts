@@ -3132,6 +3132,7 @@ export interface ReplayWhatIf {
   instrument?: 'cash' | 'futures' | 'options'
   capital?: number
   max_loss_per_trade?: number
+  max_position_pct?: number
 }
 
 export interface OrchestratorDecision {

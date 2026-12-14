@@ -1,0 +1,97 @@
+"""The live day's gaps found on 2026-12-14: the minute Screener runs whenever the orchestrator is
+on; a Screener started mid-day loads the indices' minutes so far; a breakout seen late is noted,
+not traded; the playbooks switched on mid-day start trading; the header names today's session
+before its pre-open."""
+
+from datetime import datetime, time, timedelta
+
+import pytest
+
+from src.core.config import get_settings
+from src.orchestration import screener_minute as sm
+from src.orchestrator.loop import Orchestrator, regular_session
+from tests.screener_fixtures import IST, session, strong_up_steps
+from tests.test_orchestrator_trading import DAY, at, breakout_day
+
+
+@pytest.fixture
+def lenient(monkeypatch):
+    s = get_settings()
+    for name, value in (("orchestrator_min_edge", -100.0), ("orchestrator_capital", 500_000.0),
+                        ("orchestrator_max_loss_per_trade", 2_500.0),
+                        ("orchestrator_max_daily_loss", 7_500.0),
+                        ("orchestrator_max_trades_per_day", 5), ("orchestrator_target_r", 2.0),
+                        ("orchestrator_instrument", "cash")):  # fmt: skip
+        monkeypatch.setattr(s, name, value)
+    return s
+
+
+def test_the_screener_runs_with_the_orchestrator(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "screener_minute", "off")
+    monkeypatch.setattr(s, "orchestrator", "off")
+    assert sm.screener_running() is False
+    monkeypatch.setattr(s, "orchestrator", "on")
+    assert sm.screener_running() is True
+    monkeypatch.setattr(s, "orchestrator", "off")
+    monkeypatch.setattr(s, "screener_minute", "on")
+    assert sm.screener_running() is True
+
+
+async def test_a_mid_day_start_loads_the_indices_minutes_so_far(tmp_path):
+    nifty = session(strong_up_steps(), start=26_000.0)
+
+    class Reader:
+        async def get_historical_candles(self, symbol, interval, start, end):
+            from src.brokers.base import Candle
+
+            if symbol == "NIFTY" and interval == "minute":
+                return [Candle(b.ts, b.open, b.high, b.low, b.close, 0) for b in nifty]
+            if symbol == "BANKNIFTY":
+                raise RuntimeError("no history")
+            return []
+
+    screener = sm.MinuteScreener(sm.ScreenerStore(tmp_path))
+    screener.start_day(nifty[0].ts.date(), [])
+    noon = datetime.combine(nifty[0].ts.date(), time(12, 0), tzinfo=IST)
+    await screener.load_daily_baselines(Reader(), nifty[0].ts.date(), noon)
+    assert len(screener.index_bars("NIFTY")) == len(nifty)
+    assert screener.index_bars("BANKNIFTY") == []
+
+
+async def test_a_breakout_seen_late_is_noted_not_traded(db_session_factory, lenient):
+    """Started at noon, the loop finds the morning's breakout in the bars: noted as stale."""
+    orch = Orchestrator(db_session_factory, breakout_day(), mode="replay",
+                        sessions=regular_session, watch_count=lambda: 2,
+                        playbooks=lambda: True)  # fmt: skip
+    out = await orch.tick(at(12, 0), enabled=True)
+    stale = [d for d in out if d.verdict == "stale"]
+    assert len(stale) == 1 and stale[0].symbol == "UPCO" and "not traded" in stale[0].reason
+    assert not [
+        d for d in out if d.step == "signal" and d.verdict == "seen" and d.playbook == "orb"
+    ]
+
+
+async def test_the_playbooks_switched_on_mid_day_start_trading(db_session_factory, lenient):
+    on = {"v": False}
+    orch = Orchestrator(db_session_factory, breakout_day(), mode="replay",
+                        sessions=regular_session, watch_count=lambda: 2,
+                        playbooks=lambda: on["v"])  # fmt: skip
+    now = at(9, 0)
+    while now <= at(9, 40):
+        await orch.tick(now, enabled=True)
+        now += timedelta(minutes=1)
+    assert orch.trader.book is None and orch.status["trading"] is None
+    on["v"] = True
+    await orch.tick(at(9, 41), enabled=True)
+    assert orch.trader.book is not None and orch.trader.book.day == DAY
+
+
+async def test_before_the_pre_open_the_status_names_todays_session(db_session_factory):
+    orch = Orchestrator(db_session_factory, breakout_day(), sessions=regular_session)
+    await orch.tick(at(2, 0), enabled=False)
+    assert orch.status["state"] == "off"
+    assert orch.status["session"] == {"opens": "09:15", "closes": "15:30", "kind": "regular",
+                                      "name": None}  # fmt: skip
+    await orch.tick(at(19, 0), enabled=False)
+    assert orch.status["session"] is None  # today's is over

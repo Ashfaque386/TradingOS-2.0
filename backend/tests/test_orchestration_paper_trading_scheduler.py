@@ -74,21 +74,6 @@ async def test_mock_tick_publish_job_is_gated_by_market_hours(
     await redis_client.delete(tick_stream_key("SCHEDSTOCK"))
 
 
-async def test_scheduled_ticks_off_publishes_nothing_even_in_market_hours(
-    db_session_factory, redis_client, monkeypatch
-):
-    """A test backend turns the scheduled ticks off, so a run in market hours reads like one at
-    night."""
-    from src.core.config import get_settings
-
-    await _make_subscription(db_session_factory)
-    await redis_client.delete(tick_stream_key("SCHEDSTOCK"))
-    monkeypatch.setattr(scheduler_module, "is_market_open_ist", lambda: True)
-    monkeypatch.setattr(get_settings(), "paper_scheduled_ticks", "off")
-    await scheduler_module.run_tick_publish_job(db_session_factory, redis_client, MockTickSource)
-    assert await redis_client.xlen(tick_stream_key("SCHEDSTOCK")) == 0
-
-
 async def test_tick_drain_job_processes_ticks_and_advances_the_cursor(
     db_session_factory, redis_client, monkeypatch
 ):

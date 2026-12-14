@@ -311,10 +311,6 @@ class Settings(BaseSettings):
     # quietly trading on a random walk. On, it restores the old generated-data fallbacks -- for
     # demos and the automated tests, never for a session whose results are meant to be believed.
     paper_trading_synthetic: bool = False
-    # The market-hours tick job (paper_trading_scheduler.run_tick_publish_job). A test backend
-    # turns it off so its runs read the same at any hour: with it on, a run during market hours
-    # prices what a run at night does not (seen 2026-12-14, the first CI push in market hours).
-    paper_scheduled_ticks: Literal["on", "off"] = "on"
 
     # How a paper fill is charged. "cnc" is delivery (positions held overnight: the daily-signal
     # strategies), "mis" is intraday; they differ in brokerage, STT and stamp duty

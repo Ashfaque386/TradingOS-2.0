@@ -37,6 +37,9 @@ logger = structlog.get_logger(__name__)
 
 SessionsFn = Callable[[date], Sequence[SessionWindow]]
 LOOKAHEAD_DAYS = 14
+# A breakout is traded only when it is seen within this of its bar's close: a Screener started
+# mid-day finds the morning's breakouts in the candles it loads, long after their moment.
+STALE_SIGNAL = timedelta(minutes=2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +202,9 @@ class Orchestrator:
                     out.append(
                         Decision(
                             now, st.state, "watchlist", "no_data",
-                            "No bars for today, so nothing to watch: the minute Screener must be "
-                            "on (Settings > Operating values) with a broker connected.",
+                            "No bars for today yet, so nothing to watch: the minute Screener "
+                            "reads them from a connected broker (Settings > Brokers), and starts "
+                            "with the orchestrator.",
                             agent="screener-agent", details={"source": self.source.name},
                         )
                     )  # fmt: skip
@@ -223,6 +227,8 @@ class Orchestrator:
                     details={"symbols": symbols, "turnover": turnover, "source": self.source.name},
                 )
             )  # fmt: skip
+        if w.chosen and self.playbooks() and not self._trading_today(w.day):
+            await self._start_trading(w.day, w.symbols)  # the playbooks switched on mid-day
         trading = self._trading_today(w.day)
         if trading:
             out += await self.trader.manage(self.source, now, st)
@@ -271,6 +277,16 @@ class Orchestrator:
             )  # fmt: skip
             if entries_open:
                 orb = orb_signal(symbol, first)
+                if orb is not None and now - orb.at > STALE_SIGNAL:
+                    out.append(
+                        Decision(
+                            now, st.state, "signal", "stale",
+                            f"{symbol}'s breakout at {clock12(orb.at.time())} was seen only at "
+                            f"{clock12(now.time())} (the bars came late), so it is not traded.",
+                            agent="market-analyst", symbol=symbol, playbook="orb",
+                        )
+                    )  # fmt: skip
+                    orb = None
                 if orb is not None:
                     bars = self.source.minute_bars(w.day, symbol, now)
                     out += await self.trader.consider(orb, bars, st)
@@ -325,6 +341,13 @@ class Orchestrator:
                 )
             await db.commit()
 
+    def _todays_session(self, now: datetime) -> SessionWindow | None:
+        """Today's session still ahead, before its pre-open (the header names it)."""
+        later = [
+            s for s in self.sessions(now.date()) if datetime.combine(now.date(), s.opens) > now
+        ]
+        return later[0] if later else None
+
     def _update_status(self, now: datetime, st: StateAt, enabled: bool) -> None:
         until, next_state = st.until, st.next_state
         if st.state == DayState.OFF and until is None:  # after today's last state: the next day's
@@ -343,7 +366,7 @@ class Orchestrator:
             "since": _iso(st.since),
             "until": _iso(until),
             "next_state": next_state.value if next_state else None,
-            "session": _session(st.session),
+            "session": _session(st.session or self._todays_session(now)),
             "source": self.source.name,
             "watching": list(w.symbols) if w else [],
             "triggered": dict(w.triggers) if w else {},

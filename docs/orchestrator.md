@@ -122,8 +122,11 @@ whatever their switch says, with no kill switch to consult; its trades carry the
 - Setups, entry timer, exit plan, Time Machine, budget and the day-trading risk budget:
   `backend/src/engine/daytrade/`, ported from day-trader-skill
   (`docs/licenses/day-trader-skill.md`).
-- Bars: the minute Screener live (`screener_minute` must be on, with a broker connected), or a kept
-  session for a replay.
+- Bars: the minute Screener live, or a kept session for a replay. The Screener runs whenever the
+  orchestrator is on (as well as with its own switch, `screener_minute`), with a broker connected;
+  started mid-day it loads the day's official minute candles so far, the indices' too. A
+  breakout it finds that way, seen more than two minutes after its bar closed, is noted ("seen
+  only at ...") and not traded. The playbooks switched on mid-day start trading at the next minute.
 - The safety layer stays above it: every paper entry and exit on a real day goes through
   `orchestration/risk_gate.py`.
 

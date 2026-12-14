@@ -535,6 +535,13 @@ class MinuteScreener:
                     state.official = bars_from_candles(minute, day)
             except Exception as exc:  # a stock without history keeps its missing components
                 logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
+        if now.astimezone(IST) >= opened:  # the indices' minutes so far, as for the stocks
+            for symbol in self.indices:
+                try:
+                    minute = await reader.get_historical_candles(symbol, "minute", day, day)
+                    self.index_official[symbol] = bars_from_candles(minute, day)
+                except Exception as exc:
+                    logger.warning("screener.index_baseline_failed", symbol=symbol, error=str(exc))
         self.status.baselines_ready = True
 
     def backfill_days(
@@ -1182,6 +1189,14 @@ def _first_broker() -> tuple[str, Any] | None:
     return configured[0] if configured else None
 
 
+def screener_running() -> bool:
+    """Whether the minute Screener runs: switched on itself, or with the orchestrator on, whose live
+    day reads its bars (src.orchestrator.sources.LiveScreenerSource). The orchestrator on with the
+    Screener off would watch nothing all day (seen 2026-12-14)."""
+    settings = get_settings()
+    return settings.screener_minute == "on" or settings.orchestrator == "on"
+
+
 def broker_readiness() -> Readiness:
     """Whether a broker can be read: the Screener never computes without one."""
     from src.brokers.factory import configured_broker_fingerprint  # the secrets store, lazily
@@ -1222,7 +1237,7 @@ async def run_sweep(
     if one is open, is closed)."""
     screener = screener or get_minute_screener()
     now = now or datetime.now(UTC)
-    if get_settings().screener_minute != "on":
+    if not screener_running():
         await screener.stop_stream()
         screener.status.state, screener.status.detail = "off", ScreenerStatus().detail
         return
@@ -1343,7 +1358,7 @@ async def recover_close(
     With the switch on and a usable broker, the day is set up again (universe, daily baselines,
     closing futures OI from one quote call) and closed from the official candles alone. Marked
     `recovered`. Only today, and only once: a kept session file means there is nothing to do."""
-    if get_settings().screener_minute != "on":
+    if not screener_running():
         return None
     day = now.astimezone(IST).date()
     windows = sessions_on(day)
@@ -1388,7 +1403,7 @@ def current_status(
     screener = screener or get_minute_screener()
     now = now or datetime.now(UTC)
     status = ScreenerStatus(**asdict(screener.status))
-    if get_settings().screener_minute != "on":
+    if not screener_running():
         status.state, status.detail = "off", ScreenerStatus().detail
         return status
     window = session_at(now)

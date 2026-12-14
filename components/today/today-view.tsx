@@ -80,7 +80,7 @@ export function TodayView() {
   const [speedMs, setSpeedMs] = useState(450)
   const [days, setDays] = useState<{ day: string; source: string }[] | null>(null)
   const [pickedDay, setPickedDay] = useState('')
-  const [whatIf, setWhatIf] = useState<{ instrument: '' | 'cash' | 'futures' | 'options'; capital: string; maxLoss: string }>({ instrument: '', capital: '', maxLoss: '' })
+  const [whatIf, setWhatIf] = useState<{ instrument: '' | 'cash' | 'futures' | 'options'; capital: string; maxLoss: string; maxPosition: string }>({ instrument: '', capital: '', maxLoss: '', maxPosition: '' })
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -151,6 +151,7 @@ export function TodayView() {
         ...(whatIf.instrument ? { instrument: whatIf.instrument } : {}),
         ...(Number(whatIf.capital) > 0 ? { capital: Number(whatIf.capital) } : {}),
         ...(Number(whatIf.maxLoss) > 0 ? { max_loss_per_trade: Number(whatIf.maxLoss) } : {}),
+        ...(Number(whatIf.maxPosition) > 0 ? { max_position_pct: Math.min(100, Number(whatIf.maxPosition)) } : {}),
       })
       const [all, tradesForDay, lanesForDay] = await Promise.all([
         getOrchestratorDecisions({ runId: run.run_id, limit: 1000 }),
@@ -232,6 +233,8 @@ export function TodayView() {
                 <input id="replay-capital" inputMode="numeric" placeholder="as set" value={whatIf.capital} onChange={(e) => setWhatIf({ ...whatIf, capital: e.target.value.replace(/[^0-9]/g, '') })} />
                 <label htmlFor="replay-max-loss">Most a trade may lose, ₹</label>
                 <input id="replay-max-loss" inputMode="numeric" placeholder="as set" value={whatIf.maxLoss} onChange={(e) => setWhatIf({ ...whatIf, maxLoss: e.target.value.replace(/[^0-9]/g, '') })} />
+                <label htmlFor="replay-max-position">Largest position, % of capital</label>
+                <input id="replay-max-position" inputMode="numeric" placeholder="as set" value={whatIf.maxPosition} onChange={(e) => setWhatIf({ ...whatIf, maxPosition: e.target.value.replace(/[^0-9]/g, '') })} />
                 <button type="button" className="today-button today-button-primary" disabled={busy !== null} onClick={() => void startReplay()}>
                   {busy === 'replay' ? 'Replaying the day…' : 'Play it'}
                 </button>
