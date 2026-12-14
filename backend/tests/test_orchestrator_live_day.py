@@ -129,3 +129,50 @@ def test_the_live_source_is_ready_once_the_screeners_baselines_are(monkeypatch):
     assert src.ready(DAY) is False
     Screener.status.baselines_ready = True
     assert src.ready(DAY) is True and src.ready(DAY + timedelta(days=1)) is False
+
+
+async def test_a_restart_mid_day_resumes_the_open_paper_trades(db_session_factory, lenient):
+    """The backend restarts with a paper future open: the new loop reloads it, manages it to its
+    target, and counts the day's trades as before."""
+    from sqlalchemy import select
+
+    from src.models.orchestrator_trade import OrchestratorTrade
+    from src.orchestrator.states import state_at
+    from src.orchestrator.trading import Trader
+    from tests.test_orchestrator_fno import FakeBroker
+    from tests.test_orchestrator_trading import a_signal, manage_until, upco_source
+
+    async def gate_ok(*args, **kwargs):
+        return None
+
+    source = upco_source([1001.0, 1002.0, 1012.0, 1013.0])
+    first = Trader(db_session_factory, mode="paper", run_id=None, reader=FakeBroker(quote=1002.0),
+                   overrides={"instrument": "futures", "max_position_pct": 100})  # fmt: skip
+    first._gate = gate_ok  # type: ignore[method-assign]
+    first.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()}, {"UPCO": 400})
+    await first.load_history(source, ["UPCO"])
+    await first.consider(a_signal(), source.minute_bars(DAY, "UPCO", at(10, 0)),
+                         state_at(at(10, 0), regular_session(DAY)))  # fmt: skip
+    await manage_until(first, source, at(10, 1))  # marked, still open
+
+    again = Trader(db_session_factory, mode="paper", run_id=None,
+                   overrides={"instrument": "futures", "max_position_pct": 100})  # fmt: skip
+    again._gate = gate_ok  # type: ignore[method-assign]
+    again.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()}, {"UPCO": 400})
+    assert await again.resume() == 1
+    held = again.book.open["UPCO"]
+    assert held.position.kind == "future" and held.position.basis == 2.0 and held.quantity == 400
+    assert "UPCO" in again.book.taken  # never a second trade in it today
+    out = await manage_until(again, source, at(10, 5))
+    assert [d.verdict for d in out] == ["target"]
+    async with db_session_factory() as db:
+        row = (await db.execute(select(OrchestratorTrade))).scalar_one()
+    assert row.exit_value == 1012.0 and row.gross_pnl == pytest.approx(10.0 * 400)
+
+    later = Trader(db_session_factory, mode="paper", run_id=None)
+    later.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()}, {})
+    assert await later.resume() == 0  # closed: counted, not reopened
+    assert later.status()["trades"] == 1 and later.status()["net"] == pytest.approx(row.net_pnl)
+    replay = Trader(db_session_factory, mode="replay", run_id=None)
+    replay.start_day(DAY, {}, {})
+    assert await replay.resume() == 0

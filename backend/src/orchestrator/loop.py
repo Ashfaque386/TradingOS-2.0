@@ -188,6 +188,7 @@ class Orchestrator:
         self.trader.mode, self.trader.run_id = self.mode, self.run_id
         self.trader.start_day(day, lists, lots)
         await self.trader.load_history(self.source, symbols)
+        await self.trader.resume()  # a restart mid-day: today's open paper trades, managed again
 
     async def _watch_step(self, now: datetime, st: StateAt) -> list[Decision]:
         w = self._watch

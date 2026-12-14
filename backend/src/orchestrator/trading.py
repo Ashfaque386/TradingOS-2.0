@@ -225,6 +225,50 @@ class Trader:
         )
         self.book.history = {s: aggregate(bars, NSE) for s, bars in raw.items()}
 
+    async def resume(self) -> int:
+        """After a restart: the day's open paper trades back into the book, so they are managed and
+        closed as before. Returns how many."""
+        book = self.book
+        if book is None or self.mode == "replay":
+            return 0
+        async with self.session_factory() as db:
+            rows = (
+                (
+                    await db.execute(
+                        select(OrchestratorTrade).where(
+                            OrchestratorTrade.day == book.day,
+                            OrchestratorTrade.mode == self.mode,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        resumed = 0
+        for row in rows:
+            book.taken.add(row.symbol)
+            book.placed.append(
+                risk_budget.PlacedToday(row.symbol, row.side, "entry", row.details.get("max_loss"))  # type: ignore[arg-type]
+            )
+            if row.status != "open":
+                book.trades += 1
+                book.realized_net += row.net_pnl or 0.0
+                book.wins += int((row.net_pnl or 0.0) > 0)
+                continue
+            position = position_from(row)
+            entry_at = row.entry_at.astimezone(IST).replace(tzinfo=None)
+            mark_at = (row.mark_at or row.entry_at).astimezone(IST).replace(tzinfo=None)
+            book.open[row.symbol] = Open(
+                row.id, row.symbol, row.playbook, row.side, row.quantity, row.entry_price,
+                row.stop, row.target, time.fromisoformat(row.flat_by),
+                float(row.details.get("max_loss") or 0.0), row.costs,
+                checked_through=max(entry_at, mark_at), position=position,
+                entry_value=row.entry_value if row.entry_value is not None else row.entry_price,
+                capital=float(row.details.get("capital") or 0.0),
+            )  # fmt: skip
+            resumed += 1
+        return resumed
+
     def _derivatives_reader(self) -> ins.DerivativesReader | None:
         if self.reader is None:
             from src.brokers.factory import build_configured_adapter
@@ -564,6 +608,7 @@ class Trader:
                         "stop_label": signal.stop_label,
                         "max_loss": round(max_loss, 2),
                         "capital": round(capital_unit * quantity, 2),
+                        "position": position_state(position),
                     },
                     instrument=position.kind,
                     contract=None if position.kind == "equity" else position.contract,
@@ -1019,6 +1064,34 @@ class Trader:
             f"{_rs0(book.realized_net)} after costs.",
             {"trades": book.trades, "wins": book.wins, "net": round(book.realized_net, 2)},
         )
+
+
+def position_state(position: ins.Position) -> dict[str, Any]:
+    """What a position needs to be valued again after a restart."""
+    return {
+        "kind": position.kind, "contract": position.contract, "lot_size": position.lot_size,
+        "legs": [[leg.option_type, leg.strike, leg.action] for leg in position.legs],
+        "expiry": position.expiry.isoformat() if position.expiry else None,
+        "vol": position.vol, "basis": position.basis, "offset": position.offset,
+        "rate": position.rate, "structure": position.structure,
+        "price_source": position.price_source, "modelled": position.modelled,
+    }  # fmt: skip
+
+
+def position_from(row: OrchestratorTrade) -> ins.Position:
+    """A trade row's position, rebuilt from what its fill kept (`position_state`)."""
+    state = (row.details or {}).get("position")
+    if not state or state.get("kind") == "equity":
+        return ins.equity(row.symbol)
+    return ins.Position(
+        state["kind"], state["contract"], lot_size=int(state["lot_size"]),
+        legs=tuple(dv.Leg(t, float(k), a) for t, k, a in state.get("legs") or []),
+        expiry=date.fromisoformat(state["expiry"]) if state.get("expiry") else None,
+        vol=state.get("vol"), basis=float(state.get("basis") or 0.0),
+        offset=float(state.get("offset") or 0.0), rate=float(state.get("rate") or 0.07),
+        structure=state.get("structure"), price_source=state.get("price_source") or "",
+        modelled=bool(state.get("modelled")),
+    )  # fmt: skip
 
 
 async def paper_account(db: AsyncSession) -> tuple[float, float, list[OrchestratorTrade]]:
