@@ -443,6 +443,12 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/orchestrator/reports": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/orchestrator/status": [
     "PortfolioManager",
     "ReadOnlyAuditor",

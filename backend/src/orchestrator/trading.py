@@ -140,6 +140,7 @@ class Open:
     position: ins.Position = field(default_factory=lambda: ins.equity(""))
     entry_value: float = 0.0  # the instrument's, a unit
     capital: float = 0.0  # cash or margin it ties up
+    moved: set[str] = field(default_factory=set)  # the move alerts rung: "up", "down"
 
     @property
     def sign(self) -> int:
@@ -932,6 +933,8 @@ class Trader:
                 if bars:
                     trade.checked_through = bars[-1].start + timedelta(minutes=1)
                     await self._mark(trade, mark, trade.checked_through)
+                    if mark is not None:
+                        out += self._move_alert(trade, mark, now, st)
                 continue
             if self.mode != "replay":
                 exit_value = trade.position.unit_value(exit_price, exit_at)
@@ -965,6 +968,32 @@ class Trader:
                     continue
             out.append(await self._close(trade, exit_price, exit_at, reason, st))
         return out
+
+    def _move_alert(self, trade: Open, price: float, now: datetime, st: StateAt) -> list[Decision]:
+        """day-trader-skill's percent-move alert: once each way, past the operator's threshold."""
+        from src.orchestrator.loop import Decision
+
+        if self.mode == "replay":
+            return []
+        pct = (price / trade.entry - 1) * 100
+        way = "up" if pct > 0 else "down"
+        if abs(pct) < get_settings().orchestrator_move_alert_pct or way in trade.moved:
+            return []
+        trade.moved.add(way)
+        favour = (way == "up") == (trade.side == "buy")
+        return [
+            Decision(
+                now, st.state, "move", way,
+                f"{trade.symbol} is {abs(pct):.2f}% {way} from the entry at {_rs(trade.entry)}, "
+                f"{'for' if favour else 'against'} the trade: {_rs(price)} now, stop "
+                f"{_rs(trade.stop)}, target {_rs(trade.target)}.",
+                agent="execution-agent", symbol=trade.symbol, playbook=trade.playbook,
+                details={"price": price, "pct": round(pct, 2)},
+            )
+        ]  # fmt: skip
+
+    def open_symbols(self) -> list[str]:
+        return sorted(self.book.open) if self.book else []
 
     async def close_all(self, source: Any, now: datetime, st: StateAt) -> list[Decision]:
         """Anything still open after the session (a feed that stopped early), closed at its last

@@ -26,6 +26,11 @@ class AlertLevel(StrEnum):
     `SCANNER` is the Screener's analytics (src.orchestration.screener_alerts): a stock entering a
     board's top N, or a watched stock's price reaching one of its order blocks. Never a trade, and
     never subscribed to unless the operator ticks it.
+
+    The orchestrator's (src.orchestrator.alerts, Phase 5): `PLAN` the opening bell, the day's plan
+    when the stocks are chosen, and NSE announcements about a watched stock; `TRADE` each paper
+    entry and exit, a held exit, a move past the alert threshold, the flat-by reminder, and an
+    announcement about a stock with a trade open; `REPORT` the daily and weekly reports.
     """
 
     KILL_SWITCH = "kill-switch"
@@ -34,3 +39,6 @@ class AlertLevel(StrEnum):
     DAILY = "daily"
     ENGINE = "engine"
     SCANNER = "scanner"
+    PLAN = "plan"
+    TRADE = "trade"
+    REPORT = "report"

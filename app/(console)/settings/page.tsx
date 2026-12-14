@@ -1006,7 +1006,7 @@ function SkillsSection() {
 
 /* --------------------------- Notification wizard --------------------------- */
 
-const ALERT_LABELS: Record<AlertLevel, string> = { 'kill-switch': 'Kill-switch trips', 'sign-off': 'Sign-off items', 'go-live': 'Go-live gate passes', daily: 'Daily summary', engine: 'Engine alerts', scanner: 'Screener alerts (analytics)' }
+const ALERT_LABELS: Record<AlertLevel, string> = { 'kill-switch': 'Kill-switch trips', 'sign-off': 'Sign-off items', 'go-live': 'Go-live gate passes', daily: 'Daily summary', engine: 'Engine alerts', plan: "The day's plan and news", trade: 'Paper trades (entries, exits, moves)', report: 'Daily and weekly reports', scanner: 'Screener alerts (analytics)' }
 
 function TelegramWizard({ status, canEdit, onChanged }: { status: NotificationChannelStatus; canEdit: boolean; onChanged: () => void }) {
   const [botToken, setBotToken] = useState('')

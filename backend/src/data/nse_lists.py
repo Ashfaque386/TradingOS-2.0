@@ -208,3 +208,73 @@ async def run_nse_lists_job(session_factory: Any) -> dict[str, str] | None:
     except Exception:  # noqa: BLE001 - the last lists stay in place; the job runs again tomorrow
         logger.exception("nse_lists.refresh_failed")
         return None
+
+
+# ---------------------------------------------------------------- corporate announcements
+
+ANNOUNCEMENTS_HOME = "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
+ANNOUNCEMENTS_URL = "https://www.nseindia.com/api/corporate-announcements"
+
+
+@dataclass(frozen=True, slots=True)
+class Announcement:
+    key: str  # NSE's own id for it, or its stamp and subject: what makes it "seen"
+    symbol: str
+    at: datetime | None  # IST, naive
+    subject: str
+    text: str
+    link: str | None
+
+
+def parse_announcements(rows: Iterable[dict[str, Any]]) -> list[Announcement]:
+    """NSE's corporate-announcement rows -> announcements, oldest first. A row with no symbol is
+    left out."""
+    out: list[Announcement] = []
+    for row in rows:
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        stamp = str(row.get("sort_date") or row.get("an_dt") or "").strip()
+        at: datetime | None = None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%d-%b-%Y %H:%M:%S"):
+            try:
+                at = datetime.strptime(stamp.title() if "-" in stamp[:6] else stamp, fmt)
+                break
+            except ValueError:
+                continue
+        subject = " ".join(str(row.get("desc") or "").split())[:200]
+        text = " ".join(str(row.get("attchmntText") or "").split())[:400]
+        key = str(row.get("seq_id") or f"{symbol}|{stamp}|{subject}")
+        link = row.get("attchmntFile") or None
+        out.append(Announcement(key, symbol, at, subject, text, str(link) if link else None))
+    out.sort(key=lambda a: a.at or datetime.min)
+    return out
+
+
+async def fetch_announcements(
+    day: date, transport: httpx.AsyncBaseTransport | None = None
+) -> list[Announcement]:
+    stamp = f"{day:%d-%m-%Y}"
+    async with httpx.AsyncClient(
+        transport=transport,
+        timeout=30.0,
+        follow_redirects=True,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json, text/html;q=0.9"},
+    ) as client:
+        await client.get(ANNOUNCEMENTS_HOME)  # NSE's API wants the cookies this page sets
+        response = await client.get(
+            ANNOUNCEMENTS_URL,
+            params={"index": "equities", "from_date": stamp, "to_date": stamp},
+            headers={"Referer": ANNOUNCEMENTS_HOME},
+        )
+    if response.status_code != 200:
+        raise NseListError(f"NSE answered {response.status_code} for the announcements")
+    try:
+        rows = response.json()
+    except ValueError as exc:
+        raise NseListError("NSE's announcements were not JSON") from exc
+    if isinstance(rows, dict):
+        rows = rows.get("data") or []
+    if not isinstance(rows, list):
+        raise NseListError("NSE's announcements were not a list")
+    return parse_announcements(rows)

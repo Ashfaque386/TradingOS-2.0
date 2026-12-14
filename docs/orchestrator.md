@@ -101,6 +101,29 @@ trades (TCS, HDFCBANK, INFY, all to their targets, +₹4,965 after costs, modell
 took none (one month-out at-the-money lot can lose ₹15,000 to ₹60,000); credit spreads took 4
 (−₹738).
 
+## Alerts, news and reports (Phase 5)
+
+Three alert levels a channel subscribes to in Settings > Notification channels (a channel saved
+before Phase 5 has to tick them): **plan** (the opening bell, the day's plan when the stocks are
+chosen, an NSE announcement about a watched stock), **trade** (each paper entry with its stop,
+target and odds, each exit with its P&L after costs, a held exit, an open trade's move past "Move
+alert" once each way, the flat-by reminder five minutes before 15:10, an announcement about a stock
+with a trade open) and **report** (the reports below). Only the live loop alerts; a replay never
+does. Each alert is the decision's own sentence (`backend/src/orchestrator/alerts.py`).
+
+NSE's corporate announcements for the day are read every 10 minutes from the pre-open to the close
+(`news.py`, under `fo_universe_fetch`), day-trader-skill's news tool for NSE: an announcement new
+since the last look, about a watched stock or one with a trade open, is a `news` decision and an
+alert; it is never said twice, a restart included. A person decides what it means: nothing trades on
+it.
+
+The reports (`reports.py`, `orchestrator_reports`): the day's at 15:45 on a trading day, the week's
+on Saturday at 09:00. Each says the paper trades closed and won, the P&L after costs, the average R
+(net over what the trade could lose at its stop), the best and worst, each playbook, and how many
+setups were weighed and why the rest were not traded. On the Trades screen (Trades > Playbook trades)
+beside the journal: totals for a period, the P&L calendar, the equity curve, each playbook and
+instrument, and each trade with its chart, its odds and the decisions behind it.
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,

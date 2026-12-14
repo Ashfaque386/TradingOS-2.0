@@ -90,6 +90,7 @@ class Orchestrator:
         self._watch: WatchDay | None = None
         self._watched_minute: datetime | None = None
         self._no_bars_said: date | None = None
+        self._flat_by_said: date | None = None
         self._loading_said: date | None = None
         self._summarised: date | None = None
         self.status: dict[str, Any] = {}
@@ -232,6 +233,7 @@ class Orchestrator:
             w.symbols, w.turnover, w.chosen = symbols, turnover, True
             if self.playbooks():
                 await self._start_trading(w.day, symbols)
+            plan = await self._plan(now, st, stocks, indices)
             also = f" And the indices {' and '.join(indices)}." if indices else ""
             out.append(
                 Decision(
@@ -242,11 +244,13 @@ class Orchestrator:
                     details={"symbols": symbols, "turnover": turnover, "source": self.source.name},
                 )
             )  # fmt: skip
+            out.append(plan)
         if w.chosen and self.playbooks() and not self._trading_today(w.day):
             await self._start_trading(w.day, w.symbols)  # the playbooks switched on mid-day
         trading = self._trading_today(w.day)
         if trading:
             out += await self.trader.manage(self.source, now, st)
+            out += self._flat_by_reminder(now, st)
         entries_open = trading and st.state == DayState.OPEN
         for symbol in w.symbols:
             buy, sell = look(self.source, w.day, symbol, now, self.market)
@@ -306,6 +310,65 @@ class Orchestrator:
                     bars = self.source.minute_bars(w.day, symbol, now)
                     out += await self.trader.consider(orb, bars, st)
         return out
+
+    async def _plan(
+        self, now: datetime, st: StateAt, stocks: Sequence[str], indices: Sequence[str]
+    ) -> Decision:
+        """The day's plan, in words, when the stocks are chosen: the `plan` alert's text."""
+        from src.data.nse_lists import lists_for
+        from src.orchestrator.trading import Limits
+
+        watched = [*stocks, *indices]
+        if self.playbooks():
+            lim = Limits.resolve(self.trader.overrides)
+            how = {"cash": "in cash", "futures": "with futures", "options": "with options"}[
+                lim.instrument
+            ]
+            trading = (
+                f"The playbooks trade on paper {how}: at most ₹{lim.max_loss_per_trade:,.0f} a "
+                f"trade, ₹{lim.max_daily_loss:,.0f} a day, {lim.max_trades_per_day} trades; no new "
+                f"entry after {clock12(st.until.time()) if st.until else '2:45 PM'}, flat by "
+                "3:10 PM."
+            )
+        else:
+            trading = "The playbooks are off: setups are noted, nothing is traded."
+        async with self.session_factory() as db:
+            lists = await lists_for(db, now.date())
+        notes = []
+        for key, words in (
+            ("fno_ban", "in the F&O ban period"),
+            ("results", "reporting results today"),
+        ):
+            names = lists.get(key)
+            if names is None:
+                which = "F&O ban list" if key == "fno_ban" else "results calendar"
+                notes.append(f"NSE's {which} for today could not be read.")
+            elif hit := sorted(set(watched) & names):
+                notes.append(f"{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} {words}.")
+        reason = " ".join([f"Watching {', '.join(watched)}.", trading, *notes])
+        return Decision(
+            now, st.state, "plan", "day", reason, agent="ceo-agent",
+            details={"watched": watched, "playbooks": self.playbooks()},
+        )  # fmt: skip
+
+    def _flat_by_reminder(self, now: datetime, st: StateAt) -> list[Decision]:
+        """Five minutes before the flat-by time, the trades it will close (once a day)."""
+        from src.engine.daytrade.market import NSE_FLAT_BY
+
+        open_now = self.trader.open_symbols()
+        due = datetime.combine(now.date(), NSE_FLAT_BY) - timedelta(minutes=5)
+        if not open_now or now < due or self._flat_by_said == now.date():
+            return []
+        self._flat_by_said = now.date()
+        return [
+            Decision(
+                now, st.state, "reminder", "flat_by",
+                f"{len(open_now)} paper trade{'s' if len(open_now) != 1 else ''} close at "
+                f"{clock12(NSE_FLAT_BY)} unless their stop or target comes first: "
+                f"{', '.join(open_now)}.",
+                agent="execution-agent", details={"open": open_now},
+            )
+        ]  # fmt: skip
 
     def _summary(self, now: datetime, st: StateAt) -> Decision:
         w = self._watch

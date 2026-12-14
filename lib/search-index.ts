@@ -31,6 +31,7 @@ export type SearchEntity = {
 
 export const NAV_TARGETS: readonly NavTarget[] = [
   { label: 'Today', href: '/', section: 'today', keywords: 'home overview orchestrator trading day decisions watchlist replay kill switch' },
+  { label: 'Playbook trades', href: '/trades', section: 'trades', keywords: 'journal playbooks orchestrator p&l calendar equity curve daily weekly reports win rate r multiple' },
   { label: 'Paper Desk', href: '/paper-trading', section: 'trades', keywords: 'paper trading subscriptions futures options legs costs positions' },
   { label: 'Orders & Trades', href: '/orders', section: 'trades', keywords: 'orders trades ledger fills' },
   { label: 'Portfolio', href: '/portfolio', section: 'trades', keywords: 'allocation recommendations accept reject risk metrics' },

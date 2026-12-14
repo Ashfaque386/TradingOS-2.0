@@ -2015,9 +2015,9 @@ export const listLlmProviderModels = (provider: string) =>
 
 // ---- Notification channels (write-only secrets) ----
 export type NotificationChannelName = 'telegram' | 'discord' | 'slack'
-export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner'
+export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner' | 'plan' | 'trade' | 'report'
 export const NOTIFICATION_CHANNELS: NotificationChannelName[] = ['telegram', 'discord', 'slack']
-export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'scanner']
+export const ALERT_LEVELS: AlertLevel[] = ['kill-switch', 'sign-off', 'go-live', 'daily', 'engine', 'plan', 'trade', 'report', 'scanner']
 /** What a channel saved for the first time receives. The Screener's `scanner` alerts are analytics,
  * not something the system needs a person for: a channel gets them only once they are ticked. */
 export const DEFAULT_ALERT_LEVELS: AlertLevel[] = ALERT_LEVELS.filter((level) => level !== 'scanner')
@@ -3178,6 +3178,38 @@ export const getOrchestratorTrades = (opts: { day?: string; runId?: string } = {
 export const setOrchestrator = (on: boolean) =>
   apiPut<OrchestratorStatus>('/api/v1/orchestrator/control', { orchestrator: on ? 'on' : 'off' })
 export const getRecordedDays = () => apiGet<{ day: string; source: string }[]>('/api/v1/orchestrator/replays/days')
+/** A daily or weekly report of the playbooks' paper trades (backend/src/orchestrator/reports.py). */
+export interface OrchestratorReport {
+  id: string
+  kind: 'daily' | 'weekly'
+  mode: string
+  period_start: string
+  period_end: string
+  title: string
+  body: string
+  numbers: {
+    trades: number
+    open: number
+    won: number
+    net: number
+    gross: number
+    costs: number
+    avg_r: number | null
+    weighed: number
+    skipped: Record<string, number>
+  }
+  created_at: string
+}
+export const getOrchestratorReports = (kind?: 'daily' | 'weekly', limit = 30) => {
+  const q = new URLSearchParams({ limit: String(limit) })
+  if (kind) q.set('kind', kind)
+  return apiGet<OrchestratorReport[]>(`/api/v1/orchestrator/reports?${q.toString()}`)
+}
+export const getJournal = (since: string, until?: string) => {
+  const q = new URLSearchParams({ since, limit: '2000' })
+  if (until) q.set('until', until)
+  return apiGet<OrchestratorTrade[]>(`/api/v1/orchestrator/trades?${q.toString()}`)
+}
 export const replayRecordedDay = (day: string, watchCount = 10, whatIf: ReplayWhatIf = {}) =>
   apiPost<OrchestratorReplay>('/api/v1/orchestrator/replays', { day, watch_count: watchCount, ...whatIf })
 

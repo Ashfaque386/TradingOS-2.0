@@ -22,6 +22,7 @@ from src.api.schemas import (
     OrchestratorDecisionResponse,
     OrchestratorReplayRequest,
     OrchestratorReplayResponse,
+    OrchestratorReportResponse,
     OrchestratorStatusResponse,
     OrchestratorTradeResponse,
     RecordedDayResponse,
@@ -34,6 +35,7 @@ from src.core.rbac import Role, register_policy, require_role
 from src.data.session_clock import sessions_on
 from src.engine.daytrade.market import NSE, aggregate
 from src.models.orchestrator_decision import OrchestratorDecision
+from src.models.orchestrator_report import OrchestratorReport
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.user import User
 from src.orchestrator.loop import Orchestrator
@@ -51,6 +53,7 @@ _REPLAY_ROLES = [Role.SYSTEM_ADMINISTRATOR, Role.PORTFOLIO_MANAGER, Role.RISK_MA
 register_policy("GET", "/api/v1/orchestrator/status", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/decisions", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/trades", roles=list(Role))
+register_policy("GET", "/api/v1/orchestrator/reports", roles=list(Role))
 register_policy("PUT", "/api/v1/orchestrator/control", roles=_CONTROL_ROLES)
 register_policy("GET", "/api/v1/orchestrator/replays/days", roles=list(Role))
 register_policy("GET", "/api/v1/orchestrator/lanes", roles=list(Role))
@@ -142,15 +145,24 @@ def _ist(moment: datetime | None) -> str | None:
 async def orchestrator_trades(
     day: date | None = None,
     run_id: uuid.UUID | None = None,
-    limit: int = Query(default=100, ge=1, le=500),
+    since: date | None = None,
+    until: date | None = None,
+    limit: int = Query(default=100, ge=1, le=2000),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> list[OrchestratorTradeResponse]:
-    """The playbooks' trades, newest first: a replay's by its `run_id`; otherwise one day's paper
-    trades (today by default), never a replay's."""
+    """The playbooks' trades, newest first: a replay's by its `run_id`; the paper trades from
+    `since` to `until` (the journal); otherwise one day's paper trades (today by default). Never a
+    replay's but by its run id."""
     query = select(OrchestratorTrade)
     if run_id is not None:
         query = query.where(OrchestratorTrade.run_id == run_id)
+    elif since is not None:
+        query = query.where(
+            OrchestratorTrade.day >= since,
+            OrchestratorTrade.day <= (until or _now().date()),
+            OrchestratorTrade.mode != "replay",
+        )
     else:
         query = query.where(
             OrchestratorTrade.day == (day or _now().date()), OrchestratorTrade.mode != "replay"
@@ -170,6 +182,30 @@ async def orchestrator_trades(
             instrument=r.instrument, contract=r.contract, lot_size=r.lot_size, legs=r.legs or [],
             entry_value=r.entry_value, exit_value=r.exit_value, mark_value=r.mark_value,
             price_source=r.price_source, modelled=r.modelled,
+        )
+        for r in rows
+    ]  # fmt: skip
+
+
+@router.get("/reports")
+async def orchestrator_reports(
+    kind: str | None = Query(default=None, pattern="^(daily|weekly)$"),
+    limit: int = Query(default=30, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_role),
+) -> list[OrchestratorReportResponse]:
+    """The playbooks' daily and weekly reports, newest first."""
+    query = select(OrchestratorReport)
+    if kind is not None:
+        query = query.where(OrchestratorReport.kind == kind)
+    rows = (
+        await db.execute(query.order_by(OrchestratorReport.period_start.desc()).limit(limit))
+    ).scalars()
+    return [
+        OrchestratorReportResponse(
+            id=str(r.id), kind=r.kind, mode=r.mode, period_start=r.period_start.isoformat(),
+            period_end=r.period_end.isoformat(), title=r.title, body=r.body, numbers=r.numbers,
+            created_at=_ist(r.created_at) or "",
         )
         for r in rows
     ]  # fmt: skip

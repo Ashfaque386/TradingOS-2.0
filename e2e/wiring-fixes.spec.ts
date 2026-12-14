@@ -122,8 +122,10 @@ test('the pages share one read of the kill switches and market hours instead of 
   const afterShell = { ...seen }
   expect(afterShell.paper).toBeGreaterThan(0) // the shell did read them (twice in dev, where React mounts effects twice)
 
-  // Trades opens on its first page, the Paper Desk.
+  // Trades opens on its first page, Playbook trades; the Paper Desk is beside it.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
+  await expect(page.getByRole('heading', { name: 'Playbook trades' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Paper Desk' }).click()
   await expect(page.getByRole('heading', { name: 'Paper desk' })).toBeVisible()
   await page.waitForTimeout(1500)
 

@@ -2775,6 +2775,18 @@ class OrchestratorTradeResponse(BaseModel):
     modelled: bool = False
 
 
+class OrchestratorReportResponse(BaseModel):
+    id: str
+    kind: str
+    mode: str
+    period_start: str
+    period_end: str
+    title: str
+    body: str
+    numbers: dict[str, Any]
+    created_at: str
+
+
 class OrchestratorDecisionResponse(BaseModel):
     id: str
     at: str

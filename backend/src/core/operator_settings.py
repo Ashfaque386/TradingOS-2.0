@@ -481,6 +481,17 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=50.0,
     ),
     OperatingValue(
+        "orchestrator_move_alert_pct",
+        "orchestrator",
+        "Move alert",
+        "An open paper trade that moves this far from its entry, either way, rings the trade alert "
+        "once each way.",
+        "number",
+        unit="%",
+        minimum=0.1,
+        maximum=20.0,
+    ),
+    OperatingValue(
         "orchestrator_allow_short",
         "orchestrator",
         "Intraday shorts",

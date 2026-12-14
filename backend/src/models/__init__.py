@@ -45,6 +45,7 @@ from src.models.operator_guidance import OperatorGuidance
 from src.models.operator_setting import OperatorSetting
 from src.models.optimization_run import OptimizationRun
 from src.models.orchestrator_decision import OrchestratorDecision
+from src.models.orchestrator_report import OrchestratorReport
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.order import Order
 from src.models.organization_run import (
@@ -133,6 +134,7 @@ __all__ = [
     "OperatorGuidance",
     "OperatorSetting",
     "OrchestratorDecision",
+    "OrchestratorReport",
     "OrchestratorTrade",
     "OptimizationRun",
     "Order",

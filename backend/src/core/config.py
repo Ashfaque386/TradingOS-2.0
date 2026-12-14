@@ -226,6 +226,8 @@ class Settings(BaseSettings):
     orchestrator_max_iv: float = 60.0  # % a year: no bought option dearer than this
     orchestrator_max_position_pct: float = 10.0  # of the playbooks' capital, cash or margin
     orchestrator_futures_margin_pct: float = 15.0  # of a future's value, tied up as margin
+    # Phase 5: an open trade's move from its entry that rings the `trade` alert (once each way).
+    orchestrator_move_alert_pct: float = 1.0
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5
