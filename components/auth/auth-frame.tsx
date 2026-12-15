@@ -45,10 +45,8 @@ function SessionRibbon() {
         {inside && minutes !== null && <span className="signin-ribbon-now" style={{ left: `${share(minutes)}%` }} />}
       </div>
       <div className="signin-ribbon-scale" aria-hidden="true">
-        <span>9:00</span>
         <span style={{ left: `${share(OPEN)}%` }}>9:15</span>
         <span style={{ left: `${share(CLOSE)}%` }}>3:30</span>
-        <span>4:00</span>
       </div>
       <figcaption>
         Regular session 9:15 AM to 3:30 PM IST, pre-open from 9:00.

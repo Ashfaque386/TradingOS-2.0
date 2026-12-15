@@ -181,8 +181,6 @@
   .signin-ribbon-now { position: absolute; top: -.35rem; bottom: -.35rem; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--foreground); }
   .signin-ribbon-scale { position: relative; height: 1.2rem; margin-top: .45rem; color: var(--subtle-foreground); font-size: .72rem; font-variant-numeric: tabular-nums; }
   .signin-ribbon-scale span { position: absolute; transform: translateX(-50%); }
-  .signin-ribbon-scale span:first-child { left: 0; transform: none; }
-  .signin-ribbon-scale span:last-child { right: 0; transform: none; }
   .signin-ribbon figcaption { margin-top: .4rem; color: var(--muted-foreground); font-size: .82rem; line-height: 1.5; }
   .signin-card { border: 1px solid var(--border); border-radius: 1rem; background: var(--card); padding: clamp(1.5rem, 3vw, 2.25rem); }
   .signin-card h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; }
