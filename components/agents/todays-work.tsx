@@ -7,7 +7,7 @@ import { usePolling } from '@/lib/use-polling'
 const NAMES: Record<string, string> = {
   'market-analyst': 'Market analyst', 'backtesting-agent': 'Backtesting', 'portfolio-manager-agent': 'Portfolio manager',
   'risk-manager': 'Risk manager', 'execution-agent': 'Execution', 'news-agent': 'News agent', 'evaluator': 'Evaluator',
-  'screener-agent': 'Screener', 'scheduler-agent': 'Scheduler',
+  'screener-agent': 'Screener', 'scheduler-agent': 'Scheduler', 'ceo-agent': 'CEO',
 }
 
 // What each agent did for the orchestrator today, from the decision log: how many decisions, which
