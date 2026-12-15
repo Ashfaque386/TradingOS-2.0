@@ -272,6 +272,32 @@ def test_the_history_is_read_from_kept_sessions_before_the_day(tmp_path):
     assert StoreSource(tmp_path).history(DAY, ["UPCO"], 30)["UPCO"][-1].start.date() < DAY
 
 
+def test_a_recorded_store_reads_its_older_history_from_the_other_store(tmp_path):
+    """A day the Screener kept early on has few sessions of its own before it; the rest come
+    from the validation download beside it, as on a live day (seen 2026-12-15)."""
+    import json
+
+    def keep(root, days):
+        folder = root / "sessions"
+        folder.mkdir(parents=True)
+        for d in days:
+            rows = {
+                "UPCO": [
+                    [b.start.isoformat() + "+05:30", b.open, b.high, b.low, b.close, b.volume]
+                    for b in walk(d, 1000.0, 1, n=2)
+                ]
+            }
+            (folder / f"{d.isoformat()}.json").write_text(json.dumps({"bars": rows}))
+
+    older, recent = past_days(5)[:3], past_days(5)[3:]
+    keep(tmp_path / "kept", [*recent, DAY])
+    keep(tmp_path / "download", older)
+    alone = StoreSource(tmp_path / "kept").history(DAY, ["UPCO"], 30)["UPCO"]
+    both = StoreSource(tmp_path / "kept", also=[tmp_path / "download"]).history(DAY, ["UPCO"], 30)
+    assert {b.start.date() for b in alone} == set(recent)
+    assert {b.start.date() for b in both["UPCO"]} == {*older, *recent}
+
+
 # ---------------------------------------------------------------- the pipeline
 
 

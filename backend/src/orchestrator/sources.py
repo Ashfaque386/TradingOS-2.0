@@ -92,9 +92,13 @@ class StoreSource:
     """A recorded session: `<root>/sessions/<day>.json`, as the Screener keeps them, and the
     indices' bars that day from `<root>/index_sessions/<day>.json` when there are any."""
 
-    def __init__(self, root: Path, name: str = "recorded") -> None:
+    def __init__(self, root: Path, name: str = "recorded", also: Sequence[Path] = ()) -> None:
         self.root = root
         self.name = name
+        # other stores whose sessions count as history: a day the Screener kept early on has
+        # fewer than the Time Machine's 20 sessions of its own before it (seen 2026-12-15: a
+        # backtest of 9-11 December traded only on the 11th), the validation download has more
+        self.also = list(also)
         self._day: date | None = None
         self._bars: dict[str, list[Bar]] = {}
         self._index: dict[str, list[Bar]] = {}
@@ -133,7 +137,7 @@ class StoreSource:
         return _complete(self._bars.get(symbol) or self._index.get(symbol, []), now)
 
     def history(self, day: date, symbols: Sequence[str], sessions: int) -> dict[str, list[Bar]]:
-        return load_history(self.root, day, symbols, sessions)
+        return load_history([self.root, *self.also], day, symbols, sessions)
 
 
 class LiveScreenerSource:

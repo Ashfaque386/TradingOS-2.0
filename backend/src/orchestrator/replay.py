@@ -28,9 +28,11 @@ REPLAY_UNTIL = time(18, 0)
 
 def stores() -> list[StoreSource]:
     lake = Path(get_settings().data_lake_path)
+    kept, download = lake / "screener", lake / "screener-validation"
+    # each reads its past sessions from both, as the live day does (sources.LiveScreenerSource)
     return [
-        StoreSource(lake / "screener", "the Screener's kept sessions"),
-        StoreSource(lake / "screener-validation", "the Screener validation download"),
+        StoreSource(kept, "the Screener's kept sessions", also=[download]),
+        StoreSource(download, "the Screener validation download", also=[kept]),
     ]
 
 
