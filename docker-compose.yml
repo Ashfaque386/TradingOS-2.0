@@ -294,7 +294,7 @@ services:
 
   prometheus:
     # Scrapes the backend's GET /metrics (Build Spec §19, item 4).
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     container_name: TradingOS-2.0-Prometheus
     restart: unless-stopped
     depends_on:
@@ -355,7 +355,7 @@ services:
   grafana:
     # Dashboard + alert visualization (Build Spec §19, item 5). Same
     # unverified-in-this-sandbox posture as `prometheus` above.
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     container_name: TradingOS-2.0-Grafana
     restart: unless-stopped
     depends_on:
