@@ -9,8 +9,8 @@ dependencies = [
     # starlette>=1.3.1) -- closed in Phase 26's dependency-CVE pass,
     # docs/phase20-old-vs-new-comparison.md item 28, by bumping FastAPI to
     # the version whose own pin resolves a fixed starlette.
-    "fastapi>=0.141,<0.166",
-    "uvicorn[standard]>=0.32,<0.55",
+    "fastapi>=0.141,<0.169",
+    "uvicorn[standard]>=0.32,<0.57",
     # [asyncio] is the extra that installs greenlet, which the async engine needs. SQLAlchemy 2.0
     # brought it unasked; 2.1 does not, so a bump to 2.1 failed every import of the async engine.
     "sqlalchemy[asyncio]>=2.0.36,<2.2",
@@ -41,7 +41,7 @@ dependencies = [
     # dependency-CVE pass, docs/phase20-old-vs-new-comparison.md item 28.
     # Pulls compatible langgraph-checkpoint/langgraph-sdk/langchain-core
     # versions too, which had their own real CVEs at the old pin.
-    "langgraph>=1.2,<1.3",
+    "langgraph>=1.2,<1.4",
     # Runtime dependency, not just a dev tool, as of Phase 4: src/engine/validation.py
     # shells out to it for static validation of every LLM-generated strategy module
     # before anything reaches the sandbox.
@@ -56,10 +56,10 @@ dependencies = [
     # internally.
     # >=1.5: 1.4.2 has PYSEC-2024-110 (a real CVE, closed in Phase 26's
     # dependency-CVE pass, docs/phase20-old-vs-new-comparison.md item 28).
-    "scikit-learn>=1.5,<1.10",
+    "scikit-learn>=1.5,<1.11",
     # >=1.35: the Rust core compiled into 1.7 carried crates with published advisories (zip, quinn-proto,
     # rustls-webpki, pyo3: Trivy reports them from the wheel's Cargo.lock); 1.35 ships fixed ones.
-    "temporalio>=1.35,<1.38",
+    "temporalio>=1.35,<1.39",
     # Phase 7 (Build Spec §11): autonomous daily-cron + intraday-interval
     # scheduling for the paper trading engine.
     "apscheduler>=3.10,<3.12",
