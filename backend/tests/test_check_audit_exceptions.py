@@ -27,7 +27,7 @@ def _report(*vulns: tuple[str, str, str, list[str], list[str]]) -> dict:
 
 def test_the_ids_come_from_ci_yml_itself():
     ids = check.ignored_ids(check.CI_FILE.read_text(encoding="utf-8"))
-    assert ids == ["PYSEC-2026-4404", "PYSEC-2026-4406", "PYSEC-2026-4403", "PYSEC-2026-4405"]
+    assert ids == []  # none acknowledged since orjson left with LangGraph (2026-12-15)
 
 
 def test_ids_are_read_in_order_and_once():

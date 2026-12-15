@@ -1,118 +1,17 @@
-"""Equity measurement (Phase 3): capital + realized (net of costs) + unrealized at the latest tick,
-unknown -- never zero -- whenever any part of it is unknown.
+"""Equity measurement (Phase 3): capital + realized (net of costs) + unrealized, unknown -- never
+zero -- whenever any part of it is unknown. The paper side is the playbooks' account; how it moves
+with their trades is tested in tests/test_orchestrator_trading.py and test_orchestrator_fno.py.
 """
 
 from datetime import UTC, datetime, timedelta
 
-from src.engine.paper_trading.tick_feed import Tick, publish_tick
 from src.models.equity_snapshot import EquitySnapshot
-from src.models.paper_position import PaperPosition
-from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.orchestration.equity import (
     measure_equity,
     measure_paper_equity,
     peak_equity_since,
     record_snapshot,
 )
-from src.orchestration.strategies import create_strategy, create_version_with_validation
-
-_VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
-
-
-async def _subscription(db, name="EquityDemo", symbol="EQTY", capital=100_000.0):
-    strategy = await create_strategy(db, name=name, objective="obj")
-    version = await create_version_with_validation(db, strategy, _VALID_CODE)
-    subscription = PaperTradingSubscription(
-        strategy_version_id=version.id,
-        symbol=symbol,
-        builtin_strategy="always_long",
-        initial_capital=capital,
-    )
-    db.add(subscription)
-    await db.flush()
-    return subscription
-
-
-async def _tick(redis, symbol, price):
-    await publish_tick(
-        redis,
-        Tick(symbol=symbol, price=price, timestamp_ms=int(datetime.now(UTC).timestamp() * 1000)),
-    )
-
-
-async def test_with_no_positions_equity_is_capital_plus_realized_net_of_costs(
-    db_session_factory, redis_client
-):
-    async with db_session_factory() as db:
-        sub = await _subscription(db)
-        db.add(
-            PaperPosition(
-                subscription_id=sub.id,
-                symbol="EQTY",
-                quantity=0,
-                avg_cost=0.0,
-                realized_pnl=2_500.0,
-                costs_total=300.0,
-            )
-        )
-        await db.commit()
-        sample = await measure_paper_equity(db, redis_client, price_source="real")
-
-    assert sample.mode == "paper"
-    assert sample.capital_base == 100_000.0
-    assert sample.realized_net == 2_200.0  # gross less what the fills cost
-    assert sample.unrealized == 0.0
-    assert sample.equity == 102_200.0
-    assert sample.open_positions == 0
-    assert sample.unpriced_positions == 0
-    assert sample.price_source == "real"
-    assert sample.note is None
-
-
-async def test_open_positions_are_marked_at_the_latest_tick_long_and_short(
-    db_session_factory, redis_client
-):
-    symbol_a, symbol_b = "EQLONG", "EQSHORT"
-    async with db_session_factory() as db:
-        sub_a = await _subscription(db, name="A", symbol=symbol_a)
-        sub_b = await _subscription(db, name="B", symbol=symbol_b)
-        db.add(
-            PaperPosition(subscription_id=sub_a.id, symbol=symbol_a, quantity=10, avg_cost=100.0)
-        )
-        db.add(
-            PaperPosition(subscription_id=sub_b.id, symbol=symbol_b, quantity=-5, avg_cost=200.0)
-        )
-        await db.commit()
-    await _tick(redis_client, symbol_a, 110.0)  # +10 each on 10 long = +100
-    await _tick(redis_client, symbol_b, 190.0)  # a short gains when the price falls: +10 x 5 = +50
-
-    async with db_session_factory() as db:
-        sample = await measure_paper_equity(db, redis_client, price_source="synthetic")
-
-    assert sample.capital_base == 200_000.0
-    assert sample.unrealized == 150.0
-    assert sample.equity == 200_150.0
-    assert sample.open_positions == 2
-    assert sample.price_source == "synthetic"
-
-
-async def test_an_open_position_with_no_price_makes_the_equity_unknown_not_zero(
-    db_session_factory, redis_client
-):
-    async with db_session_factory() as db:
-        sub = await _subscription(db, symbol="EQUNPRICED")
-        db.add(
-            PaperPosition(subscription_id=sub.id, symbol="EQUNPRICED", quantity=4, avg_cost=50.0)
-        )
-        await db.commit()
-        sample = await measure_paper_equity(db, redis_client, price_source="none")
-
-    assert sample.equity is None
-    assert sample.unrealized is None
-    assert sample.unpriced_positions == 1
-    assert sample.open_positions == 1
-    assert sample.capital_base == 100_000.0
-    assert "1 open position(s) have no price" in sample.note
 
 
 async def test_no_capital_anywhere_is_unknown_not_a_zero_equity(db_session_factory, redis_client):
@@ -121,17 +20,80 @@ async def test_no_capital_anywhere_is_unknown_not_a_zero_equity(db_session_facto
 
     assert sample.equity is None
     assert sample.capital_base == 0.0
-    assert "no paper subscription has any capital" in sample.note
+    assert "the playbooks have no capital" in sample.note
 
 
-async def test_capital_counts_inactive_subscriptions_too(db_session_factory, redis_client):
+def _trade(mode: str, *, status: str = "open", mark: float | None = None, net: float | None = None):
+    from src.models.orchestrator_trade import OrchestratorTrade
+
+    now = datetime.now(UTC)
+    return OrchestratorTrade(
+        day=now.date(),
+        mode=mode,
+        playbook="orb",
+        symbol="EQTY",
+        side="buy",
+        quantity=10,
+        entry_at=now,
+        entry_price=100.0,
+        stop=99.0,
+        target=102.0,
+        flat_by="15:10",
+        status=status,
+        costs=5.0,
+        mark_price=mark,
+        net_pnl=net,
+    )
+
+
+async def test_an_open_paper_trade_with_no_mark_makes_the_equity_unknown_not_zero(
+    db_session_factory, redis_client
+):
     async with db_session_factory() as db:
-        sub = await _subscription(db, symbol="EQOFF")
-        sub.is_active = False
+        db.add(_trade("paper"))
         await db.commit()
-        sample = await measure_paper_equity(db, redis_client, price_source="real")
+        sample = await measure_paper_equity(db, redis_client, price_source="none")
 
-    assert sample.capital_base == 100_000.0
+    assert sample.equity is None and sample.unrealized is None
+    assert (sample.open_positions, sample.unpriced_positions) == (1, 1)
+    assert "1 open position(s) have no price" in sample.note
+
+
+async def test_an_open_paper_trade_is_priced_at_its_last_mark_less_its_costs(
+    db_session_factory, redis_client
+):
+    async with db_session_factory() as db:
+        db.add(_trade("paper", mark=110.0))
+        db.add(_trade("paper", status="closed", net=250.0))
+        await db.commit()
+        sample = await measure_equity(db, redis_client, "paper")
+
+    assert sample.realized_net == 250.0
+    assert sample.unrealized == 95.0  # +10 a share on 10, less the 5 it cost to open
+    assert sample.equity == sample.capital_base + 345.0
+
+
+async def test_an_open_live_trade_is_priced_at_the_brokers_quote_or_not_at_all(
+    db_session_factory, redis_client, monkeypatch
+):
+    from src.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "live_starting_capital", 250_000.0)
+    async with db_session_factory() as db:
+        db.add(_trade("live"))
+        await db.commit()
+
+        async def quote(_symbol):
+            return 104.0
+
+        async def no_quote(_symbol):
+            return None
+
+        priced = await measure_equity(db, redis_client, "live", live_quote=quote)
+        unpriced = await measure_equity(db, redis_client, "live", live_quote=no_quote)
+
+    assert priced.equity == 250_000.0 + 40.0 - 5.0
+    assert unpriced.equity is None and unpriced.unpriced_positions == 1
 
 
 async def test_live_without_a_starting_capital_is_unknown(db_session_factory, redis_client):
@@ -158,16 +120,6 @@ async def test_live_with_a_starting_capital_is_measured_from_the_ledger(
 
     assert sample.equity == 250_000.0
     assert sample.capital_base == 250_000.0
-
-
-async def test_measure_equity_dispatches_paper(db_session_factory, redis_client):
-    async with db_session_factory() as db:
-        await _subscription(db, symbol="EQDISP")
-        await db.commit()
-        sample = await measure_equity(db, redis_client, "paper")
-
-    assert sample.mode == "paper"
-    assert sample.equity == 100_000.0
 
 
 async def test_the_peak_is_the_highest_measured_equity_since_the_cut_off(db_session_factory):
@@ -204,6 +156,28 @@ async def test_the_peak_is_the_highest_measured_equity_since_the_cut_off(db_sess
         )  # inclusive
         assert await peak_equity_since(db, "paper", base + timedelta(minutes=4)) is None
         assert await peak_equity_since(db, "live", None) == 9_999.0
+
+
+async def test_the_peak_can_be_held_to_readings_on_one_capital_base(db_session_factory):
+    base = datetime(2026, 10, 1, 5, 0, tzinfo=UTC)
+    async with db_session_factory() as db:
+        for minutes, equity, capital in ((0, 650.0, 600.0), (1, 520.0, 500.0)):
+            db.add(
+                EquitySnapshot(
+                    mode="paper",
+                    taken_at=base + timedelta(minutes=minutes),
+                    equity=equity,
+                    capital_base=capital,
+                    open_positions=0,
+                    unpriced_positions=0,
+                    price_source="real",
+                )
+            )
+        await db.commit()
+
+        assert await peak_equity_since(db, "paper", None) == 650.0
+        assert await peak_equity_since(db, "paper", None, capital_base=500.0) == 520.0
+        assert await peak_equity_since(db, "paper", None, capital_base=400.0) is None
 
 
 async def test_record_snapshot_keeps_the_reading_and_what_was_judged_from_it(db_session_factory):

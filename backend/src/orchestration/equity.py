@@ -8,9 +8,11 @@ with a zero or a guess, because the automatic kill switch acts on these readings
 looked like a loss would stop trading for nothing, and one that looked like a recovery would hide
 a real loss.
 
-Paper starts from the sum of every paper subscription's `initial_capital`. A subscription added
-later raises the capital and the equity by the same amount, so it moves neither the peak nor the
-drawdown.
+Both are the orchestrator's (src.orchestrator.trading): paper starts from the playbooks' capital,
+live from the live starting capital. The drawdown peak is taken only over readings on the same
+capital base (`peak_equity_since`), so changing the capital is never read as a gain or a loss.
+(Until December 2026 paper also counted the older pipeline's paper subscriptions and live its
+position ledger; those went with that pipeline.)
 """
 
 from collections.abc import Awaitable, Callable
@@ -23,15 +25,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.brokers.base import BrokerAdapter
-from src.brokers.factory import build_configured_adapter
-from src.brokers.tick_source import is_broker_configured
+from src.brokers.factory import build_configured_adapter, is_broker_configured
 from src.core.config import get_settings
-from src.engine.paper_trading.tick_feed import get_latest_tick
 from src.engine.risk.kill_switch import KillSwitchMode
 from src.models.equity_snapshot import EquitySnapshot
-from src.models.live_position import LivePosition
-from src.models.paper_position import PaperPosition
-from src.models.paper_trading_subscription import PaperTradingSubscription
 
 __all__ = [
     "EquitySample",
@@ -78,42 +75,15 @@ class EquitySample:
 async def measure_paper_equity(
     db: AsyncSession, redis: Redis, *, price_source: PriceSource
 ) -> EquitySample:
-    """Capital + realized net of costs + unrealized at the latest tick. An open position with no
-    tick makes the unrealized part, and so the equity, unknown."""
-    capital = (
-        await db.execute(
-            select(func.coalesce(func.sum(PaperTradingSubscription.initial_capital), 0.0))
-        )
-    ).scalar_one()
-    realized_gross, costs = (
-        await db.execute(
-            select(
-                func.coalesce(func.sum(PaperPosition.realized_pnl), 0.0),
-                func.coalesce(func.sum(PaperPosition.costs_total), 0.0),
-            )
-        )
-    ).one()
-    realized_net = float(realized_gross) - float(costs)
-
-    open_positions = (
-        (await db.execute(select(PaperPosition).where(PaperPosition.quantity != 0))).scalars().all()
-    )
-    unpriced = 0
-    unrealized = 0.0
-    for position in open_positions:
-        tick = await get_latest_tick(redis, position.symbol)
-        if tick is None:
-            unpriced += 1
-            continue
-        unrealized += (tick.price - position.avg_cost) * position.quantity
-
-    # The orchestrator's playbooks trade their own paper account (src.orchestrator.trading); an
-    # open trade is priced at its latest tick, else at its last minute's close.
+    """The playbooks' capital + realized net of costs + their open trades at their last mark (the
+    orchestrator marks each open trade every minute). An open trade with no mark makes the equity
+    unknown."""
+    # The orchestrator's playbooks trade their own paper account (src.orchestrator.trading).
     from src.orchestrator.trading import paper_account
 
-    book_capital, book_realized, book_open = await paper_account(db)
-    capital = float(capital) + book_capital
-    realized_net += book_realized
+    capital, realized_net, book_open = await paper_account(db)
+    unpriced = 0
+    unrealized = 0.0
     for trade in book_open:
         if trade.instrument != "equity":
             # a future or an option structure: its own value a unit at the last minute's mark
@@ -124,14 +94,13 @@ async def measure_paper_equity(
             unrealized += (trade.mark_value - trade.entry_value) * trade.quantity * sign
             unrealized -= trade.costs
             continue
-        tick = await get_latest_tick(redis, trade.symbol)
-        price = tick.price if tick is not None else trade.mark_price
+        price = trade.mark_price
         if price is None:
             unpriced += 1
             continue
         sign = 1 if trade.side == "buy" else -1
         unrealized += (price - trade.entry_price) * trade.quantity * sign - trade.costs
-    open_count = len(open_positions) + len(book_open)
+    open_count = len(book_open)
 
     if float(capital) <= 0:
         return EquitySample(
@@ -143,7 +112,7 @@ async def measure_paper_equity(
             open_positions=open_count,
             unpriced_positions=unpriced,
             price_source=price_source,
-            note="no paper subscription has any capital, so there is nothing to measure against",
+            note="the playbooks have no capital, so there is nothing to measure against",
         )
     if unpriced:
         return EquitySample(
@@ -171,16 +140,26 @@ async def measure_paper_equity(
 
 
 async def peak_equity_since(
-    db: AsyncSession, mode: KillSwitchMode, since: datetime | None
+    db: AsyncSession,
+    mode: KillSwitchMode,
+    since: datetime | None,
+    *,
+    capital_base: float | None = None,
 ) -> float | None:
     """The highest equity recorded for `mode` since `since` (None: ever). A human reset of the
     kill switch re-bases the peak: the monitor passes the reset time, so the drawdown that tripped
-    the switch does not trip it again the moment it is re-armed."""
+    the switch does not trip it again the moment it is re-armed.
+
+    With `capital_base`, only readings on that same capital count: equity measured against another
+    starting capital is not comparable, and a lowered capital is not a loss (seen December 2026,
+    when the older pipeline's ₹1,00,000 of paper capital left the paper equity)."""
     query = select(func.max(EquitySnapshot.equity)).where(
         EquitySnapshot.mode == mode, EquitySnapshot.equity.is_not(None)
     )
     if since is not None:
         query = query.where(EquitySnapshot.taken_at >= since)
+    if capital_base is not None:
+        query = query.where(EquitySnapshot.capital_base == capital_base)
     return (await db.execute(query)).scalar_one()
 
 
@@ -236,18 +215,13 @@ def configured_live_quote() -> QuoteFn:
 async def measure_live_equity(
     db: AsyncSession, *, starting_capital: float | None, quote: QuoteFn
 ) -> EquitySample:
-    """The starting capital plus the confirmed-fill ledger's realized result (net of estimated
-    costs) plus every open position at the broker's quote. Without a starting capital, or with an
-    open position that cannot be priced, the equity is unknown."""
-    rows = (await db.execute(select(LivePosition))).scalars().all()
-    realized_net = sum(row.realized_pnl - row.costs_total for row in rows)
-    open_rows = [row for row in rows if row.quantity != 0]
-    # The orchestrator's live trades (src.orchestrator.live): realized after costs at the broker's
-    # fills; an open one priced at the broker's quote, less what it cost to open.
+    """The starting capital plus the orchestrator's live trades (src.orchestrator.live): realized
+    after costs at the broker's fills, and each open one at the broker's quote less what it cost to
+    open. Without a starting capital, or with an open trade that cannot be priced, the equity is
+    unknown."""
     from src.orchestrator.trading import live_account
 
-    book_realized, book_open = await live_account(db)
-    realized_net += book_realized
+    realized_net, book_open = await live_account(db)
 
     if starting_capital is None or starting_capital <= 0:
         return EquitySample(
@@ -256,7 +230,7 @@ async def measure_live_equity(
             capital_base=None,
             realized_net=realized_net,
             unrealized=None,
-            open_positions=len(open_rows) + len(book_open),
+            open_positions=len(book_open),
             unpriced_positions=0,
             price_source="none",
             note=(
@@ -267,12 +241,6 @@ async def measure_live_equity(
 
     unrealized = 0.0
     unpriced = 0
-    for row in open_rows:
-        price = await quote(row.symbol)
-        if price is None:
-            unpriced += 1
-            continue
-        unrealized += (price - row.avg_cost) * row.quantity
     for trade in book_open:
         price = await quote(trade.symbol)
         if price is None:
@@ -280,7 +248,7 @@ async def measure_live_equity(
             continue
         sign = 1 if trade.side == "buy" else -1
         unrealized += (price - trade.entry_price) * trade.quantity * sign - trade.costs
-    open_rows_count = len(open_rows) + len(book_open)
+    open_rows_count = len(book_open)
 
     if unpriced:
         return EquitySample(

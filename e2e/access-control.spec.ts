@@ -228,7 +228,7 @@ test('signing a person out everywhere ends their session', async ({ page, browse
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere' }).click()
   await expect(page.getByTestId('users-result')).toContainText(`of ${email} ended.`)
 
-  await theirs.goto('/strategies')
+  await theirs.goto('/playbooks')
   await expect(theirs).toHaveURL(/\/login$/, { timeout: 15_000 })
 })
 

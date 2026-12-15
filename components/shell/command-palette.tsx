@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowLeftRight,
   Battery,
-  Beaker,
   Bot,
   CornerDownLeft,
   Palette,
@@ -20,7 +18,7 @@ import { useFocusTrap } from '@/lib/use-focus-trap'
 import { type SearchEntity, navFor } from '@/lib/search-index'
 import { PALETTES, usePreferences } from '@/components/providers/preferences-provider'
 import { THEME_MODES, modeLabel } from '@/lib/theme'
-import { getAgents, isAuthenticated, listStrategies } from '@/lib/api'
+import { getAgents, isAuthenticated } from '@/lib/api'
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'tradingos:open-command-palette'
 
@@ -28,14 +26,14 @@ type Command = {
   id: string
   label: string
   hint?: string
-  group: 'Actions' | 'Navigate' | 'Strategies' | 'Orders' | 'Agents' | 'Themes'
+  group: 'Actions' | 'Navigate' | 'Agents' | 'Themes'
   icon: React.ComponentType<{ className?: string }>
   keywords?: string
   run: () => void
 }
 
-const kindIcon = { strategy: Beaker, order: ArrowLeftRight, agent: Bot } as const
-const kindGroup = { strategy: 'Strategies', order: 'Orders', agent: 'Agents' } as const
+const kindIcon = { agent: Bot } as const
+const kindGroup = { agent: 'Agents' } as const
 
 export function CommandPalette() {
   const router = useRouter()
@@ -191,17 +189,12 @@ export function CommandPalette() {
     if (!open || !isAuthenticated()) return
     let cancelled = false
     async function load() {
-      const [agentsRes, strategiesRes] = await Promise.allSettled([getAgents(), listStrategies()])
+      const [agentsRes] = await Promise.allSettled([getAgents()])
       if (cancelled) return
       const next: SearchEntity[] = []
       if (agentsRes.status === 'fulfilled') {
         for (const agent of agentsRes.value) {
           next.push({ kind: 'agent', name: agent.display_name, detail: `${agent.department} agent`, href: '/agent-fleet' })
-        }
-      }
-      if (strategiesRes.status === 'fulfilled') {
-        for (const strategy of strategiesRes.value) {
-          next.push({ kind: 'strategy', name: strategy.name, detail: `${strategy.instrument_class} · ${strategy.status}`, href: `/strategies/${strategy.id}` })
         }
       }
       setEntities(next)
@@ -254,7 +247,7 @@ export function CommandPalette() {
               setActiveIndex(0) // a new query starts at its first result
             }}
             onKeyDown={onKeyDown}
-            placeholder="Jump to a page, search strategies, agents, or run an action..."
+            placeholder="Jump to a page, find an agent, or run an action..."
             aria-label="Command palette search"
             className="cmdk-input"
           />

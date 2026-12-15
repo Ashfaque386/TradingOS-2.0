@@ -2,9 +2,9 @@
 
 The old console had a per-agent "what is this agent doing" sentence. This builds one the same way
 every figure here is built: from rows that exist, never from a model's guess. It reads the agent's
-settings, its heartbeat self-checks and the tasks that claimed its capabilities, and says what they
-show, including what is missing (no data source, no heartbeat, no tasks) instead of staying silent
-about it. The composing is pure; the route gathers the facts.
+settings, its heartbeat self-checks and its decisions in the orchestrator's log, and says what
+they show, including what is missing (no data source, no heartbeat, no decisions) instead of
+staying silent about it. The composing is pure; the route gathers the facts.
 """
 
 from collections.abc import Sequence
@@ -22,11 +22,13 @@ class HeartbeatFact:
 
 
 @dataclass(frozen=True, slots=True)
-class TaskFact:
-    name: str
-    status: str  # pending, running, succeeded, failed, ...
-    last_error: str | None
-    created_at: datetime
+class DecisionFact:
+    """One of the agent's decisions in the orchestrator's decision log."""
+
+    step: str
+    verdict: str
+    reason: str
+    at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,9 +39,8 @@ class NarrationFacts:
     heartbeat_enabled: bool
     skills: tuple[str, ...]
     has_data_source: bool
-    capabilities: tuple[str, ...]
     heartbeats: Sequence[HeartbeatFact]  # newest first
-    tasks: Sequence[TaskFact]  # newest first
+    decisions: Sequence[DecisionFact]  # newest first
     now: datetime
 
 
@@ -57,22 +58,6 @@ def ago(now: datetime, then: datetime) -> str:
             count = seconds // size
             return f"{count} {unit}{'' if count == 1 else 's'} ago"
     return "just now"
-
-
-# A task is still going if it has not finished and not been stopped.
-_ACTIVE = frozenset({"pending", "ready", "claimed", "running"})
-
-# How the newest task is described, by its status.
-_PHRASE = {
-    "succeeded": "succeeded",
-    "failed": "failed",
-    "running": "is running",
-    "claimed": "is running",
-    "ready": "is waiting to be picked up",
-    "pending": "is waiting on other tasks",
-    "unsatisfiable": "could not run, because a task it depends on failed",
-    "cancelled": "was cancelled with its run",
-}
 
 
 def _plural(count: int, word: str) -> str:
@@ -136,38 +121,26 @@ def narrate(facts: NarrationFacts) -> list[NarrationLine]:
                 )
             )
 
-    if not facts.capabilities:
+    if not facts.decisions:
         lines.append(
-            NarrationLine(
-                "work",
-                "It claims no task capability, so the task engine records no work for it here.",
-            )
+            NarrationLine("work", "It has made no decision for the orchestrator in the last week.")
         )
-    elif not facts.tasks:
-        lines.append(NarrationLine("work", "No task has claimed its capabilities yet."))
     else:
-        succeeded = sum(1 for t in facts.tasks if t.status == "succeeded")
-        failed = sum(1 for t in facts.tasks if t.status == "failed")
-        active = sum(1 for t in facts.tasks if t.status in _ACTIVE)
-        stopped = len(facts.tasks) - succeeded - failed - active
-        still = "is" if active == 1 else "are"
-        summary = (
-            f"Of its last {_plural(len(facts.tasks), 'task')}, {succeeded} succeeded, "
-            f"{failed} failed and {active} {still} still waiting or running"
-        )
-        if stopped:
-            summary += f"; {stopped} {'was' if stopped == 1 else 'were'} stopped before finishing"
-        lines.append(NarrationLine("work", summary + "."))
-        newest = facts.tasks[0]
-        phrase = _PHRASE.get(newest.status, f"has the status {newest.status}")
+        days = len({d.at.date() for d in facts.decisions})
         lines.append(
             NarrationLine(
                 "work",
-                f"The newest, {newest.name!r}, {phrase} "
-                f"(started {ago(facts.now, newest.created_at)}).",
+                f"It made the last {_plural(len(facts.decisions), 'decision')} shown here for the "
+                f"orchestrator over {_plural(days, 'day')}.",
             )
         )
-        if newest.status == "failed" and newest.last_error:
-            lines.append(NarrationLine("work", f"It failed with: {newest.last_error}"))
+        newest = facts.decisions[0]
+        lines.append(
+            NarrationLine(
+                "work",
+                f"The newest ({newest.step.replace('_', ' ')}: {newest.verdict}), "
+                f"{ago(facts.now, newest.at)}: {newest.reason}",
+            )
+        )
 
     return lines

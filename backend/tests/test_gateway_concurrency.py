@@ -322,12 +322,12 @@ async def test_granting_and_revoking_skills_through_the_edit(
 
     granted = await client.patch(
         "/api/v1/agents/market-analyst",
-        json={"skills": ["market-data-read", "notification-send", "code-format-lint"]},
+        json={"skills": ["market-data-read", "notification-send", "valuation-read"]},
         headers=headers | _match(version),
     )
     revoked = await client.patch(
         "/api/v1/agents/market-analyst",
-        json={"skills": ["code-format-lint"]},
+        json={"skills": ["valuation-read"]},
         headers=headers | _match(granted.json()["version_id"]),
     )
 
@@ -335,7 +335,7 @@ async def test_granting_and_revoking_skills_through_the_edit(
     listing = {
         a["agent_id"]: a for a in (await client.get("/api/v1/agents", headers=headers)).json()
     }
-    assert listing["market-analyst"]["skills"] == ["code-format-lint"]
+    assert listing["market-analyst"]["skills"] == ["valuation-read"]
 
 
 # ---------------------------------------------------------------- the raw editor and the order

@@ -4,19 +4,16 @@ used to show as "connected"."""
 
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import pytest
 from cryptography.fernet import Fernet
 
 from src.api.routes.broker_credentials import get_broker_credentials_store
 from src.brokers import feed_health
-from src.brokers.base import BrokerCredentials
-from src.brokers.tick_source import BrokerQuoteTickSource, _RefreshingTickSource
-from src.brokers.zerodha import ZerodhaKiteAdapter
-from src.core.config import get_settings
+from src.brokers.base import BrokerAuthError, BrokerCredentials
+from src.brokers.resilient import ResilientBrokerAdapter
 from src.core.roles import Role
-from src.engine.paper_trading.tick_feed import TickSourceUnavailableError
 from src.main import app
-from src.security.secrets_store import SecretsStore, get_secrets_store
+from src.security.secrets_store import SecretsStore
 
 
 def test_a_rejection_is_recorded_per_broker_and_can_be_cleared():
@@ -44,6 +41,50 @@ def test_clearing_without_a_broker_forgets_every_rejection():
     assert feed_health.get_rejection("upstox") is None
 
 
+class _QuoteAdapter:
+    """Just enough of a broker for `ResilientBrokerAdapter`'s quote calls."""
+
+    broker_name = "zerodha"
+
+    def __init__(self) -> None:
+        self.refuse = True
+
+    async def get_quote(self, symbol: str):
+        if self.refuse:
+            raise BrokerAuthError(403, "TokenException: the access token has expired")
+        return symbol
+
+
+async def test_a_refused_quote_records_the_rejection_and_the_next_good_one_clears_it():
+    """Quotes are the calls every session makes, so they are where the broker's word about the
+    stored credentials is heard (the engine-alert watcher raises it as a critical alert)."""
+    feed_health.clear()
+    adapter = _QuoteAdapter()
+    resilient = ResilientBrokerAdapter(adapter)  # type: ignore[arg-type]
+
+    with pytest.raises(BrokerAuthError):
+        await resilient.get_quote("INFY")
+    rejection = feed_health.get_rejection("zerodha")
+    assert rejection is not None and rejection.status_code == 403
+    assert "TokenException" in rejection.detail
+
+    adapter.refuse = False
+    assert await resilient.get_quote("INFY") == "INFY"
+    assert feed_health.get_rejection("zerodha") is None
+
+
+async def test_a_good_quote_leaves_another_brokers_rejection_alone():
+    feed_health.clear()
+    feed_health.record_rejection("upstox", status_code=401, detail="x")
+    adapter = _QuoteAdapter()
+    adapter.refuse = False
+
+    await ResilientBrokerAdapter(adapter).get_quote("INFY")  # type: ignore[arg-type]
+
+    assert feed_health.get_rejection("upstox") is not None
+    feed_health.clear()
+
+
 def test_a_long_detail_is_cut_short():
     feed_health.record_rejection("zerodha", status_code=403, detail="d" * 500)
 
@@ -55,68 +96,6 @@ class _Clock:
 
     def __call__(self) -> float:
         return self.now
-
-
-def _source(handler, clock) -> BrokerQuoteTickSource:
-    adapter = ZerodhaKiteAdapter(
-        BrokerCredentials(api_key="k", access_token="t"), transport=httpx.MockTransport(handler)
-    )
-    return BrokerQuoteTickSource(adapter, retry_after_seconds=600, clock=clock)
-
-
-async def test_the_tick_source_records_the_rejection_and_clears_it_when_a_probe_succeeds():
-    clock = _Clock()
-    calls = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(1)
-        if len(calls) == 1:
-            return httpx.Response(403, json={"status": "error", "message": "token"})
-        return httpx.Response(
-            200, json={"data": {"NSE:INFY": {"last_price": 1500.0}, "INFY": {"last_price": 1500.0}}}
-        )
-
-    source = _source(handler, clock)
-    try:
-        await source.next_tick("INFY")
-    except TickSourceUnavailableError:
-        pass
-    recorded = feed_health.get_rejection("zerodha")
-    assert recorded is not None and recorded.status_code == 403
-
-    clock.now += 601
-    tick = await source.next_tick("INFY")  # the probe the broker now accepts
-
-    assert tick.price == 1500.0
-    assert feed_health.get_rejection("zerodha") is None
-
-
-def test_a_rebuilt_tick_source_for_new_credentials_forgets_the_old_rejection(tmp_path, monkeypatch):
-    key = Fernet.generate_key().decode()
-    store_path = tmp_path / "secrets.enc"
-    monkeypatch.setenv("SECRETS_ENCRYPTION_KEY", key)
-    monkeypatch.setenv("SECRETS_STORE_PATH", str(store_path))
-    get_settings.cache_clear()
-    get_secrets_store.cache_clear()
-    try:
-        store = SecretsStore(store_path, key)
-        store.set_credentials("zerodha", BrokerCredentials(api_key="k", access_token="old"))
-        get_secrets_store.cache_clear()
-        refreshing = _RefreshingTickSource()
-        refreshing()
-        feed_health.record_rejection("zerodha", status_code=403, detail="old token")
-
-        refreshing()  # nothing changed: the rejection still stands
-        assert feed_health.get_rejection("zerodha") is not None
-
-        store.set_credentials("zerodha", BrokerCredentials(api_key="k", access_token="new"))
-        get_secrets_store.cache_clear()
-        refreshing()
-
-        assert feed_health.get_rejection("zerodha") is None
-    finally:
-        get_settings.cache_clear()
-        get_secrets_store.cache_clear()
 
 
 # ---- through the API ----

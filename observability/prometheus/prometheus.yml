@@ -3,7 +3,7 @@
 # src.observability.metrics.render_latest_metrics) -- reached by the
 # `backend` Docker Compose service name over the internal network, the
 # same way every other cross-service call in this stack already resolves
-# (redis, temporal). Not published to the host, matching this repo's
+# (redis). Not published to the host, matching this repo's
 # "no host port unless something outside the container needs it" rule
 # (docs/CLAUDE.md, Phase 0/2 entries) -- Grafana is the one thing that
 # needs a host port, and it reaches Prometheus over this same network.

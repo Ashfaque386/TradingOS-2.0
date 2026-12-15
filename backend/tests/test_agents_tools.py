@@ -80,8 +80,6 @@ def test_no_dynamic_skill_loading_mechanism_exists():
         "market-data-read",
         "option-chain-read",
         "portfolio-status-read",
-        "code-format-lint",
-        "sandbox-dry-run",
         "notification-send",
         "fundamentals-read",
         "valuation-read",

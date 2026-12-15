@@ -245,12 +245,6 @@ class Settings(BaseSettings):
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5
     screener_alert_hourly_cap: int = 12
-    # Screener hand-off (src/orchestration/screener_handoff.py, phase (f)): after the final board,
-    # the top N of each board become strategy objectives (the pipeline takes them at most to
-    # Backtesting; every later gate unchanged).
-    # Off by default; its rollback is switching it off. Operating values.
-    screener_handoff: Literal["on", "off"] = "off"
-    screener_handoff_top_n: int = 2
     # Days of the minute Screener's per-minute snapshot files kept (src/orchestration/
     # screener_minute_scheduler.py prunes older ones nightly; kept sessions are never pruned and
     # are in the lake backup). An operating value.
@@ -265,17 +259,6 @@ class Settings(BaseSettings):
     # the repository root (nse_calendar.resolve_calendar_file), so every process
     # finds the same file wherever it was started.
     nse_holidays_path: str = "config/nse_holidays.json"
-    sandbox_warm_pool_size: int = 2
-    sandbox_default_timeout_seconds: int = 30
-    sandbox_cpu_seconds: int = 10
-    sandbox_memory_bytes: int = 512 * 1024 * 1024
-
-    # Temporal (src/engine/optimization/temporal_workflows.py, Build Spec
-    # §10 Monte Carlo distribution). Defaults to localhost for local
-    # `uvicorn` dev, same convention as database_url/redis_url above;
-    # docker-compose.yml overrides this to the `temporal` service's
-    # in-network hostname for the container.
-    temporal_address: str = "localhost:7233"
 
     # Phase 17 real-world testing pass: base URL for Prometheus's own HTTP
     # query API (GET {prometheus_url}/api/v1/query), used by
@@ -284,7 +267,7 @@ class Settings(BaseSettings):
     # rate(...)) at request time -- the same query Grafana itself would
     # run, not a client-side re-derivation from raw bucket samples.
     # Defaults to localhost for local `uvicorn` dev, same convention as
-    # temporal_address above; docker-compose.yml overrides this to the
+    # redis_url above; docker-compose.yml overrides this to the
     # `prometheus` service's in-network hostname for the container. If
     # Prometheus is unreachable, the vitals endpoint reports both
     # percentiles as `None` rather than a fabricated number.
@@ -327,10 +310,6 @@ class Settings(BaseSettings):
     # demos and the automated tests, never for a session whose results are meant to be believed.
     paper_trading_synthetic: bool = False
 
-    # How a paper fill is charged. "cnc" is delivery (positions held overnight: the daily-signal
-    # strategies), "mis" is intraday; they differ in brokerage, STT and stamp duty
-    # (src.engine.backtest.friction).
-    paper_trading_product: Literal["cnc", "mis"] = "cnc"
     # What the live account started with, in rupees. Live equity is this plus what the ledger of
     # confirmed fills has realized (net of estimated costs) plus open positions at the broker's
     # quote. Unset, live equity is "cannot be measured" and the live kill switch is not judged.
@@ -342,48 +321,15 @@ class Settings(BaseSettings):
         # docker-compose forwards an unset variable as an empty string.
         return None if isinstance(value, str) and not value.strip() else value
 
-    # A paper fill walks the broker's live depth; a snapshot older than this is refused (the
-    # order waits for a fresh one) rather than filled against a book that may have moved. The
-    # tick job refreshes it every few seconds.
-    paper_depth_max_age_seconds: float = 30.0
-    # The oldest a tick may be when the drain job acts on it. Quotes are polled every 3 s and
-    # drained every 5 s, so a tick is routinely up to ~8 s old (plus the broker's round trip) by
-    # design; this is the bound beyond which the feed has stalled and the price is no longer one
-    # to trade or stop out on. It is not the 100 ms WebSocket-relay guard, which would discard
-    # nearly every polled tick (found by measuring the cadence; see docs/CLAUDE.md, Phase 7).
-    paper_tick_max_age_seconds: float = 20.0
-    # How old the newest price may be before it counts as stale to a person: the Paper Desk's
-    # "stale price" notice and the engine-alert watcher use it, and so does a manual close, which
-    # will not use a tick older than this. One setting, so what the screen says is stale and what
-    # the alert says is stale cannot differ (the console mirrors the default in
-    # lib/paper-trading.ts, pinned by a shared test fixture).
-    paper_stale_price_seconds: float = 120.0
     # A quote carries the exchange's own stamp for its price. One stamped on an earlier IST date is
     # always refused (nothing traded today); this also refuses one older than that many seconds.
     # 0 (the default) switches the age limit off: a quiet instrument legitimately has an old stamp,
     # so the limit is set from the measured lag (the "exchange lag" panel) after a real session.
     paper_quote_max_exchange_age_seconds: float = 0.0
-    # The newest ticks kept per symbol stream (approximate trim). At one tick per 3 seconds over a
-    # 6.25-hour session this is ~7,500 a day, so the default keeps about a day; a consumer that
-    # falls further behind than that loses the oldest ticks, not the newest.
-    paper_tick_stream_maxlen: int = 10_000
 
-    # Futures. The margin is an APPROXIMATION (a flat share of notional, not SPAN); an entry is
-    # refused when it would commit more than the stated share of the subscription's capital.
-    paper_futures_margin_pct: float = 15.0
-    paper_futures_max_margin_utilisation_pct: float = 50.0
-    # A future is rolled into the next month this many calendar days before it expires.
-    paper_futures_roll_days: int = 3
-
-    # Options. A new position is only opened in a contract with more than this many days to
-    # expiry (a near-dated option decays too fast to be worth buying), and any position is
-    # squared off this many days before its expiry (1 = the day before, in market hours). A
-    # position still open after its expiry is closed at the last real quote seen.
+    # Options. An option is only chosen in a contract with more than this many days to expiry (a
+    # near-dated option decays too fast to be worth buying).
     paper_options_min_days_to_expiry: int = 3
-    paper_options_squareoff_days: int = 1
-    # The legs chosen for an entry are quoted for at most this long while waiting for their
-    # books; past it the choice is made again from the then-current spot.
-    paper_options_plan_ttl_seconds: int = 300
     # Any `src.engine.backtest.friction.FrictionModel` field, as JSON (e.g.
     # {"futures_stt_sell_pct": 0.0002}): the cost rates are published figures that change, so a
     # new rate is a setting, not a code change.

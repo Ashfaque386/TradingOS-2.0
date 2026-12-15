@@ -11,19 +11,12 @@ After each minute's board the `scanner` alerts are worked out and sent
 (src.orchestration.screener_alerts): a stock entering a board's top N, a watched stock's price
 reaching an order block. A failure there is logged and never stops the board.
 
-After the day's final board, and only if the operator turned on `screener_handoff`, the top
-setups go to the strategy agents (src.orchestration.screener_handoff): strategies in Ideation,
-nothing traded; a bearish setup's real option legs are read from the same broker. A failure
-there is logged and never stops the close.
-
 Nightly at 18:20 IST, the per-minute snapshot files older than `screener_snapshot_keep_days`
 are removed; the kept sessions (the baselines' history) never are, and are in the lake backup.
-
-Separate from the daily Screener job (07:30, screener_scheduler.py), which is unchanged.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -36,7 +29,6 @@ from src.core.config import get_settings
 from src.engine.screener.bar_builder import IST
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration.screener_alerts import run_alerts
-from src.orchestration.screener_handoff import OptionChainReader, run_handoff
 from src.orchestration.screener_minute import (
     QuoteReader,
     get_minute_screener,
@@ -101,19 +93,9 @@ async def close_job(
 ) -> None:
     """Once the day's last session (regular hours, or a special session after them) has closed."""
     try:
-        final = await run_close(redis, reader_factory, session_factory=session_factory)
+        await run_close(redis, reader_factory, session_factory=session_factory)
     except Exception as exc:  # tried again at the next firing; the session's bars stay in memory
         logger.warning("screener.close_failed", error=str(exc))
-        return
-    if final is None or session_factory is None:
-        return
-    try:
-        # The same configured adapter, held for its two option-chain reads (a bearish setup's
-        # real legs); it is a full broker adapter, so it has them.
-        chain_reader = cast(OptionChainReader | None, reader_factory())
-        await run_handoff(final, session_factory, reader=chain_reader)
-    except Exception as exc:  # the final board is kept and published; the hand-off is optional
-        logger.warning("screener.handoff_failed", error=str(exc))
 
 
 async def prune_job(now: datetime | None = None) -> int:

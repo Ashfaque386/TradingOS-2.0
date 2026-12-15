@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,13 +14,14 @@ class EngineAlertEvent(Base):
 
     An *episode*: it opens when the condition is first seen and resolves when it is gone, and a
     condition that comes back later is a new row, so "one alert per episode" and "alert again on
-    recurrence" are the same rule. `key` names the condition (`<subscription id>:unmanaged`,
-    `roll:<subscription id>`, `alertmanager:<fingerprint>`); at most one row per key is open.
+    recurrence" are the same rule. `key` names the condition (`broker:<broker>:rejected`,
+    `alertmanager:<fingerprint>`); at most one row per key is open.
 
-    `source` says who raised it: `watcher` (the paper-desk conditions, checked every minute),
-    `event` (something the engine did or failed to do at a moment: a stop-loss exit, a roll
-    that was postponed, a broker that refused the credentials) or `alertmanager` (a Prometheus
-    rule). A stop-loss exit is over the instant it happens, so it opens and resolves at once.
+    `source` says who raised it: `watcher` (what the brokers say about the stored credentials,
+    checked every minute), `event` (something the engine did at a moment) or `alertmanager` (a
+    Prometheus rule). An event is over the instant it happens, so it opens and resolves at once.
+    (Rows from before December 2026 also carry the older pipeline's paper-desk conditions and
+    their `subscription_id`.)
 
     `notified_at` is when the opening notice went out to the subscribed channels. It stays empty
     if the condition cleared before it had lasted long enough to be worth a message, and
@@ -53,11 +54,9 @@ class EngineAlertEvent(Base):
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    subscription_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("paper_trading_subscriptions.id", ondelete="SET NULL"),
-        nullable=True,
-    )
+    # The older pipeline's paper subscription an alert was about, kept for the history (the
+    # subscriptions went with that pipeline in December 2026, and with them the foreign key).
+    subscription_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     opened_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

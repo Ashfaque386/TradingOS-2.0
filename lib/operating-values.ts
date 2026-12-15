@@ -4,9 +4,8 @@
 // percentage (7).
 
 import type { OperatingValue, OperatingValueValue } from '@/lib/api'
-import { STALE_PRICE_SECONDS } from '@/lib/paper-trading'
 
-const CHOICE_LABELS: Record<string, string> = { cnc: 'Delivery (CNC)', mis: 'Intraday (MIS)', on: 'On', off: 'Off' }
+const CHOICE_LABELS: Record<string, string> = { on: 'On', off: 'Off' }
 
 export function choiceLabel(choice: string): string {
   return CHOICE_LABELS[choice] ?? choice
@@ -92,8 +91,3 @@ export function groupValues(values: OperatingValue[]): ValueGroup[] {
   return groups
 }
 
-/** The stale-price limit in force, or the shipped default until the values have loaded. */
-export function staleAfterSeconds(values: OperatingValue[] | null): number {
-  const entry = values?.find((v) => v.key === 'paper_stale_price_seconds')
-  return typeof entry?.value === 'number' ? entry.value : STALE_PRICE_SECONDS
-}

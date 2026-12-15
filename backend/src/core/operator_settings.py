@@ -75,47 +75,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
-        "paper_trading_product",
-        "paper",
-        "Paper fills charged as",
-        "Delivery (CNC) for positions held overnight, intraday (MIS) for ones closed the same day. "
-        "They differ in brokerage, STT and stamp duty.",
-        "choice",
-        choices=("cnc", "mis"),
-    ),
-    OperatingValue(
-        "paper_tick_max_age_seconds",
-        "paper",
-        "Oldest tick acted on",
-        "A tick older than this when the engine reaches it is skipped: no entry or stop-loss on "
-        "a price that old.",
-        "number",
-        unit="s",
-        minimum=1.0,
-        maximum=600.0,
-    ),
-    OperatingValue(
-        "paper_stale_price_seconds",
-        "paper",
-        "Price counts as stale after",
-        "The Paper Desk's stale-price notice, the engine alert and a manual close all use this.",
-        "number",
-        unit="s",
-        minimum=10.0,
-        maximum=3600.0,
-    ),
-    OperatingValue(
-        "paper_depth_max_age_seconds",
-        "paper",
-        "Oldest market depth filled against",
-        "A fill walks the broker's order book; one older than this is refused until a fresh one "
-        "arrives.",
-        "number",
-        unit="s",
-        minimum=1.0,
-        maximum=600.0,
-    ),
-    OperatingValue(
         "paper_quote_max_exchange_age_seconds",
         "paper",
         "Oldest exchange stamp on a quote",
@@ -127,37 +86,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=86400.0,
     ),
     OperatingValue(
-        "paper_futures_margin_pct",
-        "paper",
-        "Futures margin",
-        "Margin as a share of notional. An approximation, not SPAN.",
-        "number",
-        unit="%",
-        minimum=1.0,
-        maximum=100.0,
-    ),
-    OperatingValue(
-        "paper_futures_max_margin_utilisation_pct",
-        "paper",
-        "Most of the capital futures margin may use",
-        "An entry that would commit more than this share of the subscription's capital is "
-        "refused.",
-        "number",
-        unit="%",
-        minimum=1.0,
-        maximum=100.0,
-    ),
-    OperatingValue(
-        "paper_futures_roll_days",
-        "paper",
-        "Roll futures before expiry",
-        "A future is rolled into the next month this many calendar days before it expires.",
-        "integer",
-        unit="days",
-        minimum=0,
-        maximum=30,
-    ),
-    OperatingValue(
         "paper_options_min_days_to_expiry",
         "paper",
         "Least days to expiry for a new option",
@@ -166,27 +94,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         unit="days",
         minimum=0,
         maximum=60,
-    ),
-    OperatingValue(
-        "paper_options_squareoff_days",
-        "paper",
-        "Square off options before expiry",
-        "An option position is closed this many days before its expiry (1 = the day before).",
-        "integer",
-        unit="days",
-        minimum=0,
-        maximum=30,
-    ),
-    OperatingValue(
-        "paper_options_plan_ttl_seconds",
-        "paper",
-        "Option legs chosen for at most",
-        "The legs picked for an entry are quoted for this long; after that they are chosen "
-        "again from the current spot.",
-        "integer",
-        unit="s",
-        minimum=10,
-        maximum=3600,
     ),
     OperatingValue(
         "login_max_failed_attempts",
@@ -544,41 +451,6 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         unit="alerts",
         minimum=1,
         maximum=120,
-    ),
-    OperatingValue(
-        "screener_handoff",
-        "engine",
-        "Hand Screener setups to the strategy agents",
-        "After the day's final board, the top setups of each board become strategy objectives, "
-        "once per stock a day. Each strategy is generated and sandbox-tested like any other, and "
-        "needs the usual backtests, approvals and gates before paper or live trading. Nothing is "
-        "traded by this. Needs an LLM provider (Settings > LLM Providers): without one nothing is "
-        "handed off.",
-        "choice",
-        choices=("on", "off"),
-    ),
-    OperatingValue(
-        "screener_handoff_top_n",
-        "engine",
-        "Screener hand-off: setups per board",
-        "How many of each board's top stocks are handed off (a setup with a missing score input "
-        "is skipped). Each one is a strategy-generation run.",
-        "integer",
-        unit="stocks",
-        minimum=1,
-        maximum=5,
-    ),
-    OperatingValue(
-        "screener_snapshot_keep_days",
-        "engine",
-        "Screener boards kept",
-        "Each minute's board is kept as a file for this many days, then removed nightly. The "
-        "sessions the scores are built from are always kept, and journal entries keep their own "
-        "copy of the board.",
-        "integer",
-        unit="days",
-        minimum=7,
-        maximum=3650,
     ),
     OperatingValue(
         "risk_free_rate",

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import DateTime, Enum, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,17 +23,16 @@ class ApprovalRequest(Base, TimestampMixin):
     Phase 4, which is expected to pass its own `transition_type` string
     here rather than this phase inventing one prematurely.
 
-    Enforcement lives in src/orchestration/transitions.py's
-    conditional_transition(), not in any one API route or caller function —
-    see src/orchestration/approvals.py for the unbypassability contract.
+    What an approval gates checks it itself (the orchestrator's go-live sign-off:
+    src.orchestrator.go_live); see src/orchestration/approvals.py.
     """
 
     __tablename__ = "approval_requests"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    run_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("organization_runs.id"), nullable=True, index=True
-    )
+    # The organization run an approval belonged to, kept for the history (the runs themselves
+    # went with the older pipeline in December 2026, and with them this column's foreign key).
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     subject_type: Mapped[str] = mapped_column(String(64), nullable=False)
     subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
     transition_type: Mapped[str] = mapped_column(String(128), nullable=False)

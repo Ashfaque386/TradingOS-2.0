@@ -71,15 +71,10 @@ def build_configured_adapter(*, sandbox: bool = False) -> ResilientBrokerAdapter
     secrets store (first match in `KNOWN_BROKERS` order) and returns a
     circuit-breaker-wrapped adapter for it (Phase 6's `BrokerCircuitBreaker`
     via `ResilientBrokerAdapter`, Phase 8) -- or `None` if no broker is
-    configured at all. This is the one shared credential-lookup path
-    behind both `src.brokers.tick_source.build_tick_source` (Phase 8,
-    quote polling) and `src.orchestration.live_trading` (Phase 9, real
-    order submission); a caller placing real orders must always leave
-    `sandbox=False` (the default) -- passing `sandbox=True` here is only
-    ever correct for Shadow Mode's own dedicated adapter construction in
-    src.orchestration.shadow_mode, which builds its adapter directly
-    rather than through this function precisely so a dry run can never
-    share a code path with real order placement.
+    configured at all. This is the one shared credential-lookup path behind
+    the orchestrator's quotes and live orders (src.orchestrator.live); a
+    caller placing real orders must always leave `sandbox=False` (the
+    default).
     """
     try:
         store = get_secrets_store()
@@ -123,3 +118,15 @@ class RefreshingConfiguredAdapter:
 
 # What the live trading jobs use: production, never the sandbox.
 get_live_adapter = RefreshingConfiguredAdapter(sandbox=False)
+
+
+def is_broker_configured() -> bool:
+    """Cheap, no-network check for read paths that label a figure "real" or not without building
+    an adapter: the same credential lookup `build_configured_adapter` uses
+    (`SecretsStore.list_configured_brokers`). An unusable store (`SECRETS_ENCRYPTION_KEY` unset) is
+    "no broker configured", as `build_configured_adapter` treats it."""
+    try:
+        store = get_secrets_store()
+    except SecretsStoreError:
+        return False
+    return bool(store.list_configured_brokers())

@@ -77,9 +77,9 @@ def test_every_default_the_code_ships_is_a_value_its_own_entry_accepts():
         ("live_starting_capital", 250000, 250000.0),
         ("live_starting_capital", None, None),
         ("live_starting_capital", "  ", None),
-        ("paper_futures_roll_days", 5.0, 5),
-        ("paper_futures_roll_days", "4", 4),
-        ("paper_trading_product", "mis", "mis"),
+        ("paper_options_min_days_to_expiry", 5.0, 5),
+        ("paper_options_min_days_to_expiry", "4", 4),
+        ("orchestrator_instrument", "futures", "futures"),
         ("risk_free_rate", 0.065, 0.065),
         ("paper_quote_max_exchange_age_seconds", 0, 0.0),
     ],
@@ -93,14 +93,14 @@ def test_validate_takes_the_values_each_setting_allows(key: str, raw: Any, expec
 @pytest.mark.parametrize(
     ("key", "raw", "words"),
     [
-        ("paper_tick_max_age_seconds", None, "needs a value"),
-        ("paper_futures_roll_days", 2.5, "whole number"),
-        ("paper_futures_roll_days", 31, "from 0 to 30 days"),
+        ("paper_quote_max_exchange_age_seconds", None, "needs a value"),
+        ("paper_options_min_days_to_expiry", 2.5, "whole number"),
+        ("paper_options_min_days_to_expiry", 61, "from 0 to 60 days"),
         ("live_starting_capital", 0, "from 1 to"),
         ("login_max_failed_attempts", True, "must be a number"),
-        ("paper_stale_price_seconds", "soon", "must be a number"),
-        ("paper_stale_price_seconds", float("nan"), "must be a number"),
-        ("paper_trading_product", "nrml", "one of cnc, mis"),
+        ("paper_quote_max_exchange_age_seconds", "soon", "must be a number"),
+        ("paper_quote_max_exchange_age_seconds", float("nan"), "must be a number"),
+        ("orchestrator_instrument", "nrml", "one of cash, futures, options"),
     ],
 )
 def test_validate_refuses_other_values_in_words(key: str, raw: Any, words: str):
@@ -115,20 +115,20 @@ def test_validate_raises_key_error_for_a_field_that_is_not_an_operating_value():
 
 def test_stored_values_are_applied_and_one_no_longer_valid_is_skipped():
     settings = get_settings()
-    default_roll = settings.paper_futures_roll_days
+    default_roll = settings.paper_options_min_days_to_expiry
 
     applied = ops.apply_rows(
         {
-            "paper_trading_product": "mis",
-            "paper_futures_roll_days": 999,  # outside today's limits
+            "orchestrator_instrument": "futures",
+            "paper_options_min_days_to_expiry": 999,  # outside today's limits
             "a_key_since_removed": 1,
         }
     )
 
-    assert applied == ["paper_trading_product"]
-    assert settings.paper_trading_product == "mis"
-    assert settings.paper_futures_roll_days == default_roll
-    assert ops.default_of("paper_trading_product") == "cnc"
+    assert applied == ["orchestrator_instrument"]
+    assert settings.orchestrator_instrument == "futures"
+    assert settings.paper_options_min_days_to_expiry == default_roll
+    assert ops.default_of("orchestrator_instrument") == "cash"
 
 
 # ---- the routes ----
@@ -143,9 +143,9 @@ async def test_every_role_reads_the_values_with_their_defaults(client, pm):
     capital = by_key["live_starting_capital"]
     assert capital["value"] is None and capital["overridden"] is False
     assert capital["group_label"] == "Live account" and capital["nullable"] is True
-    roll = by_key["paper_futures_roll_days"]
-    assert roll["value"] == roll["default"] == get_settings().paper_futures_roll_days
-    assert roll["unit"] == "days" and roll["minimum"] == 0 and roll["maximum"] == 30
+    roll = by_key["paper_options_min_days_to_expiry"]
+    assert roll["value"] == roll["default"] == get_settings().paper_options_min_days_to_expiry
+    assert roll["unit"] == "days" and roll["minimum"] == 0 and roll["maximum"] == 60
 
 
 async def test_saving_a_value_applies_it_at_once_keeps_it_and_audits_old_and_new(
@@ -167,14 +167,18 @@ async def test_saving_a_value_applies_it_at_once_keeps_it_and_audits_old_and_new
 
 
 async def test_saving_again_replaces_the_stored_value(client, admin, db_session_factory):
-    await client.put(f"{BASE}/paper_stale_price_seconds", json={"value": 90}, headers=admin)
-    resp = await client.put(f"{BASE}/paper_stale_price_seconds", json={"value": 60}, headers=admin)
+    await client.put(
+        f"{BASE}/paper_quote_max_exchange_age_seconds", json={"value": 90}, headers=admin
+    )
+    resp = await client.put(
+        f"{BASE}/paper_quote_max_exchange_age_seconds", json={"value": 60}, headers=admin
+    )
 
     assert resp.json()["value"] == 60.0
-    assert get_settings().paper_stale_price_seconds == 60.0
+    assert get_settings().paper_quote_max_exchange_age_seconds == 60.0
     async with db_session_factory() as db:
         rows = (await db.execute(select(OperatorSetting))).scalars().all()
-        assert [(r.key, r.value) for r in rows] == [("paper_stale_price_seconds", 60.0)]
+        assert [(r.key, r.value) for r in rows] == [("paper_quote_max_exchange_age_seconds", 60.0)]
 
 
 async def test_restoring_puts_the_default_back_and_forgets_the_saved_value(
@@ -200,7 +204,7 @@ async def test_restoring_a_value_that_was_never_changed_is_a_409_and_not_audited
 ):
     before = await _audit_count(db_session_factory)
 
-    resp = await client.delete(f"{BASE}/paper_futures_roll_days", headers=admin)
+    resp = await client.delete(f"{BASE}/paper_options_min_days_to_expiry", headers=admin)
 
     assert resp.status_code == 409
     assert "already on its default" in resp.json()["detail"]
@@ -228,11 +232,13 @@ async def test_a_setting_that_is_not_an_operating_value_is_a_404(client, admin):
 
 
 async def test_only_a_system_administrator_changes_a_value(client, pm):
-    put = await client.put(f"{BASE}/paper_futures_roll_days", json={"value": 2}, headers=pm)
-    delete = await client.delete(f"{BASE}/paper_futures_roll_days", headers=pm)
+    put = await client.put(
+        f"{BASE}/paper_options_min_days_to_expiry", json={"value": 2}, headers=pm
+    )
+    delete = await client.delete(f"{BASE}/paper_options_min_days_to_expiry", headers=pm)
 
     assert put.status_code == 403 and delete.status_code == 403
-    assert get_settings().paper_futures_roll_days == 3
+    assert get_settings().paper_options_min_days_to_expiry == 3
 
 
 async def test_a_lowered_lockout_limit_locks_an_account_sooner_through_the_real_sign_in(
@@ -257,11 +263,11 @@ async def test_a_lowered_lockout_limit_locks_an_account_sooner_through_the_real_
 async def test_values_saved_before_a_restart_are_applied_at_startup(
     client, admin, db_session_factory
 ):
-    await client.put(f"{BASE}/paper_trading_product", json={"value": "mis"}, headers=admin)
+    await client.put(f"{BASE}/orchestrator_instrument", json={"value": "futures"}, headers=admin)
     # A restart: the process starts again on the default, then applies what is stored.
-    get_settings().paper_trading_product = "cnc"
+    get_settings().orchestrator_instrument = "cash"
 
     applied = await ops.apply_stored(db_session_factory)
 
-    assert applied == ["paper_trading_product"]
-    assert get_settings().paper_trading_product == "mis"
+    assert applied == ["orchestrator_instrument"]
+    assert get_settings().orchestrator_instrument == "futures"

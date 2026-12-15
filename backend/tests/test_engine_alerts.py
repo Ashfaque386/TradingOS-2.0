@@ -589,28 +589,23 @@ def test_what_a_look_did_is_a_value_that_cannot_be_changed():
 
 
 async def test_the_episode_remembers_which_subscription_it_is_about(db_session_factory, sent):
-    from src.orchestration.paper_trading import enroll_in_paper_trading
-    from src.orchestration.strategies import create_strategy, create_version_with_validation
+    """Kept for the rows written before December 2026, when alerts could be about the older
+    pipeline's paper subscriptions (the column no longer has a foreign key)."""
+    import uuid
 
+    subscription_id = uuid.uuid4()
     async with db_session_factory() as db:
-        strategy = await create_strategy(db, name="Alerts", objective="o")
-        version = await create_version_with_validation(
-            db, strategy, "def run_backtest(data, config):\n    return {}\n"
-        )
-        subscription = await enroll_in_paper_trading(
-            db, strategy_version_id=version.id, symbol="TCS", builtin_strategy="sma_crossover"
-        )
         about_it = AlertCandidate(
-            "k", "halted", "warning", "TCS is not trading", "why", subscription.id
+            "k", "halted", "warning", "TCS is not trading", "why", subscription_id
         )
         await open_or_refresh(db, "watcher", about_it, now=T0)
         await record_event(
-            db, AlertCandidate("e", "stop_loss", "warning", "TCS", "", subscription.id)
+            db, AlertCandidate("e", "stop_loss", "warning", "TCS", "", subscription_id)
         )
         await db.commit()
 
     rows = await _all(db_session_factory)
-    assert {r.key: r.subscription_id for r in rows} == {"k": subscription.id, "e": subscription.id}
+    assert {r.key: r.subscription_id for r in rows} == {"k": subscription_id, "e": subscription_id}
 
 
 async def test_a_refreshed_episode_keeps_its_title_within_what_the_column_holds(

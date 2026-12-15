@@ -1,27 +1,18 @@
-"""Portfolio API (Phase 24, docs/phase20-old-vs-new-comparison.md items 22
-and 23): advisory-only rebalancing recommendations with a human
-accept/reject audit trail (item 22, `src.orchestration.portfolio_advisor`),
-plus a single cross-broker-ready dashboard rollup (item 23) composing
-real paper P&L, real live positions, real active-strategy count, and
-real broker margin (when a broker is configured) into one view -- none of
-which existed as a single endpoint before this phase.
-"""
+"""Portfolio API: today's book from the orchestrator's trades, paper and live, its risk
+metrics, and the broker's margin (when a broker is connected)."""
 
 import asyncio
 import time
-import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import (
-    DecidePortfolioRecommendationRequest,
     PortfolioExposureEntry,
-    PortfolioRecommendationResponse,
     PortfolioRiskMetricsResponse,
     PortfolioSummaryResponse,
 )
@@ -32,36 +23,14 @@ from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.engine.paper_trading.market_hours import IST
 from src.models.orchestrator_trade import OrchestratorTrade
-from src.models.portfolio_recommendation import (
-    PortfolioRecommendation,
-    PortfolioRecommendationStatus,
-)
 from src.models.user import User
-from src.orchestration.portfolio_advisor import (
-    decide_recommendation,
-    generate_recommendation,
-)
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
-# Deciding a recommendation is a portfolio-governance action, same
-# SystemAdministrator-retained-for-break-glass posture as approvals.py's
-# own _DECIDE_ROLES.
-_MANAGE_ROLES = [Role.SYSTEM_ADMINISTRATOR, Role.PORTFOLIO_MANAGER]
-
 register_policy("GET", "/api/v1/portfolio/summary", roles=list(Role))
 register_policy("GET", "/api/v1/portfolio/risk-metrics", roles=list(Role))
-register_policy("GET", "/api/v1/portfolio/recommendations", roles=list(Role))
-register_policy("GET", "/api/v1/portfolio/recommendations/{recommendation_id}", roles=list(Role))
-register_policy("POST", "/api/v1/portfolio/recommendations/generate", roles=_MANAGE_ROLES)
-register_policy(
-    "POST", "/api/v1/portfolio/recommendations/{recommendation_id}/accept", roles=_MANAGE_ROLES
-)
-register_policy(
-    "POST", "/api/v1/portfolio/recommendations/{recommendation_id}/reject", roles=_MANAGE_ROLES
-)
 
 
 # The broker's margin, shared by the Portfolio page's two parallel calls and its 30 s refresh.
@@ -119,77 +88,6 @@ def get_portfolio_broker_adapter() -> BrokerAdapter | None:
     read-only margin query is safe against the production-pointed
     adapter, and tests override this dependency directly."""
     return build_configured_adapter(sandbox=False)
-
-
-@router.post("/recommendations/generate")
-async def generate_recommendation_endpoint(
-    db: AsyncSession = Depends(get_db),
-    adapter: BrokerAdapter | None = Depends(get_portfolio_broker_adapter),
-    _current_user: User = Depends(require_role),
-) -> PortfolioRecommendationResponse:
-    recommendation = await generate_recommendation(db, adapter=adapter)
-    return PortfolioRecommendationResponse.model_validate(recommendation)
-
-
-@router.get("/recommendations")
-async def list_recommendations_endpoint(
-    status_filter: PortfolioRecommendationStatus | None = None,
-    db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(require_role),
-) -> list[PortfolioRecommendationResponse]:
-    query = select(PortfolioRecommendation).order_by(PortfolioRecommendation.created_at.desc())
-    if status_filter is not None:
-        query = query.where(PortfolioRecommendation.status == status_filter)
-    result = await db.execute(query)
-    return [PortfolioRecommendationResponse.model_validate(row) for row in result.scalars().all()]
-
-
-@router.get("/recommendations/{recommendation_id}")
-async def get_recommendation_endpoint(
-    recommendation_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(require_role),
-) -> PortfolioRecommendationResponse:
-    recommendation = await db.get(PortfolioRecommendation, recommendation_id)
-    if recommendation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such recommendation")
-    return PortfolioRecommendationResponse.model_validate(recommendation)
-
-
-@router.post("/recommendations/{recommendation_id}/accept")
-async def accept_recommendation_endpoint(
-    recommendation_id: uuid.UUID,
-    body: DecidePortfolioRecommendationRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role),
-) -> PortfolioRecommendationResponse:
-    decided = await decide_recommendation(
-        db, recommendation_id, accept=True, reviewed_by=current_user.email, notes=body.notes
-    )
-    if decided is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Recommendation not found or already decided",
-        )
-    return PortfolioRecommendationResponse.model_validate(decided)
-
-
-@router.post("/recommendations/{recommendation_id}/reject")
-async def reject_recommendation_endpoint(
-    recommendation_id: uuid.UUID,
-    body: DecidePortfolioRecommendationRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role),
-) -> PortfolioRecommendationResponse:
-    decided = await decide_recommendation(
-        db, recommendation_id, accept=False, reviewed_by=current_user.email, notes=body.notes
-    )
-    if decided is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Recommendation not found or already decided",
-        )
-    return PortfolioRecommendationResponse.model_validate(decided)
 
 
 @router.get("/summary")

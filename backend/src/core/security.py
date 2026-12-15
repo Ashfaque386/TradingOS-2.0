@@ -77,8 +77,7 @@ async def burn_password_check_time(password: str) -> None:
 # signing key used to be read once from `settings.jwt_secret_key` at
 # import time -- correct for a static env var, but that makes a "rotate"
 # endpoint pointless, since nothing in this process would ever re-read it
-# without a restart (the same "resolves once at process startup" gotcha
-# already documented for `build_tick_source()` in Phase 8). The real key
+# without a restart. The real key
 # now lives in the `jwt_signing_keys` table and is cached in-process here,
 # with `invalidate_signing_key_cache()` the one place that clears it --
 # called by `POST /system/jwt-signing-key/rotate` right after writing a

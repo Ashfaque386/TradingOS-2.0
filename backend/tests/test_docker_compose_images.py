@@ -1,7 +1,7 @@
 """The images the stack runs are named by version, not by `latest`.
 
-`docker compose pull` or a rebuild on a new machine would otherwise move Prometheus, Grafana and
-Temporal to whatever their publishers released last, and a stack that worked yesterday could differ
+`docker compose pull` or a rebuild on a new machine would otherwise move Prometheus and Grafana to
+whatever their publishers released last, and a stack that worked yesterday could differ
 today with nothing in the repository saying why. The images this project builds itself are the only
 `latest` allowed (`tradingos-2.0-*:latest` is the tag compose gives its own builds).
 """
@@ -39,7 +39,6 @@ def test_no_third_party_image_is_latest_or_untagged():
     [
         ("prometheus", r"prom/prometheus:v\d+\.\d+\.\d+"),
         ("grafana", r"grafana/grafana:\d+\.\d+\.\d+"),
-        ("temporal", r"temporalio/temporal:\d+\.\d+\.\d+"),
     ],
 )
 def test_the_images_that_were_latest_are_named_by_version(service, pinned):

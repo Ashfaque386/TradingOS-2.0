@@ -16,13 +16,15 @@ open/cooldown/half-open state machine, only adapts the richer Phase 8
 """
 
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
-from typing import Any
+from typing import Any, TypeVar
 
+from src.brokers import feed_health
 from src.brokers.base import (
     QUOTE_BATCH_SIZE,
     BrokerAdapter,
+    BrokerAuthError,
     BrokerOrder,
     BrokerOrderResult,
     BrokerPosition,
@@ -42,6 +44,8 @@ from src.observability.metrics import (
     order_dispatch_budget_breached_total,
     order_dispatch_latency_seconds,
 )
+
+T = TypeVar("T")
 
 
 class ResilientBrokerAdapter:
@@ -97,14 +101,27 @@ class ResilientBrokerAdapter:
         return await self._breaker.call(self._adapter.get_positions)
 
     async def get_quote(self, symbol: str) -> BrokerQuote:
-        return await self._breaker.call(lambda: self._adapter.get_quote(symbol))
+        return await self._watched(lambda: self._adapter.get_quote(symbol))
 
     async def get_quotes(
         self, symbols: Sequence[str], *, batch_size: int = QUOTE_BATCH_SIZE
     ) -> dict[str, BrokerQuote]:
-        return await self._breaker.call(
-            lambda: self._adapter.get_quotes(symbols, batch_size=batch_size)
-        )
+        return await self._watched(lambda: self._adapter.get_quotes(symbols, batch_size=batch_size))
+
+    async def _watched(self, call: Callable[[], Awaitable[T]]) -> T:
+        """A quote call through the breaker that also tells `feed_health` what the broker said of
+        the stored credentials: a refusal is recorded (the engine-alert watcher raises it as a
+        critical alert), and the next quote that works clears it. (Until December 2026 the older
+        pipeline's tick job did this; quotes are the calls every session makes.)"""
+        broker = self._adapter.broker_name
+        try:
+            result = await self._breaker.call(call)
+        except BrokerAuthError as exc:
+            feed_health.record_rejection(broker, status_code=exc.status_code, detail=str(exc))
+            raise
+        if feed_health.get_rejection(broker) is not None:
+            feed_health.clear(broker)
+        return result
 
     async def get_option_chain(self, underlying: str, expiry: str) -> list[OptionChainEntry]:
         return await self._breaker.call(lambda: self._adapter.get_option_chain(underlying, expiry))

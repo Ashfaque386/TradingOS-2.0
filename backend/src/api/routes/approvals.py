@@ -15,7 +15,6 @@ from src.api.schemas import ApprovalRequestResponse, DecideApprovalRequest
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
-from src.models.strategy import Strategy
 from src.models.user import User
 from src.orchestration.approvals import decide_approval_request
 
@@ -29,31 +28,22 @@ _DECIDE_ROLES = [Role.SYSTEM_ADMINISTRATOR, Role.RISK_MANAGER]
 register_policy("GET", "/api/v1/approvals", roles=list(Role))
 register_policy("POST", "/api/v1/approvals/{approval_id}/decide", roles=_DECIDE_ROLES)
 
+# What each kind of sign-off is for, in words.
+SUBJECT_LABELS = {"orchestrator_go_live": "The orchestrator going live"}
+
 
 async def _labelled(
     db: AsyncSession, approvals: list[ApprovalRequest]
 ) -> list[ApprovalRequestResponse]:
-    """The approvals with the strategy named and the people by e-mail, so a reader sees "RELIANCE
-    momentum, asked for by risk@..." and not a pair of ids."""
-    strategy_ids: set[uuid.UUID] = set()
+    """The approvals with what they are for and the people by e-mail, so a reader sees "the
+    orchestrator going live, asked for by risk@..." and not a pair of ids."""
     user_ids: set[uuid.UUID] = set()
     for approval in approvals:
-        if approval.subject_type == "strategy":
-            try:
-                strategy_ids.add(uuid.UUID(approval.subject_id))
-            except ValueError:
-                pass
         for raw in (approval.requested_by, approval.decided_by):
             try:
                 user_ids.add(uuid.UUID(raw)) if raw else None
             except ValueError:
                 pass
-    names: dict[str, str] = {}
-    if strategy_ids:
-        rows = await db.execute(
-            select(Strategy.id, Strategy.name).where(Strategy.id.in_(strategy_ids))
-        )
-        names = {str(i): n for i, n in rows.all()}
     emails: dict[str, str] = {}
     if user_ids:
         rows = await db.execute(select(User.id, User.email).where(User.id.in_(user_ids)))
@@ -61,7 +51,7 @@ async def _labelled(
     labelled = []
     for approval in approvals:
         response = ApprovalRequestResponse.model_validate(approval)
-        response.subject_label = names.get(approval.subject_id)
+        response.subject_label = SUBJECT_LABELS.get(approval.transition_type)
         response.requested_by_label = emails.get(approval.requested_by or "")
         response.decided_by_label = emails.get(approval.decided_by or "")
         labelled.append(response)

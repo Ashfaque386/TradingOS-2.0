@@ -14,12 +14,10 @@ import time
 import pytest
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import select
 
 from src.api.routes.webhooks import get_channel_store_or_none
 from src.core.redis_client import get_redis
 from src.main import app
-from src.models.organization_run import OrganizationRun, RunSource
 from src.notifications.channel_store import NotificationChannelConfig, NotificationChannelStore
 from src.notifications.types import NotificationChannel
 
@@ -138,11 +136,23 @@ async def test_telegram_unverified_sender_is_rejected(client, tmp_path, monkeypa
         _clear_override()
 
 
-async def test_telegram_verified_sender_objective_spawns_an_organization_run(
-    client, tmp_path, monkeypatch, db_session_factory
+async def test_telegram_verified_sender_gets_the_ceo_answer_with_the_desk_in_front_of_it(
+    client, tmp_path, monkeypatch
 ):
+    """Every message is answered by the CEO Agent (no message starts work any more), with what it
+    knows of the trading desk today put ahead of the question."""
+    from src.agents.llm_router import LlmRouterExhaustedError
+
     store = _override_store(tmp_path)
     calls = _patch_outbound(monkeypatch)
+    prompts: list[str] = []
+
+    class Router:
+        async def complete(self, *, agent_id, prompt):
+            prompts.append(prompt)
+            raise LlmRouterExhaustedError(agent_id, [])
+
+    monkeypatch.setattr("src.notifications.inbound_router.get_llm_router", lambda: Router())
     try:
         store.set_config(
             NotificationChannel.TELEGRAM,
@@ -150,28 +160,14 @@ async def test_telegram_verified_sender_objective_spawns_an_organization_run(
         )
         resp = await client.post(
             "/api/v1/webhooks/telegram",
-            json={
-                "update_id": 100,
-                "message": {"from": {"id": 1}, "text": "research NIFTY momentum strategies"},
-            },
+            json={"update_id": 100, "message": {"from": {"id": 1}, "text": "how did today go?"}},
             headers={"X-Telegram-Bot-Api-Secret-Token": "real-secret"},
         )
         assert resp.status_code == 200
         assert json.loads(resp.text)["accepted"] is True
-
-        async with db_session_factory() as db:
-            runs = (
-                (
-                    await db.execute(
-                        select(OrganizationRun).where(OrganizationRun.source == RunSource.WEBHOOK)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        assert len(runs) == 1
-        assert "research NIFTY momentum strategies" in runs[0].objective
+        assert prompts and prompts[0].endswith("The operator asks: how did today go?")
         assert len(calls) == 1, "the reply must be sent back through the originating channel"
+        assert "no AI model answered" in calls[0][1]
     finally:
         _clear_override()
 

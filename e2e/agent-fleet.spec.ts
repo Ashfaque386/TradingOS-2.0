@@ -15,7 +15,7 @@ test('the roster loads, a search narrows it, and an agent opens in the workspace
   await login(page, E2E_USERS.pm)
   await page.goto('/agent-fleet')
 
-  await expect(page.getByRole('heading', { name: 'Organization intelligence map' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agent Fleet' })).toBeVisible()
   await expect(page.getByText('ROSTER LOADED')).toBeVisible()
 
   await page.getByPlaceholder('Find an agent').fill('market analyst')

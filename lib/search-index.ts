@@ -23,7 +23,7 @@ export const SECTIONS: readonly { id: SectionId; label: string }[] = [
 ]
 
 export type SearchEntity = {
-  kind: 'strategy' | 'order' | 'agent'
+  kind: 'agent'
   name: string
   detail: string
   href: string
@@ -39,7 +39,6 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   { label: 'Screener', href: '/screener', section: 'research', keywords: 'scanner order block liquidity board strength bullish bearish market overview sectors breadth f&o' },
   { label: 'Backtests', href: '/backtests', section: 'research', keywords: 'backtest monte carlo equity' },
   { label: 'Playbooks', href: '/playbooks', section: 'playbooks', keywords: 'orb opening range order block sweep rules stop record settings limits' },
-  { label: 'Strategies', href: '/strategies', section: 'playbooks', keywords: 'strategy board review playbook' },
   { label: 'Agent Fleet', href: '/agent-fleet', section: 'playbooks', keywords: 'agents org tree' },
   { label: 'Chat', href: '/chat', section: 'playbooks', keywords: 'ceo agent conversation ask' },
   { label: 'Mission Control', href: '/mission-control', section: 'system', keywords: 'kanban sign-off queue tasks runs jobs' },

@@ -1,6 +1,6 @@
 """Real-time WebSocket channels (Build Spec §18/Phase 13 frontend wiring):
-`activity-feed`, `agent-logs`, `organization-events`, `sign-off-queue`,
-`ticks` -- the exact channel names the frontend's own build handoff notes
+`activity-feed`, `agent-logs`, `sign-off-queue` and `screener` -- the exact channel
+names the frontend's own build handoff notes
 (`docs/TradingOS_v0_Frontend_Prompt_Pack.md` §"After v0") specify.
 
 Each channel is backed by whatever real mechanism already exists for that
@@ -15,25 +15,9 @@ data, not a new parallel event-logging system invented for this phase:
   independently-modeled systems -- a DB poll, not Redis pub/sub, so a
   browser that reconnects a few seconds late never silently misses a row
   the way a pub/sub subscriber would.
-- `organization-events`: real Redis pub/sub, already published by
-  `src.orchestration.events.emit()` on every orchestration node/task
-  event (`organization-events:{run_id}`) -- genuinely wired since Phase 2,
-  simply never had a WebSocket consumer until now. `psubscribe`s across
-  every run when no `run_id` query param is given (the Overview page's
-  organization-wide feed), or one run's own channel when scoped (the
-  Mission Control task drawer's per-run activity log).
-- `sign-off-queue`: polls `GET /approvals` (strategy promotion/live-
-  eligibility sign-off, unchanged) on each tick. Its `intents` field is
-  now always `[]` -- Phase 18 removed the per-order human-approval gate
-  entirely, so no `LiveOrderIntent` is ever `pending_approval` again; the
-  field stays on the wire shape rather than being a breaking payload
-  change, but nothing populates it. See `_signoff_snapshot`'s own
-  comment.
-- `ticks`: `redis.xread(..., block=...)` against the real per-symbol
-  Redis Stream Phase 7 already writes to (`src.engine.paper_trading.
-  tick_feed`), blocking-polled rather than sleep-looped so a new tick is
-  forwarded within one round trip of being written, not up to a whole
-  poll interval late.
+- `sign-off-queue`: polls `GET /approvals` (the orchestrator's go-live sign-off) on each tick.
+  Its `intents` field is always `[]`: it stays on the wire shape rather than being a breaking
+  payload change, but nothing populates it.
 """
 
 import asyncio
@@ -44,7 +28,6 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from redis.asyncio import Redis
-from redis.asyncio.client import PubSub
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -53,10 +36,8 @@ from src.api.ws_auth import authenticate_websocket
 from src.api.ws_lifetime import serve_until_client_leaves
 from src.core.db import get_db, get_session_factory
 from src.core.redis_client import get_redis
-from src.engine.paper_trading.tick_feed import tick_stream_key
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.models.audit_log import AuditLog
-from src.orchestration.pipeline_events import channel_for
 
 logger = structlog.get_logger(__name__)
 
@@ -154,74 +135,6 @@ async def agent_logs_ws(
         pass
 
 
-async def _forward_pubsub(websocket: WebSocket, pubsub: PubSub) -> None:
-    async for message in pubsub.listen():
-        if message["type"] != "pmessage":
-            continue
-        try:
-            payload = json.loads(message["data"])
-        except (TypeError, ValueError):
-            continue
-        await websocket.send_json({"type": "event", "event": payload})
-
-
-@router.websocket("/organization-events")
-async def organization_events_ws(
-    websocket: WebSocket,
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-) -> None:
-    user = await authenticate_websocket(websocket, db, redis)
-    if user is None:
-        return
-    await websocket.accept()
-
-    run_id_param = websocket.query_params.get("run_id")
-    pattern = f"organization-events:{run_id_param}" if run_id_param else "organization-events:*"
-
-    pubsub = redis.pubsub()
-    try:
-        await pubsub.psubscribe(pattern)
-        await serve_until_client_leaves(websocket, _forward_pubsub(websocket, pubsub))
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await pubsub.punsubscribe(pattern)
-        # redis-py's own PubSub.aclose() has no type annotations.
-        await pubsub.aclose()  # type: ignore[no-untyped-call]
-
-
-@router.websocket("/agent-pipeline-events")
-async def agent_pipeline_events_ws(
-    websocket: WebSocket,
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-) -> None:
-    """Phase 19 Finding #1: each step of a LangGraph pipeline run as it
-    happens (`src.orchestration.pipeline_events`), optionally filtered to one
-    run with `?run_id=`. Same shape and auth as `/organization-events`; that
-    channel carries the Phase 2 task-graph engine's events and this one
-    carries the agent pipeline's -- two different run systems."""
-    user = await authenticate_websocket(websocket, db, redis)
-    if user is None:
-        return
-    await websocket.accept()
-
-    run_id_param = websocket.query_params.get("run_id")
-    pattern = channel_for(run_id_param) if run_id_param else channel_for("*")
-
-    pubsub = redis.pubsub()
-    try:
-        await pubsub.psubscribe(pattern)
-        await serve_until_client_leaves(websocket, _forward_pubsub(websocket, pubsub))
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await pubsub.punsubscribe(pattern)
-        # redis-py's own PubSub.aclose() has no type annotations.
-        await pubsub.aclose()  # type: ignore[no-untyped-call]
-
-
 async def _signoff_snapshot(db: AsyncSession) -> dict[str, Any]:
     approvals = (
         (
@@ -265,47 +178,6 @@ async def sign_off_queue_ws(
                 snapshot = await _signoff_snapshot(session)
             await websocket.send_json(snapshot)
             await asyncio.sleep(_SIGNOFF_POLL_INTERVAL_SECONDS)
-    except WebSocketDisconnect:
-        pass
-
-
-async def _stream_ticks(websocket: WebSocket, redis: Redis, symbol: str) -> None:
-    stream_key = tick_stream_key(symbol)
-    last_id = "$"  # only ticks published after this connection opens
-    while True:
-        response = await redis.xread({stream_key: last_id}, block=2000, count=100)
-        if not response:
-            continue
-        for _stream, entries in response:
-            for entry_id, fields in entries:
-                last_id = entry_id
-                await websocket.send_json(
-                    {
-                        "symbol": symbol,
-                        "price": float(fields["price"]),
-                        "timestamp_ms": int(fields["timestamp_ms"]),
-                    }
-                )
-
-
-@router.websocket("/ticks")
-async def ticks_ws(
-    websocket: WebSocket,
-    db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-) -> None:
-    user = await authenticate_websocket(websocket, db, redis)
-    if user is None:
-        return
-
-    symbol = websocket.query_params.get("symbol")
-    if not symbol:
-        await websocket.close(code=1008, reason="missing symbol query param")
-        return
-
-    await websocket.accept()
-    try:
-        await serve_until_client_leaves(websocket, _stream_ticks(websocket, redis, symbol))
     except WebSocketDisconnect:
         pass
 

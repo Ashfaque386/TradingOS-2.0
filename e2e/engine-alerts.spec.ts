@@ -3,7 +3,7 @@ import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
 // What the trading engine has needed a person for: the panel on Mission Control, the count in the top
 // bar that leads to it, and Settings' line about the path from Prometheus to a channel. The episodes
-// are written by backend/scripts/seed_e2e_engine_alerts.py, as the watcher, the engine and
+// are written by backend/scripts/seed_e2e_engine_alerts.py, as the broker check, the engine and
 // Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
 // their own, so nothing here counts alerts in total.
 
@@ -15,12 +15,12 @@ test('Mission Control lists open and cleared alerts', async ({ page }) => {
   const panel = page.getByRole('region', { name: 'Engine alerts' })
   await expect(panel).toBeVisible()
 
-  const unwatched = panel.getByTestId('engine-alert').filter({ hasText: `${symbol} is holding a position nobody is watching` })
-  await expect(unwatched).toHaveAttribute('data-state', 'open')
-  await expect(unwatched).toContainText('The subscription is switched off, so its stop-loss no longer runs.')
-  await expect(unwatched).toContainText('Raised by: Paper desk check')
-  await expect(unwatched).toContainText(/Open for 1[23] min/)
-  await expect(unwatched).toContainText('Sent to the channels')
+  const stalled = panel.getByTestId('engine-alert').filter({ hasText: `The orchestrator's loop has stopped (${suffix})` })
+  await expect(stalled).toHaveAttribute('data-state', 'open')
+  await expect(stalled).toContainText('No tick for 3 minutes while the market is open.')
+  await expect(stalled).toContainText('Raised by: Prometheus')
+  await expect(stalled).toContainText(/Open for 1[23] min/)
+  await expect(stalled).toContainText('Sent to the channels')
 
   const prometheus = panel.getByTestId('engine-alert').filter({ hasText: `arriving too old to act on (${suffix})` })
   await expect(prometheus).toContainText('Raised by: Prometheus')
@@ -28,10 +28,12 @@ test('Mission Control lists open and cleared alerts', async ({ page }) => {
   // What has cleared stays in the panel, folded away.
   const cleared = panel.locator('details.pt-engine-cleared')
   await cleared.locator('summary').click()
-  const stop = cleared.getByTestId('engine-alert').filter({ hasText: `${symbol}: stop-loss hit, position closed` })
+  const stop = cleared.getByTestId('engine-alert').filter({ hasText: `${symbol}: stop hit, trade closed` })
   await expect(stop).toContainText('Raised by: Engine')
   await expect(stop).toContainText('Happened at the time shown')
-  await expect(cleared.getByTestId('engine-alert').filter({ hasText: `${symbol} is not trading` })).toContainText('Cleared before it was sent')
+  const refused = cleared.getByTestId('engine-alert').filter({ hasText: `e2e${suffix.toLowerCase()} rejected the stored credentials` })
+  await expect(refused).toContainText('Raised by: Broker check')
+  await expect(refused).toContainText('Cleared before it was sent')
 
 })
 
@@ -85,13 +87,13 @@ test.describe('on a phone', () => {
 })
 
 test('an auditor can read the alerts too, and nothing on the panel changes them', async ({ page }) => {
-  const { symbol } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
+  const { suffix } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.auditor)
   await page.goto('/mission-control')
 
   const panel = page.getByRole('region', { name: 'Engine alerts' })
-  await expect(panel.getByTestId('engine-alert').filter({ hasText: `${symbol} is holding a position nobody is watching` })).toBeVisible()
+  await expect(panel.getByTestId('engine-alert').filter({ hasText: `The orchestrator's loop has stopped (${suffix})` })).toBeVisible()
   // Reading only: an alert closes when its problem is gone, there is no dismiss.
   await expect(panel.getByRole('button', { name: /dismiss|acknowledge|silence/i })).toHaveCount(0)
 })

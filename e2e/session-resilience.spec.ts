@@ -63,22 +63,22 @@ test('signing out ends the session: the cookie goes and a reload lands on the si
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 })
   expect(await refreshCookie(page)).toBeUndefined()
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 })
 })
 
 test('two tabs reloading together both stay signed in', async ({ page, context }) => {
   await login(page, E2E_USERS.admin)
   const other = await context.newPage()
-  await other.goto('/strategies')
-  await expect(other).toHaveURL(/\/strategies$/)
+  await other.goto('/playbooks')
+  await expect(other).toHaveURL(/\/playbooks$/)
 
   // Each refresh retires the token it presents; two tabs presenting the same one would look like a replay
   // and end the session for both. They take turns instead.
   await Promise.all([page.reload(), other.reload()])
 
   await expect(page).toHaveURL('/')
-  await expect(other).toHaveURL(/\/strategies$/)
+  await expect(other).toHaveURL(/\/playbooks$/)
   await expect(other.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible()
 })
 
@@ -93,10 +93,10 @@ test('a session survives the session restore failing with no response at all', a
     return refreshCalls <= 2 ? route.abort('failed') : route.continue()
   })
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
   await expect.poll(() => refreshCalls, { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
 
-  await expect(page).toHaveURL(/\/strategies$/)
+  await expect(page).toHaveURL(/\/playbooks$/)
   expect(await refreshCookie(page)).toBeDefined()
 })
 
@@ -111,10 +111,10 @@ test('a session survives the restore answering 429 or 503', async ({ page }) => 
     return route.continue()
   })
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
   await expect.poll(() => refreshCalls, { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
 
-  await expect(page).toHaveURL(/\/strategies$/)
+  await expect(page).toHaveURL(/\/playbooks$/)
   expect(await refreshCookie(page)).toBeDefined()
 })
 
@@ -127,10 +127,10 @@ test('a session survives the identity check failing after the restore', async ({
     return meCalls <= 2 ? route.abort('failed') : route.continue()
   })
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
   await expect.poll(() => meCalls, { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
 
-  await expect(page).toHaveURL(/\/strategies$/)
+  await expect(page).toHaveURL(/\/playbooks$/)
 })
 
 test('an unreachable server shows a retry screen, then recovers without a new login', async ({ page }) => {
@@ -139,18 +139,18 @@ test('an unreachable server shows a retry screen, then recovers without a new lo
   let failing = true
   await page.route('**/api/v1/auth/refresh', (route) => (failing ? route.abort('failed') : route.continue()))
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
 
   // Retries run out, so the shell stops waiting silently -- but it must not redirect: the cookie is still good.
   await expect(page.getByText("Can't reach the TradingOS server")).toBeVisible({ timeout: 20_000 })
-  await expect(page).toHaveURL(/\/strategies$/)
+  await expect(page).toHaveURL(/\/playbooks$/)
   expect(await refreshCookie(page)).toBeDefined()
 
   failing = false
   await page.getByRole('button', { name: 'Retry now' }).click()
 
   await expect(page.getByText("Can't reach the TradingOS server")).toBeHidden({ timeout: 15_000 })
-  await expect(page).toHaveURL(/\/strategies$/)
+  await expect(page).toHaveURL(/\/playbooks$/)
 })
 
 test('a genuinely rejected session goes to the login screen', async ({ page }) => {
@@ -160,7 +160,7 @@ test('a genuinely rejected session goes to the login screen', async ({ page }) =
     fulfillJson(route, 401, { detail: 'Invalid or expired refresh token' }),
   )
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
 
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 })
 })
@@ -175,7 +175,7 @@ test('a session the server really ended is refused, and the dead cookie is dropp
   expect(pm).toBeDefined()
   expect((await api(adminToken, `/api/v1/admin/users/${pm!.id}/revoke-sessions`, { method: 'POST' })).status).toBe(200)
 
-  await page.goto('/strategies')
+  await page.goto('/playbooks')
 
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 })
   await expect.poll(() => refreshCookie(page), { timeout: 5_000 }).toBeUndefined()

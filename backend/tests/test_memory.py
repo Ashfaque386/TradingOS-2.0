@@ -21,8 +21,6 @@ import pytest
 from httpx import AsyncClient
 from qdrant_client import AsyncQdrantClient
 
-from src.agents.graph import _with_active_prompt, run_pipeline
-from src.agents.state import TradingOSGraphState
 from src.core.config import Settings
 from src.core.roles import Role
 from src.main import app
@@ -500,47 +498,9 @@ class _RecordingMemory:
     async def remember(self, text: str, metadata: dict[str, Any]) -> None:
         self.remembered.append((text, metadata))
 
-
-def test_recalled_lessons_are_appended_to_prompts_after_the_task():
-    state = TradingOSGraphState(objective="o", memory_context=["lesson one", "lesson two"])
-    prompt = _with_active_prompt(state, "ceo-agent", "Do the task")
-    assert prompt.startswith("Do the task")
-    assert "- lesson one\n- lesson two" in prompt
-
-
-def test_prompts_are_unchanged_without_recalled_lessons():
-    state = TradingOSGraphState(objective="o")
-    assert _with_active_prompt(state, "ceo-agent", "Do the task") == "Do the task"
-
-
-async def test_run_pipeline_recalls_up_front_and_hands_the_lessons_to_the_run():
-    memory = _RecordingMemory(["earlier lesson"])
-
-    state = await run_pipeline("Build a momentum strategy", run_id="run-1", memory=memory)
-
-    assert memory.recalled == ["Build a momentum strategy"]
-    assert state.memory_context == ["earlier lesson"]
     # What a run may *record* is a separate question with its own rule (only
     # facts the system can vouch for -- never a stand-in node's result); it is
     # pinned in tests/test_memory_lessons.py.
-
-
-async def test_a_raising_memory_never_breaks_the_run():
-    class _Exploding:
-        async def recall(self, objective: str) -> list[str]:
-            raise RuntimeError("recall exploded")
-
-        async def remember(self, text: str, metadata: dict[str, Any]) -> None:
-            raise RuntimeError("remember exploded")
-
-    state = await run_pipeline("obj", memory=_Exploding())
-
-    assert state.deployment_result is not None and state.memory_context == []
-
-
-async def test_without_memory_the_pipeline_is_unchanged():
-    state = await run_pipeline("obj")
-    assert state.memory_context == [] and state.deployment_result is not None
 
 
 # ---- HTTP routes -------------------------------------------------------------
@@ -667,14 +627,6 @@ async def test_dimension_conflict_maps_to_409(client, make_user):
         assert resp.status_code == 409 and "64-dimension" in resp.json()["detail"]
     finally:
         app.dependency_overrides.pop(get_memory_service, None)
-
-
-async def test_pipeline_run_endpoint_still_works_with_memory_unconfigured(client, make_user):
-    admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin-run-mem@example.com")
-    resp = await client.post(
-        "/api/v1/agents/pipeline/run", json={"objective": "memory off"}, headers=admin
-    )
-    assert resp.status_code == 200 and "deployment" in resp.json()["node_log"]
 
 
 # ---- persisted embedding choice (memory_settings) -----------------------------

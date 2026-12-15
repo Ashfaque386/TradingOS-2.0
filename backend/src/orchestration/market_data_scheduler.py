@@ -6,13 +6,11 @@ daily ingestion, corporate actions ingestion, instrument master sync, and
 intraday minute-bar ingestion are all wired into this scheduler from the
 start, not left manual/dormant.
 
-**Symbol universe**: there is no separate "watchlist" concept in this
-codebase -- the set of symbols worth ingesting is exactly the symbols
-currently in active use, i.e. every distinct `symbol` across active
-`PaperTradingSubscription` and `LiveTradingSubscription` rows. A fresh
-install with no subscriptions yet simply has nothing to ingest; every job
-below no-ops (skips, no provenance row) rather than erroring on an empty
-symbol list.
+**Symbol universe**: the stocks the orchestrator's playbooks traded, on paper or live, in the
+last 30 days (src.orchestrator.trading.recent_symbols). A fresh install that has traded nothing
+yet simply has nothing to ingest; every job below no-ops (skips, no provenance row) rather than
+erroring on an empty symbol list. (Until December 2026 it was the older pipeline's active paper
+and live subscriptions.)
 
 **Timing**: the daily reference-data jobs (incremental OHLCV, corporate
 actions, instrument master) run in the evening, *after* NSE close
@@ -29,7 +27,6 @@ from pathlib import Path
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import get_settings
@@ -43,8 +40,6 @@ from src.data.nse_lists import (
 )
 from src.data.providers import AnyMarketDataProvider
 from src.engine.paper_trading.market_hours import IST, is_market_open_ist
-from src.models.live_trading_subscription import LiveTradingSubscription
-from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
@@ -98,19 +93,10 @@ BACKUP_JOB_ID = "market_data_backup"
 
 
 async def _active_symbols(session_factory: async_sessionmaker[AsyncSession]) -> list[str]:
+    from src.orchestrator.trading import recent_symbols
+
     async with session_factory() as db:
-        paper = await db.execute(
-            select(PaperTradingSubscription.symbol).where(
-                PaperTradingSubscription.is_active.is_(True)
-            )
-        )
-        live = await db.execute(
-            select(LiveTradingSubscription.symbol).where(
-                LiveTradingSubscription.is_active.is_(True)
-            )
-        )
-        symbols = {row[0] for row in paper.all()} | {row[0] for row in live.all()}
-    return sorted(symbols)
+        return await recent_symbols(db)
 
 
 async def run_incremental_daily_job(

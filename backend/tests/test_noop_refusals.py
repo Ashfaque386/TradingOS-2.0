@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from src.core.roles import Role
 from src.models.audit_log import AuditLog
+from src.orchestration.approvals import create_approval_request
 
 
 async def _login(client, make_user, role: Role, email: str) -> dict[str, str]:
@@ -27,8 +28,6 @@ async def _rows(db_session_factory, action: str) -> list[AuditLog]:
 
 
 APPROVAL_DECIDE = "POST /api/v1/approvals/{approval_id}/decide"
-PROMOTE = "POST /api/v1/strategies/{strategy_id}/promote"
-APPROVE_LIVE = "POST /api/v1/strategies/{strategy_id}/approve-live-eligibility"
 RL_CONFIRM = "POST /api/v1/risk-limits/{change_id}/confirm"
 RL_APPLY = "POST /api/v1/risk-limits/{change_id}/apply"
 RL_REJECT = "POST /api/v1/risk-limits/{change_id}/reject"
@@ -40,15 +39,17 @@ async def test_deciding_an_approval_twice_is_refused_and_audited_once(
 ):
     admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin-nr1@example.com")
     risk = await _login(client, make_user, Role.RISK_MANAGER, "risk-nr1@example.com")
-    strategy = (
-        await client.post(
-            "/api/v1/strategies", json={"name": "NR1", "objective": "o"}, headers=admin
+    del admin  # the sign-off is asked for by someone else (the go-live gate's own path)
+    async with db_session_factory() as db:
+        approval = await create_approval_request(
+            db,
+            subject_type="orchestrator",
+            subject_id="orchestrator",
+            transition_type="orchestrator_go_live",
+            requested_by="someone-else",
         )
-    ).json()
-    approval = (
-        await client.post(f"/api/v1/strategies/{strategy['id']}/request-promotion", headers=admin)
-    ).json()
-    url = f"/api/v1/approvals/{approval['id']}/decide"
+        await db.commit()
+    url = f"/api/v1/approvals/{approval.id}/decide"
 
     first = await client.post(url, json={"approve": True}, headers=risk)
     again = await client.post(url, json={"approve": False}, headers=risk)
@@ -56,60 +57,6 @@ async def test_deciding_an_approval_twice_is_refused_and_audited_once(
     assert first.status_code == 200 and first.json()["status"] == "approved"
     assert again.status_code == 404 and "already decided" in again.json()["detail"]
     assert len(await _rows(db_session_factory, APPROVAL_DECIDE)) == 1
-
-
-async def test_promoting_a_strategy_twice_is_refused_and_audited_once(
-    client, make_user, db_session_factory
-):
-    admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin-nr2@example.com")
-    risk = await _login(client, make_user, Role.RISK_MANAGER, "risk-nr2@example.com")
-    strategy = (
-        await client.post(
-            "/api/v1/strategies", json={"name": "NR2", "objective": "o"}, headers=admin
-        )
-    ).json()
-    approval = (
-        await client.post(f"/api/v1/strategies/{strategy['id']}/request-promotion", headers=admin)
-    ).json()
-    await client.post(
-        f"/api/v1/approvals/{approval['id']}/decide", json={"approve": True}, headers=risk
-    )
-    url = f"/api/v1/strategies/{strategy['id']}/promote"
-
-    first = await client.post(url, headers=admin)
-    again = await client.post(url, headers=admin)
-
-    assert first.status_code == 200
-    assert again.status_code == 409
-    assert len(await _rows(db_session_factory, PROMOTE)) == 1
-
-
-async def test_approving_live_eligibility_for_a_strategy_not_in_paper_trading_is_refused(
-    client, make_user, db_session_factory
-):
-    admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin-nr3@example.com")
-    strategy = (
-        await client.post(
-            "/api/v1/strategies", json={"name": "NR3", "objective": "o"}, headers=admin
-        )
-    ).json()
-    body = {
-        "override": {
-            "num_trades": 30,
-            "calendar_days_running": 21,
-            "clean_shadow_mode_streak_days": 10,
-            "live_win_rate": 0.55,
-            "backtest_win_rate": 0.5,
-            "reason": "test fixture: nothing is being signed off here",
-        }
-    }
-
-    resp = await client.post(
-        f"/api/v1/strategies/{strategy['id']}/approve-live-eligibility", json=body, headers=admin
-    )
-
-    assert resp.status_code == 409
-    assert await _rows(db_session_factory, APPROVE_LIVE) == []
 
 
 async def test_rejecting_a_risk_limit_change_twice_is_refused_and_audited_once(

@@ -33,10 +33,10 @@ def _count(method: str, route: str, status_class: str) -> float:
 
 
 async def test_a_request_is_timed_under_its_route_template_not_its_path(client):
-    template = "/api/v1/strategies/{strategy_id}"
+    template = "/api/v1/research/backtests/{backtest_id}"
     before = _count("GET", template, "4xx")
 
-    response = await client.get(f"/api/v1/strategies/{uuid.uuid4()}")  # no token: 401
+    response = await client.get(f"/api/v1/research/backtests/{uuid.uuid4()}")  # no token: 401
 
     assert response.status_code == 401
     assert _count("GET", template, "4xx") == before + 1

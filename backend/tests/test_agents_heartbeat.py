@@ -21,10 +21,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 # Where an order is placed, a risk limit is changed, or a switch is tripped. Nothing the
 # heartbeat imports, directly or through a dependency, may load any of them.
-FORBIDDEN_PREFIXES = ("src.orchestration", "src.brokers", "src.engine")
+FORBIDDEN_PREFIXES = ("src.orchestration", "src.orchestrator", "src.brokers", "src.engine")
 FORBIDDEN_MODULES = (
-    "src.orchestration.live_trading",
-    "src.orchestration.paper_trading",
+    "src.orchestrator.live",
+    "src.orchestrator.trading",
     "src.orchestration.risk_gate",
     "src.orchestration.risk_limits",
     "src.orchestration.kill_switch",
@@ -56,9 +56,9 @@ def _loaded_src_modules(*imports: str) -> set[str]:
 def test_the_import_probe_can_see_a_forbidden_module():
     """The positive control: without it the isolation tests below would pass on a probe that
     sees nothing."""
-    loaded = _loaded_src_modules("src.orchestration.live_trading")
+    loaded = _loaded_src_modules("src.orchestrator.live")
 
-    assert "src.orchestration.live_trading" in loaded
+    assert "src.orchestrator.live" in loaded
     assert any(m.startswith(FORBIDDEN_PREFIXES) for m in loaded)
 
 

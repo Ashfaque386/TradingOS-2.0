@@ -96,11 +96,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         X,
         f"{SWEEP}::test_reactivating_the_active_prompt_version_is_refused_and_changes_nothing",
     ),
-    ("POST", "/agents/pipeline/run"): (N, "starts a run"),
-    ("POST", "/agents/pipeline/runs/{run_id}/cancel"): (
-        X,
-        "tests/test_agents_pipeline_cancel.py::test_cancelling_an_unknown_or_finished_run_is_refused",
-    ),
     ("POST", "/approvals/{approval_id}/decide"): (
         X,
         f"{REFUSALS}::test_deciding_an_approval_twice_is_refused_and_audited_once",
@@ -118,12 +113,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         Q,
         "a one-time ticket per WebSocket connection; the sign-in is what is recorded",
     ),
-    ("POST", "/backtests"): (N, "runs and records a backtest"),
-    ("POST", "/backtests/from-lake"): (N, "runs and records a backtest on the lake's bars"),
-    ("POST", "/backtests/{run_id}/walk-forward"): (N, "compute-only"),
-    ("POST", "/backtests/{run_id}/monte-carlo"): (N, "compute-only"),
-    ("POST", "/backtests/compare"): (N, "compute-only"),
-    ("POST", "/backtests/optimize"): (N, "runs and records an optimisation"),
     ("POST", "/broker-credentials/{broker}"): (S, "saves credentials"),
     ("DELETE", "/broker-credentials/{broker}"): (
         X,
@@ -162,23 +151,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/kill-switch/{mode}/reset"): (
         X,
         f"{SWEEP}::test_resetting_a_kill_switch_that_is_not_tripped_is_refused_and_not_audited",
-    ),
-    ("POST", "/live-trading/subscriptions"): (N, "enrols a subscription"),
-    ("POST", "/live-trading/daily-signal-run"): (
-        N,
-        "runs signal generation and reports the outcome",
-    ),
-    ("POST", "/live-trading/subscriptions/{subscription_id}/autonomy"): (
-        I,
-        "a repeat is a documented 200; the domain function writes no row either",
-    ),
-    ("PATCH", "/live-trading/subscriptions/{subscription_id}"): (
-        X,
-        "tests/test_live_subscription_limits.py::test_a_change_that_changes_nothing_is_refused_and_not_audited",
-    ),
-    ("POST", "/live-trading/subscriptions/{subscription_id}/generate-intent"): (
-        N,
-        "evaluates a tick and reports the intent or null",
     ),
     ("POST", "/settings/llm-providers/{provider}"): (S, "saves credentials"),
     ("DELETE", "/settings/llm-providers/{provider}"): (
@@ -280,69 +252,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/notification-channels/{channel}/test"): (N, "sends a test message"),
     ("POST", "/engine-alerts/alertmanager/test"): (N, "sends a test alert every time"),
     ("POST", "/notification-channels/telegram/detect-chat-id"): (N, "queries Telegram"),
-    ("POST", "/operator-guidance"): (N, "creates guidance"),
-    ("POST", "/operator-guidance/{guidance_id}/deactivate"): (
-        I,
-        "a repeat is a documented 200; the domain function writes no row either",
-    ),
-    ("POST", "/orchestration/runs"): (N, "creates a run"),
-    ("POST", "/orchestration/runs/{run_id}/pause"): (
-        X,
-        "tests/test_orchestration_run_control.py::test_a_control_that_would_change_nothing_is_refused_not_answered_200",
-    ),
-    ("POST", "/orchestration/runs/{run_id}/cancel"): (
-        X,
-        "tests/test_orchestration_run_cancel.py::test_cancel_over_http_is_409_for_a_finished_run_and_404_for_an_unknown_one",
-    ),
-    ("POST", "/orchestration/runs/{run_id}/continue"): (
-        X,
-        "tests/test_orchestration_run_control.py::test_a_control_that_would_change_nothing_is_refused_not_answered_200",
-    ),
-    ("POST", "/orchestration/runs/{run_id}/retry"): (
-        X,
-        "tests/test_orchestration_run_control.py::test_a_control_that_would_change_nothing_is_refused_not_answered_200",
-    ),
-    ("POST", "/orchestration/runs/{run_id}/rerun"): (N, "always creates a new run"),
-    ("POST", "/paper-trading/subscriptions"): (N, "enrols a subscription"),
-    ("POST", "/paper-trading/subscriptions/{subscription_id}/backfill-history"): (
-        N,
-        "fetches history and reports the outcome; repeating it is harmless (writes are idempotent)",
-    ),
-    ("POST", "/paper-trading/subscriptions/{subscription_id}/deactivate"): (
-        X,
-        "tests/test_paper_subscription_controls.py::test_deactivating_twice_is_refused_not_answered_200",
-    ),
-    ("POST", "/paper-trading/subscriptions/{subscription_id}/activate"): (
-        X,
-        "tests/test_paper_subscription_controls.py::test_activating_an_active_subscription_is_refused",
-    ),
-    ("POST", "/paper-trading/subscriptions/{subscription_id}/close-position"): (
-        X,
-        "tests/test_paper_subscription_controls.py::test_closing_a_flat_subscription_is_refused",
-    ),
-    ("PATCH", "/paper-trading/subscriptions/{subscription_id}/settings"): (
-        X,
-        "tests/test_paper_desk_previews.py::test_the_settings_route_refuses_a_no_op_a_short_reason_and_bad_values",
-    ),
-    ("POST", "/paper-trading/daily-signal-run"): (
-        N,
-        "runs signal generation and reports the outcome",
-    ),
-    ("POST", "/paper-trading/subscriptions/{subscription_id}/tick"): (
-        N,
-        "processes a tick and reports the fill or null",
-    ),
-    ("POST", "/portfolio/recommendations/generate"): (N, "generates a recommendation"),
-    ("POST", "/portfolio/recommendations/{recommendation_id}/accept"): (
-        X,
-        "tests/test_portfolio_api.py::test_accept_an_already_decided_recommendation_is_404",
-    ),
-    ("POST", "/portfolio/recommendations/{recommendation_id}/reject"): (
-        X,
-        "tests/test_portfolio_api.py::test_accept_an_already_decided_recommendation_is_404",
-    ),
-    ("POST", "/risk/order-intents"): (N, "evaluates the order gate and reports the intent"),
-    ("POST", "/risk/go-live-readiness"): (N, "compute-only"),
     ("POST", "/risk-limits/stage"): (N, "stages a change"),
     ("POST", "/risk-limits/{change_id}/confirm"): (
         X,
@@ -355,34 +264,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/risk-limits/{change_id}/apply"): (
         X,
         f"{REFUSALS}::test_confirming_or_applying_a_risk_limit_change_twice_is_refused_and_audited_once",
-    ),
-    ("POST", "/shadow-mode/check"): (N, "runs a check and records it"),
-    ("POST", "/strategies"): (N, "creates a strategy"),
-    ("POST", "/strategies/{strategy_id}/suggestions"): (N, "creates a suggestion"),
-    ("POST", "/strategies/{strategy_id}/suggestions/{suggestion_id}/review"): (
-        N,
-        "runs a review and reports it",
-    ),
-    ("POST", "/strategies/{strategy_id}/suggestions/{suggestion_id}/regenerate"): (
-        N,
-        "creates a regenerated version",
-    ),
-    ("POST", "/strategies/{strategy_id}/request-promotion"): (N, "creates an approval request"),
-    ("POST", "/strategies/{strategy_id}/promote"): (
-        X,
-        f"{REFUSALS}::test_promoting_a_strategy_twice_is_refused_and_audited_once",
-    ),
-    ("POST", "/strategies/{strategy_id}/request-live-eligibility"): (
-        N,
-        "creates an approval request",
-    ),
-    ("POST", "/strategies/{strategy_id}/approve-live-eligibility"): (
-        X,
-        f"{REFUSALS}::test_approving_live_eligibility_for_a_strategy_not_in_paper_trading_is_refused",
-    ),
-    ("POST", "/strategies/{strategy_id}/deprecate"): (
-        X,
-        "tests/test_strategy_retirement.py::test_the_route_retires_it_and_says_why_it_will_not",
     ),
     ("POST", "/system/scheduled-jobs/{scheduler_name}/{job_id}/run-now"): (N, "triggers a job"),
     ("PUT", "/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule"): (S, "saves a schedule"),

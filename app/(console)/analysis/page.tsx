@@ -19,7 +19,7 @@ import { describeQuoteRefusals } from '@/lib/broker-quotes'
 import { behindWords, pipelineLabel, statusLight } from '@/lib/datalake'
 import { DEFAULT_PARAMS, type IndicatorParams, indicatorQuery, paramsOf, unfilled } from '@/lib/indicator-params'
 import { section } from '@/lib/errors'
-import { istDate } from '@/lib/paper-trading'
+import { istDate } from '@/lib/dates'
 import { indiaStamp } from '@/lib/time'
 import { useQuery } from '@/lib/use-query'
 import {

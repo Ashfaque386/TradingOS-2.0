@@ -36,32 +36,10 @@ dependencies = [
     "json5>=0.9,<0.18",
     "click>=8.1,<9.0",
     "redis>=5.1,<6.0",
-    # >=1.2,<1.3: 0.2.76 had 2 real CVEs (PYSEC-2026-83, only fixed in
-    # langgraph>=1.0.10; PYSEC-2026-2194) -- closed in Phase 26's
-    # dependency-CVE pass, docs/phase20-old-vs-new-comparison.md item 28.
-    # Pulls compatible langgraph-checkpoint/langgraph-sdk/langchain-core
-    # versions too, which had their own real CVEs at the old pin.
-    "langgraph>=1.2,<1.3",
-    # Runtime dependency, not just a dev tool, as of Phase 4: src/engine/validation.py
-    # shells out to it for static validation of every LLM-generated strategy module
-    # before anything reaches the sandbox.
-    "ruff>=0.7,<0.8",
-    # Phase 5 (Build Spec §10): the vectorized backtest engine and
-    # optimization suite.
+    # The data lake's daily bars and the Screener's analysis.
     "pandas>=2.2,<2.4",
     "numpy>=1.26,<2.0",
-    "optuna>=3.6,<3.7",
-    # optuna.importance.FanovaImportanceEvaluator (the real fANOVA
-    # evaluator, not a stub) needs scikit-learn's RandomForestRegressor
-    # internally.
-    # >=1.5: 1.4.2 has PYSEC-2024-110 (a real CVE, closed in Phase 26's
-    # dependency-CVE pass, docs/phase20-old-vs-new-comparison.md item 28).
-    "scikit-learn>=1.5,<1.10",
-    # >=1.35: the Rust core compiled into 1.7 carried crates with published advisories (zip, quinn-proto,
-    # rustls-webpki, pyo3: Trivy reports them from the wheel's Cargo.lock); 1.35 ships fixed ones.
-    "temporalio>=1.35,<1.38",
-    # Phase 7 (Build Spec §11): autonomous daily-cron + intraday-interval
-    # scheduling for the paper trading engine.
+    # The schedulers: the orchestrator's loop, the Screener, data, backups and reports.
     "apscheduler>=3.10,<3.12",
     # zoneinfo's IANA database isn't guaranteed to be present on every base
     # image -- this package bundles it so "Asia/Kolkata" resolves the same
@@ -120,6 +98,9 @@ dev = [
     "pytest-xdist>=3.6,<4.0",
     # ... split three ways across CI jobs, balanced by backend/.test_durations (`--splits 3`).
     "pytest-split>=0.10,<1.0",
+    # The linter and formatter CI runs (a runtime dependency until December 2026, when the strategy
+    # code it checked went with the older pipeline).
+    "ruff>=0.7,<0.8",
     # Build Spec §21-22 hardening pass: mutation testing (actual
     # mutation-kill rate, not just line coverage) for the risk-critical
     # modules -- run with `mutmut run`, see [tool.mutmut] below for scope
@@ -180,13 +161,7 @@ concurrency = ["greenlet", "thread"]
 # Raise one when coverage rises (`python scripts/check_coverage.py --suggest`);
 # lowering one needs a reason written next to it.
 #
-# Not gated, on purpose: src/engine/sandbox/restricted_exec.py and
-# worker_main.py read 0% only because they run inside the sandbox's own
-# subprocess, which coverage does not trace -- their tests are real
-# (tests/test_engine_sandbox.py, adversarial escapes included). Gating a number
-# that is wrong by construction would just teach everyone to ignore the gate.
-# src/main.py (app wiring) and src/workers are left out for the same reason:
-# they do not measure what they do.
+# Not gated, on purpose: src/main.py (app wiring) does not measure what it does.
 critical_file_floor = 95
 critical_files = [
   # The deterministic safety layer (Non-Negotiable Rule #2) ...
@@ -195,8 +170,6 @@ critical_files = [
   "src/engine/risk/correlation_constraint.py",
   "src/engine/risk/go_live_gate.py",
   "src/engine/risk/kill_switch.py",
-  "src/engine/risk/latency_guard.py",
-  "src/engine/risk/position_sizing.py",
   "src/engine/options_grounding.py",
   # ... the day-trading risk budget (ported from day-trader-skill, a step of the risk gate) ...
   "src/engine/daytrade/risk_budget.py",
@@ -207,7 +180,6 @@ critical_files = [
   "src/orchestration/go_live_evidence.py",
   "src/orchestration/equity.py",
   # ... what tells a person the engine needs them ...
-  "src/orchestration/paper_attention.py",
   "src/orchestration/engine_alerts.py",
   "src/orchestration/risk_gate.py",
   "src/orchestration/risk_limits.py",
@@ -219,12 +191,8 @@ critical_files = [
   "src/core/ws_ticket.py",
   "src/api/ws_auth.py",
   "src/observability/security_headers.py",
-  # ... what may still be changed about a live subscription, and which way ...
-  "src/orchestration/live_subscription_limits.py",
-  # ... the gates a strategy or an order must pass through ...
+  # ... the sign-offs a person gives ...
   "src/orchestration/approvals.py",
-  "src/orchestration/transitions.py",
-  "src/engine/validation.py",
   # ... and who may do what.
   "src/core/rbac.py",
   # ... and the copy everything above can be restored from. Not in the mutation list below: a
@@ -262,7 +230,7 @@ critical_files = [
 # (a `StrEnum` member set to `None`: crashes at import, which mutmut calls "suspicious"
 # rather than killed); for options_grounding, mutants that cannot change behaviour (negating
 # the loop variable over a symmetric range, rounding prices that are multiples of 0.1 to 3
-# places). live_intent_expiry has none left.
+# places).
 # Anything that changed behaviour was killed with a test (see the "Found by
 # mutation testing" tests); risk_limits, the two-person approval workflow, has none left.
 # A ratchet: lower a number when real survivors are killed, never raise one
@@ -327,11 +295,6 @@ tests = ["tests/test_engine_options_grounding.py"]
 max_survivors = 5
 
 [[tool.tradingos.mutation.module]]
-path = "src/orchestration/live_intent_expiry.py"
-tests = ["tests/test_orchestration_live_intent_expiry.py"]
-max_survivors = 0
-
-[[tool.tradingos.mutation.module]]
 path = "src/core/login_lockout.py"
 tests = ["tests/test_login_lockout.py"]
 # 4 survivors, none able to change what the module does: `<=` to `<` in `seconds_until_unlocked` (a lock
@@ -350,30 +313,11 @@ tests = ["tests/test_client_ip.py"]
 max_survivors = 6
 
 [[tool.tradingos.mutation.module]]
-path = "src/orchestration/live_subscription_limits.py"
-tests = ["tests/test_live_subscription_limits.py"]
-# 6 survivors, none able to change what the module does: the `Direction` alias (3: a type used only in
-# annotations), the name of the `raise` direction (anything that is not "lower" is read as raising),
-# and `>=` for `>` and `<=` for `<` in the looseness test (a value equal to the current one has
-# already been skipped, so the boundary is never reached).
-max_survivors = 6
-
-[[tool.tradingos.mutation.module]]
 path = "src/engine/paper_trading/quote_guard.py"
 tests = ["tests/test_engine_quote_guard.py"]
 # One survivor, equivalent: `age < -skew` to `age <= -skew`. A stamp exactly on the skew limit is
 # let through either way, because a stamp in the future is never from an earlier day.
 max_survivors = 1
-
-[[tool.tradingos.mutation.module]]
-path = "src/orchestration/paper_attention.py"
-tests = ["tests/test_paper_attention.py"]
-# 17 survivors, none able to change what the module does: the string members of the `Severity`,
-# `Kind` and `Action` type aliases (13: phase 6 added "refused" to `Kind`), the rank of "info" (2 to
-# 3: it stays last), the argument to `Decimal(1).quantize` (a different integer has the same
-# exponent), and the `|` to `&` in the annotations of the two refusal fields phase 6 added (an
-# annotation is not evaluated). The refusal fields' `None` defaults are pinned by a test.
-max_survivors = 17
 
 [[tool.tradingos.mutation.module]]
 path = "src/orchestration/engine_alerts.py"
@@ -389,13 +333,7 @@ max_survivors = 16
 # risk-critical logic named in that pass (Kill Switch, Compliance
 # Checker, correlation constraint) -- not the whole codebase, which
 # would take far too long to be run routinely and would mostly mutate
-# code with no bearing on capital-at-risk decisions. live-intent expiry
-# (src/orchestration/live_trading.py::expire_stale_intents) is
-# DB-orchestration code with the rest of that 700-line file around it;
-# it's covered by a hand-driven mutation analysis instead (see
-# tests/test_orchestration_live_trading.py's expiry tests' docstrings),
-# not by this automated config, to avoid mutating hundreds of unrelated
-# lines just to reach one function.
+# code with no bearing on capital-at-risk decisions.
 #
 # Pinned to mutmut>=2.4,<3.0 (not the 3.x this project's dev extra names
 # below): mutmut 3.8.0's stats/trampoline instrumentation has a hardcoded
@@ -403,11 +341,11 @@ max_survivors = 16
 # package (literally named `src`, as in every `from src.x import y`) --
 # confirmed live, not assumed. mutmut 2.x's simpler mutate-in-place/rerun
 # model has no such assertion.
-paths_to_mutate = "src/engine/risk/kill_switch.py,src/engine/risk/compliance.py,src/engine/risk/correlation_constraint.py,src/orchestration/kill_switch.py,src/orchestration/risk_gate.py,src/orchestration/risk_limits.py,src/engine/risk/go_live_gate.py,src/engine/risk/circuit_breaker.py,src/engine/options_grounding.py,src/orchestration/live_intent_expiry.py"
+paths_to_mutate = "src/engine/risk/kill_switch.py,src/engine/risk/compliance.py,src/engine/risk/correlation_constraint.py,src/orchestration/kill_switch.py,src/orchestration/risk_gate.py,src/orchestration/risk_limits.py,src/engine/risk/go_live_gate.py,src/engine/risk/circuit_breaker.py,src/engine/options_grounding.py"
 # Only the tests that actually exercise these modules -- the full suite
 # (~700 tests, ~2.5 minutes) re-run per surviving mutant would make a
 # routine mutation-testing run impractically slow.
-runner = ".venv/bin/python -m pytest -x tests/test_engine_kill_switch.py tests/test_engine_compliance.py tests/test_engine_correlation_constraint.py tests/test_orchestration_kill_switch.py tests/test_orchestration_risk_gate.py tests/test_orchestration_risk_limits.py tests/test_engine_go_live_gate.py tests/test_engine_circuit_breaker.py tests/test_engine_options_grounding.py tests/test_orchestration_live_intent_expiry.py"
+runner = ".venv/bin/python -m pytest -x tests/test_engine_kill_switch.py tests/test_engine_compliance.py tests/test_engine_correlation_constraint.py tests/test_orchestration_kill_switch.py tests/test_orchestration_risk_gate.py tests/test_orchestration_risk_limits.py tests/test_engine_go_live_gate.py tests/test_engine_circuit_breaker.py tests/test_engine_options_grounding.py"
 
 [tool.ruff]
 target-version = "py312"

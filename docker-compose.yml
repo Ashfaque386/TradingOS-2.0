@@ -11,8 +11,6 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      temporal:
-        condition: service_healthy
     environment:
       ENV: ${ENV:-development}
       # Optional extra root for the API's outbound HTTPS (see the entrypoint); empty = none.
@@ -104,21 +102,20 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:${FRONTEND_HOST_PORT:-3000}}
       AGENT_GATEWAY_CONFIG_PATH: /app/config/tradingos.config.json
       NSE_HOLIDAYS_PATH: /app/config/nse_holidays.json
-      # redis/temporal are their own containers/images (no Postgres+API-style
-      # coupling reason applies to either) — reached over the Docker network
-      # by service name, not localhost.
+      # redis is its own container/image (no Postgres+API-style coupling
+      # reason applies) — reached over the Docker network by service name,
+      # not localhost.
       REDIS_URL: redis://redis:6379/0
-      TEMPORAL_ADDRESS: temporal:7233
       # Phase 17 real-world testing pass: GET /api/v1/system/vitals queries
       # Prometheus's own HTTP API for a real order-dispatch-latency
       # percentile (src.observability.vitals) -- in-network hostname, same
-      # convention as TEMPORAL_ADDRESS above. Prometheus isn't in `backend`'s
+      # convention as REDIS_URL above. Prometheus isn't in `backend`'s
       # own depends_on (it depends the other way, on `backend` being
       # healthy) -- the vitals endpoint tolerates that ordering and reports
       # both percentiles as null until Prometheus is actually reachable.
       PROMETHEUS_URL: http://prometheus:9090
       # Agent long-term vector memory (src/memory/): the Qdrant service below,
-      # reached by service name like redis/temporal. Not in `backend`'s
+      # reached by service name like redis. Not in `backend`'s
       # depends_on on purpose -- memory is an aid, and with Qdrant down (or
       # no embedding provider chosen) it reports itself unavailable instead
       # of blocking the API. The embedding provider/model have no default:
@@ -295,38 +292,8 @@ services:
       retries: 5
       start_period: 10s
 
-  temporal:
-    # Single-node dev server (Build Spec §10: Monte Carlo "distributed via
-    # Temporal") -- the official `temporal server start-dev` quick-start
-    # pattern: one self-contained process, no separate persistence backend
-    # to stand up. NOT verified by actually pulling/running this image in
-    # this project's own dev sandbox: the image layer download was
-    # blocked by that environment's egress policy on the image CDN
-    # (confirmed live, not assumed) -- same "real config, honestly
-    # unexercised without reachable infra" posture as
-    # src/engine/optimization/temporal_workflows.py. Verify this service
-    # comes up cleanly the first time you `docker compose up` it for real.
-    image: temporalio/temporal:1.9.1
-    container_name: TradingOS-2.0-Temporal
-    restart: unless-stopped
-    command: ["server", "start-dev", "--ip", "0.0.0.0"]
-    # Not published to the host: only the backend/workers talk to it, over
-    # the internal Docker network — same "don't publish unless something
-    # outside the container needs it" rule as Postgres/Redis.
-    healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-
   prometheus:
-    # Scrapes the backend's GET /metrics (Build Spec §19, item 4) — real
-    # config, same "not verified end-to-end in this sandbox" posture as
-    # `temporal` above: Docker Hub pulls are blocked by this environment's
-    # egress policy, confirmed live via the identical `docker pull`
-    # failure pattern seen on `temporalio/temporal:latest` in Phase 5.
-    # Please confirm `docker compose up` once in a normal environment.
+    # Scrapes the backend's GET /metrics (Build Spec §19, item 4).
     image: prom/prometheus:v3.16.0
     container_name: TradingOS-2.0-Prometheus
     restart: unless-stopped
@@ -340,7 +307,7 @@ services:
       - ./observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
       - tradingos-2.0_prometheus_data:/prometheus
     ports:
-      # Published by default (unlike Postgres/Redis/Temporal): an operator
+      # Published by default (unlike Postgres/Redis): an operator
       # needs to reach Prometheus's own UI (rule/alert status) directly,
       # the same "something outside the container needs it" reasoning
       # that already applies to the API and frontend ports. Same BIND_HOST
@@ -387,7 +354,7 @@ services:
 
   grafana:
     # Dashboard + alert visualization (Build Spec §19, item 5). Same
-    # unverified-in-this-sandbox posture as `prometheus`/`temporal` above.
+    # unverified-in-this-sandbox posture as `prometheus` above.
     image: grafana/grafana:13.3.2
     container_name: TradingOS-2.0-Grafana
     restart: unless-stopped

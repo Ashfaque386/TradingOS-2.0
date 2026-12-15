@@ -49,9 +49,8 @@ BACKEND_PREFIXES = ("backend/", "config/", "deploy/")
 # Files outside backend/ that the backend's own tests read. Changing one is a backend change even
 # though no backend file moved: the console's API client (checked against the routes by
 # tests/test_frontend_wiring.py), the RBAC export (tests/test_frontend_permissions.py), the
-# all-in-one Dockerfile (tests/test_docker_compose_images.py), the paper-attention parity fixture
-# (tests/test_paper_attention.py), and by prefix the compose files (the test_docker_compose_* files,
-# test_container_settings_persistence.py, test_docker_sandbox_seccomp.py) and the Prometheus and
+# all-in-one Dockerfile (tests/test_docker_compose_images.py), and by prefix the compose files (the
+# test_docker_compose_* files and test_container_settings_persistence.py) and the Prometheus and
 # Alertmanager configs (tests/test_alertmanager_wiring.py). A compose-only image bump once skipped
 # the backend suite here, and the test that pins those images failed on the next backend change.
 BACKEND_CONTRACT_FILES = frozenset(
@@ -59,7 +58,6 @@ BACKEND_CONTRACT_FILES = frozenset(
         "lib/api.ts",
         "lib/permissions.generated.json",
         "Dockerfile.allinone",
-        "e2e/fixtures/paper-attention.json",
     }
 )
 BACKEND_CONTRACT_PREFIXES = ("docker-compose", "observability/")

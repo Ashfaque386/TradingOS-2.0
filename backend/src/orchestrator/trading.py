@@ -39,7 +39,7 @@ import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -1546,6 +1546,18 @@ class _NoSession:
 
     async def commit(self) -> None:
         return None
+
+
+async def recent_symbols(db: AsyncSession, *, days: int = 30) -> list[str]:
+    """The stocks the playbooks traded, on paper or live, in the last `days` days (replays left
+    out): the symbol universe of the daily data jobs and of the fundamentals list."""
+    since = (datetime.now(UTC) - timedelta(days=days)).date()
+    rows = await db.execute(
+        select(OrchestratorTrade.symbol)
+        .where(OrchestratorTrade.mode.in_(("paper", "live")), OrchestratorTrade.day >= since)
+        .distinct()
+    )
+    return sorted(str(r[0]) for r in rows.all())
 
 
 async def paper_account(db: AsyncSession) -> tuple[float, float, list[OrchestratorTrade]]:

@@ -71,13 +71,16 @@ async def evaluate_mode_drawdown(
     state.threshold_pct = threshold
 
     if sample.equity is None:
-        prior_peak = await peak_equity_since(db, mode, state.reset_at)
+        prior_peak = await peak_equity_since(
+            db, mode, state.reset_at, capital_base=sample.capital_base
+        )
         record_snapshot(db, sample, peak_equity=prior_peak, drawdown_pct=None, taken_at=taken_at)
         state.updated_at = taken_at
         await db.commit()
         return MonitorOutcome("cannot_evaluate", sample, prior_peak, None, threshold)
 
-    prior_peak = await peak_equity_since(db, mode, state.reset_at)
+    # Only readings on the same capital base: changing the capital is neither a gain nor a loss.
+    prior_peak = await peak_equity_since(db, mode, state.reset_at, capital_base=sample.capital_base)
     peak = sample.equity if prior_peak is None else max(prior_peak, sample.equity)
     evaluation = evaluate_drawdown(
         current_equity=sample.equity, peak_equity=peak, threshold_pct=threshold

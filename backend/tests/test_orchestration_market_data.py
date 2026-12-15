@@ -15,9 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.data import lake
-from src.data.freshness_snapshot import load_freshness_snapshot
 from src.data.providers import FakeMarketDataProvider
-from src.engine.backtest.freshness import check_data_freshness
 from src.models.corporate_action import CorporateAction
 from src.models.dataset_freshness_record import DatasetFreshnessRecord
 from src.models.instrument import Instrument
@@ -242,31 +240,3 @@ async def test_catalog_refresh_and_backup_pipelines_run(
         )
     assert backup_result.status == "success"
     assert backup_result.symbols_processed == 1  # one parquet file backed up
-
-
-async def test_freshness_gate_correctly_reflects_real_pipeline_state(
-    db_session_factory: async_sessionmaker[AsyncSession],
-    lake_root: Path,
-    provider: FakeMarketDataProvider,
-):
-    async with db_session_factory() as db:
-        snapshot_before = await load_freshness_snapshot(db, ["DEMOSTOCK"])
-    result_before = check_data_freshness(
-        symbol="DEMOSTOCK", as_of=date(2026, 9, 17), data_lake=snapshot_before
-    )
-    assert result_before.fresh is False  # nothing ingested yet
-
-    async with db_session_factory() as db:
-        await md.run_incremental_daily_ingestion(
-            db, provider=provider, root=lake_root, symbols=["DEMOSTOCK"], as_of=TRADING_DAY
-        )
-
-    async with db_session_factory() as db:
-        snapshot_after = await load_freshness_snapshot(db, ["DEMOSTOCK"])
-    # 2026-09-17's prior NSE trading day is 2026-09-16 (TRADING_DAY) --
-    # now genuinely ingested, so the gate must now report fresh.
-    result_after = check_data_freshness(
-        symbol="DEMOSTOCK", as_of=date(2026, 9, 17), data_lake=snapshot_after
-    )
-    assert result_after.fresh is True
-    assert result_after.required_date == TRADING_DAY

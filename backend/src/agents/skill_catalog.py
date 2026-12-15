@@ -50,20 +50,6 @@ SKILL_INFO: dict[str, SkillInfo] = {
             False,
         ),
         SkillInfo(
-            "code-format-lint",
-            "Checks that Python code parses and imports nothing from the banned list "
-            "(os, subprocess, socket, sys, shutil, ctypes).",
-            "read",
-            True,
-        ),
-        SkillInfo(
-            "sandbox-dry-run",
-            "Runs code in the strategy sandbox. A placeholder for now: it reports a clean run "
-            "without running anything.",
-            "read",
-            False,
-        ),
-        SkillInfo(
             "notification-send",
             "Sends one message to a named channel (Telegram, Discord or Slack) using the "
             "settings that channel already has.",

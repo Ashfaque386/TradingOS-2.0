@@ -1,4 +1,4 @@
-"""Agent roster + pipeline API routes (Build Spec §7.1-§7.2), plus identity
+"""Agent roster API routes (Build Spec §7.1-§7.2), their activity, plus identity
 editing and prompt-version history (a later pass): thin HTTP fronts for
 src.gateway.service.set_identity and src.orchestration.prompt_versions,
 both fully unit-tested since Phase 3 but previously CLI-only.
@@ -81,35 +81,6 @@ async def test_list_agents_returns_all_30_with_capabilities(client, make_user):
     assert len(by_id["ceo-agent"]["capabilities"]) > 0
 
 
-async def test_run_pipeline_endpoint_requires_operator_role(client, make_user):
-    await make_user("auditor2@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
-    token = await _login(client, "auditor2@example.com", "supersecret1")
-
-    resp = await client.post(
-        "/api/v1/agents/pipeline/run",
-        json={"objective": "anything"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert resp.status_code == 403
-
-
-async def test_run_pipeline_endpoint_reaches_deployment(client, make_user):
-    await make_user("ops3@example.com", "supersecret1", Role.SYSTEM_ADMINISTRATOR)
-    token = await _login(client, "ops3@example.com", "supersecret1")
-
-    resp = await client.post(
-        "/api/v1/agents/pipeline/run",
-        json={"objective": "Build a momentum strategy for NIFTY"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["node_log"][0] == "ceo_kickoff"
-    assert body["node_log"][-1] == "deployment"
-    assert body["deployment_result"] == {"simulated": True, "deployed": True, "target": "paper"}
-
-
 async def test_set_identity_updates_only_given_fields(client, make_user, db_session_factory):
     await make_user("admin1@example.com", "supersecret1", Role.SYSTEM_ADMINISTRATOR)
     token = await _login(client, "admin1@example.com", "supersecret1")
@@ -170,60 +141,42 @@ async def test_set_identity_404s_for_unknown_agent(client, make_user, db_session
     assert resp.status_code == 404
 
 
-async def test_agent_activity_reports_real_heartbeats_and_capability_tasks(
+async def test_agent_activity_reports_real_heartbeats_and_its_decisions(
     client, make_user, db_session_factory
 ):
-    """Phase 19 (docs/phase19-audit.md Part 3.2): Agent Fleet's real
-    per-agent activity panel -- heartbeat self-checks straight off
-    HeartbeatLog, and orchestration tasks joined by capability (Task has
-    no agent_id column) rather than any fabricated per-agent metric."""
+    """Agent Fleet's per-agent activity: heartbeat self-checks straight off HeartbeatLog, and the
+    agent's own decisions in the orchestrator's log (another agent's, and replays, never)."""
+    from datetime import UTC, datetime, timedelta
+
     from src.models.heartbeat_log import HeartbeatLog, HeartbeatStatus
-    from src.models.organization_run import OrganizationRun, RunSource, RunStatus, RunType
-    from src.models.organizational_plan import OrganizationalPlan, PlanStatus
-    from src.models.task import Task, TaskStatus
+    from src.models.orchestrator_decision import OrchestratorDecision
 
     await make_user("activity-viewer@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
     token = await _login(client, "activity-viewer@example.com", "supersecret1")
     headers = {"Authorization": f"Bearer {token}"}
+    now = datetime.now(UTC)
+
+    def decision(agent: str, mode: str, reason: str, ago: int) -> OrchestratorDecision:
+        at = now - timedelta(minutes=ago)
+        return OrchestratorDecision(
+            at=at,
+            day=at.date(),
+            mode=mode,
+            state="open",
+            step="watchlist",
+            verdict="set",
+            agent=agent,
+            reason=reason,
+            details={},
+        )
 
     async with db_session_factory() as db:
         db.add(AgentIdentity(agent_id="ceo-agent", name="Seed"))
         db.add(HeartbeatLog(agent_id="ceo-agent", status=HeartbeatStatus.OK, details={"ok": True}))
-        run = OrganizationRun(
-            objective="obj",
-            source=RunSource.UI,
-            run_type=RunType.STANDARD,
-            status=RunStatus.RUNNING,
-        )
-        db.add(run)
-        await db.flush()
-        plan = OrganizationalPlan(
-            run_id=run.id, attempt_number=1, status=PlanStatus.ACCEPTED, objective="obj"
-        )
-        db.add(plan)
-        await db.flush()
-        # ceo-agent's real registered capability (src.agents.roster.AGENT_CAPABILITIES).
-        db.add(
-            Task(
-                run_id=run.id,
-                plan_id=plan.id,
-                plan_key="k1",
-                capability="graph.ceo_kickoff",
-                name="CEO kickoff",
-                status=TaskStatus.SUCCEEDED,
-            )
-        )
-        # A capability this agent does NOT own -- must never show up below.
-        db.add(
-            Task(
-                run_id=run.id,
-                plan_id=plan.id,
-                plan_key="k2",
-                capability="graph.risk_assessment",
-                name="Risk assessment",
-                status=TaskStatus.SUCCEEDED,
-            )
-        )
+        db.add(decision("ceo-agent", "paper", "Watching INFY.", 5))
+        db.add(decision("ceo-agent", "paper", "The plan.", 2))
+        db.add(decision("ceo-agent", "replay", "A replay's plan.", 1))
+        db.add(decision("risk-manager", "paper", "Within the budget.", 1))
         await db.commit()
 
     resp = await client.get("/api/v1/agents/ceo-agent/activity", headers=headers)
@@ -232,7 +185,13 @@ async def test_agent_activity_reports_real_heartbeats_and_capability_tasks(
     assert body["agent_id"] == "ceo-agent"
     assert len(body["heartbeats"]) == 1
     assert body["heartbeats"][0]["status"] == "ok"
-    assert [t["name"] for t in body["tasks"]] == ["CEO kickoff"]
+    assert [d["reason"] for d in body["decisions"]] == ["The plan.", "Watching INFY."]
+
+    narration = await client.get("/api/v1/agents/ceo-agent/narration", headers=headers)
+    assert narration.status_code == 200
+    work = [line["text"] for line in narration.json()["lines"] if line["kind"] == "work"]
+    assert work[0].startswith("It made the last 2 decisions shown here for the orchestrator")
+    assert work[1].endswith("The plan.")
 
 
 async def test_agent_activity_404s_for_unknown_agent(client, make_user):

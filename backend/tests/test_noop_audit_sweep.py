@@ -13,7 +13,6 @@ the sweep over the rest of the API. Two remedies, by what each endpoint promises
 Every test here checks the trail itself, not only the status code.
 """
 
-import pytest
 from sqlalchemy import select
 
 from src.core.roles import Role
@@ -28,9 +27,6 @@ ADMIN_DEACTIVATE = "POST " + ADMIN + "/deactivate"
 ADMIN_REACTIVATE = "POST " + ADMIN + "/reactivate"
 ADMIN_ROLE = "PATCH " + ADMIN + "/role"
 PROMPT_ACTIVATE = "POST /api/v1/agents/{agent_id}/prompt-versions/{version_id}/activate"
-GUIDANCE_DEACTIVATE = "POST /api/v1/operator-guidance/{guidance_id}/deactivate"
-AUTONOMY = "POST /api/v1/live-trading/subscriptions/{subscription_id}/autonomy"
-GUIDANCE = "/api/v1/operator-guidance"
 
 
 async def _login(client, make_user, role: Role, email: str) -> dict[str, str]:
@@ -246,81 +242,18 @@ async def test_deleting_credentials_that_are_not_stored_is_a_404_and_not_audited
 # ---- idempotent by design: the 200 stays, the false audit row does not ----------
 
 
-async def test_deactivating_guidance_twice_keeps_the_200_but_audits_only_the_change(
-    client, make_user, db_session_factory
-):
-    headers = await _login(client, make_user, Role.PORTFOLIO_MANAGER, "pm-noop-gd@example.com")
-    created = await client.post(
-        "/api/v1/operator-guidance", json={"message": "be careful"}, headers=headers
-    )
-    guidance_id = created.json()["id"]
-    url = f"/api/v1/operator-guidance/{guidance_id}/deactivate"
-
-    first = await client.post(url, headers=headers)
-    second = await client.post(url, headers=headers)
-
-    assert first.status_code == second.status_code == 200
-    assert first.json()["is_active"] is False and second.json()["is_active"] is False
-    action = GUIDANCE_DEACTIVATE
-    assert (
-        len(await _rows(db_session_factory, action, guidance_id)) == 1
-    )  # the change, not the repeat
-    assert len(await _rows(db_session_factory, "operator_guidance.deactivated", guidance_id)) == 1
-
-
 async def test_the_audit_skip_never_hides_a_failure_or_an_unrelated_request(
     client, make_user, db_session_factory
 ):
     """The skip is per request: it must not leak into the next one."""
-    headers = await _login(client, make_user, Role.PORTFOLIO_MANAGER, "pm-noop-gd2@example.com")
-    first = (
-        await client.post("/api/v1/operator-guidance", json={"message": "one"}, headers=headers)
-    ).json()
-    await client.post(f"/api/v1/operator-guidance/{first['id']}/deactivate", headers=headers)
-    await client.post(
-        f"/api/v1/operator-guidance/{first['id']}/deactivate", headers=headers
-    )  # skipped
+    admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin-noop-sk@example.com")
+    first = await make_user("first-noop-sk@example.com", "supersecret1", Role.PORTFOLIO_MANAGER)
+    second = await make_user("second-noop-sk@example.com", "supersecret1", Role.PORTFOLIO_MANAGER)
 
-    second = (
-        await client.post("/api/v1/operator-guidance", json={"message": "two"}, headers=headers)
-    ).json()
-    await client.post(f"/api/v1/operator-guidance/{second['id']}/deactivate", headers=headers)
+    await client.post(f"/api/v1/admin/users/{first.id}/deactivate", headers=admin)
+    await client.post(f"/api/v1/admin/users/{first.id}/deactivate", headers=admin)  # skipped
+    await client.post(f"/api/v1/admin/users/{second.id}/deactivate", headers=admin)
 
-    action = GUIDANCE_DEACTIVATE
-    assert len(await _rows(db_session_factory, action, first["id"])) == 1
-    assert (
-        len(await _rows(db_session_factory, action, second["id"])) == 1
-    )  # a real one right after a skip
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-async def test_setting_autonomy_to_the_state_it_already_has_is_not_audited(
-    client, make_user, db_session_factory, enabled
-):
-    from tests.test_live_trading_api import _auth, _promote_to_live_eligible
-    from tests.test_live_trading_api import _login as login_token
-
-    await make_user(
-        f"admin-noop-au-{enabled}@example.com", "supersecret1", Role.SYSTEM_ADMINISTRATOR
-    )
-    admin_token = await login_token(client, f"admin-noop-au-{enabled}@example.com", "supersecret1")
-    await make_user(f"risk-noop-au-{enabled}@example.com", "supersecret1", Role.RISK_MANAGER)
-    risk_token = await login_token(client, f"risk-noop-au-{enabled}@example.com", "supersecret1")
-    strategy_id = await _promote_to_live_eligible(client, admin_token, risk_token)
-    subscription = (
-        await client.post(
-            "/api/v1/live-trading/subscriptions",
-            json={"strategy_id": strategy_id, "symbol": "DEMOSTOCK", "broker_name": "zerodha"},
-            headers=_auth(admin_token),
-        )
-    ).json()
-    url = f"/api/v1/live-trading/subscriptions/{subscription['id']}/autonomy"
-    action = AUTONOMY
-
-    # Autonomy starts disabled: when testing "disable", the first call is itself a repeat.
-    first = await client.post(url, json={"enabled": enabled}, headers=_auth(risk_token))
-    second = await client.post(url, json={"enabled": enabled}, headers=_auth(risk_token))
-
-    assert first.status_code == second.status_code == 200
-    expected_rows = 1 if enabled else 0
-    assert len(await _rows(db_session_factory, action, subscription["id"])) == expected_rows
+    assert len(await _rows(db_session_factory, ADMIN_DEACTIVATE, str(first.id))) == 1
+    # a real one right after a skip
+    assert len(await _rows(db_session_factory, ADMIN_DEACTIVATE, str(second.id))) == 1

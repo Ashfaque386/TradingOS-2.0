@@ -6,7 +6,7 @@ import type { AlertmanagerStatus, EngineAlert, EngineAlertSource } from './api'
 import { indiaStamp } from './time'
 
 export const SOURCE_LABEL: Record<EngineAlertSource, string> = {
-  watcher: 'Paper desk check',
+  watcher: 'Broker check',
   event: 'Engine',
   alertmanager: 'Prometheus',
 }

@@ -17,18 +17,7 @@ from src.models.agent_config_version import AgentConfigVersion
 from src.models.agent_identity import AgentIdentity
 from src.models.heartbeat_log import HeartbeatLog
 from src.orchestration.investor_reporting_scheduler import (
-    INVESTOR_REPORT_JOB_ID,
     _prior_week,
-    start_investor_reporting_scheduler,
-)
-from src.orchestration.job_schedule import RUN_LATE_GRACE_SECONDS
-from src.orchestration.notification_scheduler import (
-    DAILY_SUMMARY_JOB_ID,
-    start_notification_scheduler,
-)
-from src.orchestration.post_trade_review_scheduler import (
-    POST_TRADE_REVIEW_JOB_ID,
-    start_post_trade_review_scheduler,
 )
 
 # --- the weekly investor report ------------------------------------------------------------------
@@ -50,24 +39,6 @@ def test_the_report_covers_the_week_before_this_weeks_monday_however_late_it_run
 
 def _options(job) -> tuple[float | None, bool]:
     return job.misfire_grace_time, job.coalesce
-
-
-async def test_the_weekly_report_runs_late_and_the_daily_today_readers_do_not(db_session_factory):
-    started = [
-        (start_investor_reporting_scheduler(db_session_factory), INVESTOR_REPORT_JOB_ID),
-        (start_post_trade_review_scheduler(db_session_factory), POST_TRADE_REVIEW_JOB_ID),
-        (start_notification_scheduler(db_session_factory), DAILY_SUMMARY_JOB_ID),
-    ]
-    try:
-        weekly, review, summary = (scheduler.get_job(job_id) for scheduler, job_id in started)
-        assert _options(weekly) == (RUN_LATE_GRACE_SECONDS, True)
-        # The daily review and summary read "today": run after midnight they would describe the
-        # wrong day, so they keep APScheduler's default and are skipped when missed.
-        assert review.misfire_grace_time == 1
-        assert summary.misfire_grace_time == 1
-    finally:
-        for scheduler, _ in started:
-            scheduler.shutdown(wait=False)
 
 
 # --- the heartbeat log ---------------------------------------------------------------------------
@@ -192,7 +163,7 @@ async def test_the_watchers_first_look_comes_within_seconds_of_a_start(db_sessio
         start_engine_alert_watcher,
     )
 
-    scheduler = start_engine_alert_watcher(db_session_factory, redis=None, price_provider=None)  # type: ignore[arg-type]
+    scheduler = start_engine_alert_watcher(db_session_factory, redis=None)
     try:
         job = scheduler.get_job(WATCH_JOB_ID)
         wait = (job.next_run_time - datetime.now(UTC)).total_seconds()

@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.engine.paper_trading.market_hours import IST
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.models.kill_switch_state import KillSwitchState
-from src.models.live_order_intent import LiveOrderIntent
+from src.models.orchestrator_live_order import OrchestratorLiveOrder
 from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
@@ -53,8 +53,8 @@ async def run_daily_summary_job(session_factory: async_sessionmaker[AsyncSession
         pending_intents = (
             await db.execute(
                 select(func.count())
-                .select_from(LiveOrderIntent)
-                .where(LiveOrderIntent.status == "pending_approval")
+                .select_from(OrchestratorLiveOrder)
+                .where(OrchestratorLiveOrder.status == "waiting")
             )
         ).scalar_one()
 
@@ -63,8 +63,8 @@ async def run_daily_summary_job(session_factory: async_sessionmaker[AsyncSession
     )
     body = (
         f"Kill switch: {kill_switch_status}. "
-        f"Pending sign-offs: {pending_approvals} strategy approval(s), "
-        f"{pending_intents} live order intent(s)."
+        f"Waiting for a person: {pending_approvals} sign-off(s), "
+        f"{pending_intents} live order(s)."
     )
     await notify(
         AlertLevel.DAILY,

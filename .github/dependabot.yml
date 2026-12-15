@@ -11,7 +11,7 @@
 # How it stays quiet: every ecosystem opens at most ONE pull request a week for its minor and patch
 # updates (a group), so CI runs once per ecosystem and a failing bump names the package. A MAJOR
 # version is never proposed automatically -- those are decisions with real regression risk
-# (pytest, langgraph, Next and React have each needed their own reviewed change), taken by hand when
+# (pytest, Next and React have each needed their own reviewed change), taken by hand when
 # wanted. Security updates are separate and not limited by any of this.
 #
 # Things held back on purpose are listed under `ignore` with the reason.
@@ -48,9 +48,7 @@ updates:
         update-types: ["version-update:semver-major"]
       # requirements.txt pins every package, including ones another package holds to an exact version,
       # and Dependabot raises each pin on its own, so one of these makes the whole group fail to
-      # install (the first grouped pull request did: "temporalio 1.35.0 depends on nexus-rpc==1.4.0").
-      # Each is moved by hand, together with its owner.
-      - dependency-name: "nexus-rpc" # exact pin owned by temporalio: raise it with temporalio
+      # install. Each is moved by hand, together with its owner.
       - dependency-name: "scipy" # 1.18 needs numpy 2; pyproject.toml holds numpy below 2
         versions: [">=1.18"]
       # Below 1.0 every minor release may change what the linter reports (0.7 to 0.17 added four
@@ -114,11 +112,9 @@ updates:
     ignore:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
-      # Qdrant and Temporal store data on disk and version their formats: moved by hand, after a
-      # backup, not by a bot.
+      # Qdrant stores data on disk and versions its format: moved by hand, after a backup, not by a
+      # bot.
       - dependency-name: "qdrant/qdrant"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      - dependency-name: "temporalio/temporal"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

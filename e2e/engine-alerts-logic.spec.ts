@@ -44,7 +44,7 @@ test.describe('what an alert says about itself', () => {
   const now = new Date('2026-11-02T04:31:00Z')
 
   test('an open one says who raised it, how long, and that the channels have not been told', () => {
-    expect(alertFacts(alert(), now)).toEqual(['Raised by: Paper desk check', 'Open for 31 min', 'Not sent to the channels yet'])
+    expect(alertFacts(alert(), now)).toEqual(['Raised by: Broker check', 'Open for 31 min', 'Not sent to the channels yet'])
   })
 
   test('an open one that was announced says so', () => {
@@ -57,7 +57,7 @@ test.describe('what an alert says about itself', () => {
 
   test('a cleared one says how long it lasted', () => {
     expect(alertFacts(alert({ resolved_at: '2026-11-02T04:12:00Z', notified_at: '2026-11-02T04:02:00Z' }), now)).toEqual([
-      'Raised by: Paper desk check',
+      'Raised by: Broker check',
       'Lasted 12 min',
       'Sent to the channels',
     ])
@@ -65,7 +65,7 @@ test.describe('what an alert says about itself', () => {
 
   test('one that cleared before it was announced says that', () => {
     expect(alertFacts(alert({ resolved_at: '2026-11-02T04:01:00Z' }), now)).toEqual([
-      'Raised by: Paper desk check',
+      'Raised by: Broker check',
       'Lasted 1 min',
       'Cleared before it was sent',
     ])

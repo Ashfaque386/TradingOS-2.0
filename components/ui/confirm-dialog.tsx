@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { Field } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
-import { confirmationMatches } from '@/lib/paper-trading'
 
 /**
  * A confirmation for something that cannot be quietly undone. Optionally asks for a reason (kept by
@@ -111,4 +110,9 @@ export function ConfirmDialog({
       </form>
     </Modal>
   )
+}
+
+/** A typed confirmation matches its phrase whatever the case and surrounding spaces. */
+export function confirmationMatches(typed: string, phrase: string): boolean {
+  return phrase.length > 0 && typed.trim().toUpperCase() === phrase.toUpperCase()
 }

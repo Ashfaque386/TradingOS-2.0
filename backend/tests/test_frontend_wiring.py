@@ -49,43 +49,9 @@ NOT_CALLED_BY_THE_CONSOLE: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/market-data/ingest/daily"): "scheduled ingestion",
     ("POST", "/api/v1/market-data/ingest/instrument-master"): "scheduled ingestion",
     ("POST", "/api/v1/market-data/ingest/intraday"): "scheduled ingestion",
-    (
-        "POST",
-        "/api/v1/paper-trading/daily-signal-run",
-    ): "scheduled daily signal run; the e2e specs call it directly",
-    (
-        "POST",
-        "/api/v1/live-trading/daily-signal-run",
-    ): "scheduled daily signal run; the e2e specs call it directly",
-    (
-        "POST",
-        "/api/v1/paper-trading/subscriptions/{}/tick",
-    ): "drives one tick for tests and drills; the scheduler does this in service",
     # ---- by design: a single-item read that the list endpoint already covers ----
     ("GET", "/api/v1/chat/sessions/{}"): "the list and the messages endpoint cover it",
-    ("GET", "/api/v1/orchestration/runs/{}"): "the runs list carries the same row",
-    ("GET", "/api/v1/backtests/{}"): "the backtests list carries the same row",
     ("GET", "/api/v1/screener/journal/{}"): "the journal list carries the same entry",
-    (
-        "GET",
-        "/api/v1/portfolio/recommendations/{}",
-    ): "the recommendations list carries the same row",
-    ("GET", "/api/v1/live-trading/intents/{}"): "the intents list carries the same row",
-    ("GET", "/api/v1/live-trading/subscriptions/{}"): "the subscriptions list carries the same row",
-    (
-        "GET",
-        "/api/v1/paper-trading/subscriptions/{}",
-    ): "the subscriptions list carries the same row",
-    ("GET", "/api/v1/paper-trading/subscriptions/{}/position"): "the positions endpoint covers it",
-    (
-        "GET",
-        "/api/v1/live-trading/strategies/{}/position",
-    ): "one position only; `GET /orders/positions` lists every symbol, live and paper",
-    # ---- no screen yet: the phase of the gap analysis that adds it ----
-    (
-        "POST",
-        "/api/v1/backtests",
-    ): "the caller posts the bars; the console runs `/backtests/from-lake` on the lake's own",
 }
 
 

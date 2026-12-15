@@ -6,23 +6,33 @@ is shut.
 from sqlalchemy import select
 
 from src.models.equity_snapshot import EquitySnapshot
-from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.orchestration import risk_monitor_scheduler as scheduler_module
-from src.orchestration.strategies import create_strategy, create_version_with_validation
-
-_VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
 
 
 async def _capital(db_session_factory):
+    """A paper account to measure: once the playbooks have traded on paper, it holds their capital
+    (the orchestrator's capital limit, 5,00,000 by default)."""
+    from datetime import UTC, datetime
+
+    from src.models.orchestrator_trade import OrchestratorTrade
+
+    now = datetime.now(UTC)
     async with db_session_factory() as db:
-        strategy = await create_strategy(db, name="MonitorSched", objective="obj")
-        version = await create_version_with_validation(db, strategy, _VALID_CODE)
         db.add(
-            PaperTradingSubscription(
-                strategy_version_id=version.id,
-                symbol="MONSCHED",
-                builtin_strategy="always_long",
-                initial_capital=100_000.0,
+            OrchestratorTrade(
+                day=now.date(),
+                mode="paper",
+                playbook="orb",
+                symbol="RMON",
+                side="buy",
+                quantity=1,
+                entry_at=now,
+                entry_price=100.0,
+                stop=99.0,
+                target=102.0,
+                flat_by="15:10",
+                status="closed",
+                net_pnl=0.0,
             )
         )
         await db.commit()
@@ -64,7 +74,7 @@ async def test_while_the_market_is_open_both_modes_are_read(
     rows = await _rows(db_session_factory)
     assert sorted(r.mode for r in rows) == ["live", "paper"]
     paper = next(r for r in rows if r.mode == "paper")
-    assert paper.equity == 100_000.0
+    assert paper.equity == 500_000.0
     live = next(r for r in rows if r.mode == "live")
     assert live.equity is None  # no live starting capital: a gap, stored as one
 

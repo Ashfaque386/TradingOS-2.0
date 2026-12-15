@@ -8,10 +8,6 @@ from httpx import AsyncClient
 from src.core.redis_client import get_redis
 from src.core.roles import Role as UserRole
 from src.main import app
-from src.models.paper_trading_subscription import PaperTradingSubscription
-from src.orchestration.strategies import create_strategy, create_version_with_validation
-
-_VALID_CODE = "def run_backtest(data, config):\n    return {}\n"
 
 
 @pytest.fixture(autouse=True)
@@ -30,16 +26,30 @@ async def _login(client: AsyncClient, make_user, email: str, role: UserRole) -> 
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
-async def _capital(db_session_factory, amount=100_000.0):
+async def _capital(db_session_factory):
+    """A paper account to measure: once the playbooks have traded on paper, it holds their capital
+    (the orchestrator's capital limit, 5,00,000 by default)."""
+    from datetime import UTC, datetime
+
+    from src.models.orchestrator_trade import OrchestratorTrade
+
+    now = datetime.now(UTC)
     async with db_session_factory() as db:
-        strategy = await create_strategy(db, name="RiskMonitorDemo", objective="obj")
-        version = await create_version_with_validation(db, strategy, _VALID_CODE)
         db.add(
-            PaperTradingSubscription(
-                strategy_version_id=version.id,
+            OrchestratorTrade(
+                day=now.date(),
+                mode="paper",
+                playbook="orb",
                 symbol="RMON",
-                builtin_strategy="always_long",
-                initial_capital=amount,
+                side="buy",
+                quantity=1,
+                entry_at=now,
+                entry_price=100.0,
+                stop=99.0,
+                target=102.0,
+                flat_by="15:10",
+                status="closed",
+                net_pnl=0.0,
             )
         )
         await db.commit()
@@ -59,14 +69,14 @@ async def test_evaluating_measures_the_equity_and_stores_the_reading(
     assert resp.status_code == 200
     body = resp.json()
     assert body["outcome"] == "ok"
-    assert body["snapshot"]["equity"] == 100_000.0
-    assert body["snapshot"]["peak_equity"] == 100_000.0
+    assert body["snapshot"]["equity"] == 500_000.0
+    assert body["snapshot"]["peak_equity"] == 500_000.0
     assert body["snapshot"]["drawdown_pct"] == 0.0
     assert body["kill_switch"]["tripped"] is False
     assert body["kill_switch"]["threshold_pct"] == 15.0
 
     history = await client.get("/api/v1/equity/paper", headers=headers)
-    assert [s["equity"] for s in history.json()["snapshots"]] == [100_000.0]
+    assert [s["equity"] for s in history.json()["snapshots"]] == [500_000.0]
 
 
 async def test_evaluating_when_equity_cannot_be_measured_says_so_and_trips_nothing(
@@ -79,7 +89,7 @@ async def test_evaluating_when_equity_cannot_be_measured_says_so_and_trips_nothi
     body = resp.json()
     assert body["outcome"] == "cannot_evaluate"
     assert body["snapshot"]["equity"] is None
-    assert "no paper subscription has any capital" in body["snapshot"]["note"]
+    assert "the playbooks have no capital" in body["snapshot"]["note"]
     assert body["kill_switch"]["tripped"] is False
 
 

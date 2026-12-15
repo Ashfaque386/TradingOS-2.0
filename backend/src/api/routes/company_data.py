@@ -35,10 +35,8 @@ from src.data.fundamentals import quarters_for, valuation_for
 from src.data.macro import MacroEventError, add_event, calendar, indicator_summary, remove_event
 from src.engine.paper_trading.market_hours import IST
 from src.models.company_fundamentals import CompanyFundamentals
-from src.models.live_trading_subscription import LiveTradingSubscription
 from src.models.macro import MacroEvent
 from src.models.market_data_provenance import MarketDataProvenance
-from src.models.paper_trading_subscription import PaperTradingSubscription
 from src.models.user import User
 
 router = APIRouter(tags=["company-data"])
@@ -86,12 +84,11 @@ async def fundamentals_coverage(
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> FundamentalsCoverageResponse:
-    """The shares with a paper or live subscription, and the quarters held for each."""
-    subscribed = {
-        row[0]
-        for model in (PaperTradingSubscription, LiveTradingSubscription)
-        for row in (await db.execute(select(model.symbol).distinct())).all()
-    }
+    """The shares the playbooks traded in the last 30 days, and those with quarters held, with the
+    quarters held for each."""
+    from src.orchestrator.trading import recent_symbols
+
+    subscribed = set(await recent_symbols(db))
     held = {
         symbol: (count, newest)
         for symbol, count, newest in (

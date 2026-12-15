@@ -1,7 +1,17 @@
 // Calendar days as `YYYY-MM-DD` text, worked out in UTC so the browser's time zone cannot move a day.
 // "Today" is always India's (the exchange's calendar).
 
-import { istDate } from '@/lib/paper-trading'
+/** Today's calendar date in India, whatever the browser's time zone. */
+export function istDate(now: Date): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return { year: pick('year'), month: pick('month'), day: pick('day') }
+}
 
 export const DAY_MS = 86_400_000
 

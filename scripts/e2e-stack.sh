@@ -26,8 +26,6 @@ LOG_DIR="${E2E_LOG_DIR:-${TMPDIR:-/tmp}/tradingos-e2e}"
 SECRETS_DIR="secrets/e2e"  # relative to backend/, where the backend runs
 API_PORT=8000
 WEB_PORT=3010
-# The run pipeline-abandoned.spec.ts expects the backend's startup sweep to have ended (e2e.yml).
-DEAD_RUN_ID="00000000-0000-4000-8000-0000000000e2"
 
 die() { echo "e2e-stack: $*" >&2; exit 1; }
 answers() { curl -sf -o /dev/null "$1"; }
@@ -71,10 +69,8 @@ up() {
   export JWT_SECRET_KEY=dev-only-secret-do-not-use-in-production
   echo "Migrating the database to head"
   .venv/bin/python -m alembic upgrade head >"$LOG_DIR/migrate.log" 2>&1 || { tail -20 "$LOG_DIR/migrate.log" >&2; die "migration failed"; }
-  echo "Seeding the fixture users and the dead pipeline run"
+  echo "Seeding the fixture users"
   TRADINGOS_E2E_SEED=1 .venv/bin/python scripts/seed_e2e_users.py >"$LOG_DIR/seed.log" 2>&1
-  .venv/bin/python scripts/seed_e2e_pipeline_run.py --run-id "$DEAD_RUN_ID" \
-    --objective "E2E run left behind by a dead process" >>"$LOG_DIR/seed.log" 2>&1
 
   # The values CI's "Start backend" step sets, and why, are commented there.
   SECRETS_ENCRYPTION_KEY="$(.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \

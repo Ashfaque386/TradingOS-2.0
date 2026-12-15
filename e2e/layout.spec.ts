@@ -20,7 +20,6 @@ const PAGES = [
   '/',
   '/mission-control',
   '/playbooks',
-  '/strategies',
   '/backtests',
   '/portfolio',
   '/agent-fleet',

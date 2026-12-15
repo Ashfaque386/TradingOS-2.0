@@ -7,11 +7,9 @@ from src.api.routes import (
     approvals,
     audit,
     auth,
-    backtests,
     broker_checks,
     broker_credentials,
     broker_oauth,
-    canvas,
     chat,
     company_data,
     engine_alerts,
@@ -20,25 +18,17 @@ from src.api.routes import (
     gateway,
     investor_reports,
     kill_switch,
-    live_trading,
     llm_providers,
     market_data,
     memory,
     notification_channels,
-    operator_guidance,
     operator_settings,
-    orchestration,
     orchestrator,
-    orders,
-    paper_trading,
     portfolio,
     research,
-    risk,
     risk_limits,
     screener,
     screener_journal,
-    shadow_mode,
-    strategies,
     system,
     webhooks,
     websockets,
@@ -47,24 +37,17 @@ from src.api.routes import (
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
 api_router.include_router(admin.router)
-api_router.include_router(orchestration.router)
 api_router.include_router(orchestrator.router)
 api_router.include_router(research.router)
 api_router.include_router(agents.router)
 api_router.include_router(memory.router)
-api_router.include_router(strategies.router)
 api_router.include_router(approvals.router)
-api_router.include_router(backtests.router)
 api_router.include_router(kill_switch.router)
 api_router.include_router(equity.router)
 api_router.include_router(risk_limits.router)
-api_router.include_router(risk.router)
-api_router.include_router(paper_trading.router)
 api_router.include_router(portfolio.router)
 api_router.include_router(broker_credentials.router)
 api_router.include_router(broker_oauth.router)
-api_router.include_router(shadow_mode.router)
-api_router.include_router(live_trading.router)
 api_router.include_router(market_data.router)
 api_router.include_router(audit.router)
 api_router.include_router(notification_channels.router)
@@ -72,13 +55,10 @@ api_router.include_router(webhooks.router)
 api_router.include_router(alertmanager_webhook.router)
 api_router.include_router(engine_alerts.router)
 api_router.include_router(chat.router)
-api_router.include_router(canvas.router)
-api_router.include_router(orders.router)
 api_router.include_router(gateway.router)
 api_router.include_router(llm_providers.router)
 api_router.include_router(system.router)
 api_router.include_router(investor_reports.router)
-api_router.include_router(operator_guidance.router)
 api_router.include_router(operator_settings.router)
 api_router.include_router(broker_checks.router)
 api_router.include_router(company_data.router)

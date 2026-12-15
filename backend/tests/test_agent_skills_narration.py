@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from src.agents.narration import (
+    DecisionFact,
     HeartbeatFact,
     NarrationFacts,
-    TaskFact,
     ago,
     narrate,
 )
@@ -35,9 +35,8 @@ def _facts(**over) -> NarrationFacts:
         heartbeat_enabled=False,
         skills=("market-data-read",),
         has_data_source=True,
-        capabilities=("graph.market_analysis",),
         heartbeats=(),
-        tasks=(),
+        decisions=(),
         now=NOW,
     )
     base.update(over)
@@ -56,7 +55,6 @@ def test_the_catalog_describes_exactly_the_skills_the_registry_ships():
 def test_the_placeholders_say_they_are_placeholders_and_the_real_ones_say_what_they_do():
     working = {i.skill_id for i in SKILL_INFO.values() if i.working}
     assert working == {
-        "code-format-lint",
         "notification-send",
         "fundamentals-read",
         "valuation-read",
@@ -85,7 +83,7 @@ def test_the_catalog_lists_who_holds_each_skill_by_skill_id():
     held = {e.info.skill_id: e.granted_to for e in catalog}
     assert held["market-data-read"] == ("a-agent", "b-agent")
     assert held["notification-send"] == ("b-agent",)
-    assert held["code-format-lint"] == ()
+    assert held["valuation-read"] == ()
 
 
 # ---------------------------------------------------------------- the narration's sentences
@@ -121,7 +119,7 @@ def test_an_agent_that_is_on_with_skills_and_nothing_recorded_says_what_is_missi
         ("state", "Market Analyst is switched on."),
         ("state", "It may use 1 skill: market-data-read."),
         ("heartbeat", "Its heartbeat check is off, so it records no self-checks."),
-        ("work", "No task has claimed its capabilities yet."),
+        ("work", "It has made no decision for the orchestrator in the last week."),
     ]
 
 
@@ -133,8 +131,8 @@ def test_a_switched_off_agent_says_it_takes_no_work_and_a_protected_one_says_it_
 
 
 def test_skills_are_counted_listed_in_order_and_an_empty_grant_is_said():
-    assert _texts(_facts(skills=("notification-send", "code-format-lint")), "state")[1] == (
-        "It may use 2 skills: code-format-lint, notification-send."
+    assert _texts(_facts(skills=("valuation-read", "notification-send")), "state")[1] == (
+        "It may use 2 skills: notification-send, valuation-read."
     )
     assert _texts(_facts(skills=()), "state")[1] == "It has been granted no skills."
 
@@ -175,56 +173,23 @@ def test_the_heartbeat_is_on_but_silent_or_reported_with_its_age_and_its_alerts(
     assert one[1] == "1 of its last 1 self-check raised an alert."
 
 
-def test_an_agent_with_no_task_capability_says_the_task_engine_records_nothing_for_it():
-    assert _texts(_facts(capabilities=()), "work") == [
-        "It claims no task capability, so the task engine records no work for it here."
-    ]
-
-
-def test_tasks_are_counted_by_outcome_and_the_newest_is_described():
-    tasks = (
-        TaskFact("Assess the open", "running", None, _ago(minutes=2)),
-        TaskFact("Assess yesterday", "succeeded", None, _ago(hours=20)),
-        TaskFact("Assess last week", "failed", "broker said no", _ago(days=5)),
-        TaskFact("Assess earlier", "succeeded", None, _ago(days=6)),
+def test_its_decisions_are_counted_over_their_days_and_the_newest_is_given_in_full():
+    decisions = (
+        DecisionFact("exit_plan", "set", "INFY: stop 1,160.00, target 1,190.00.", _ago(minutes=2)),
+        DecisionFact("signal", "triggered", "INFY broke out.", _ago(minutes=3)),
+        DecisionFact("watchlist", "set", "Watching INFY.", _ago(days=1)),
     )
-    assert _texts(_facts(tasks=tasks), "work") == [
-        "Of its last 4 tasks, 2 succeeded, 1 failed and 1 is still waiting or running.",
-        "The newest, 'Assess the open', is running (started 2 minutes ago).",
+    assert _texts(_facts(decisions=decisions), "work") == [
+        "It made the last 3 decisions shown here for the orchestrator over 2 days.",
+        "The newest (exit plan: set), 2 minutes ago: INFY: stop 1,160.00, target 1,190.00.",
     ]
 
 
-def test_tasks_that_were_stopped_are_counted_apart_and_the_newest_status_is_put_in_words():
-    tasks = (
-        TaskFact("Assess the open", "unsatisfiable", None, _ago(minutes=3)),
-        TaskFact("Assess the close", "cancelled", None, _ago(hours=3)),
-        TaskFact("Assess yesterday", "succeeded", None, _ago(days=1)),
+def test_a_single_decision_is_not_plural():
+    one = (DecisionFact("odds", "skip", "Too close to break-even.", _ago(hours=1)),)
+    assert _texts(_facts(decisions=one), "work")[0] == (
+        "It made the last 1 decision shown here for the orchestrator over 1 day."
     )
-    assert _texts(_facts(tasks=tasks), "work") == [
-        "Of its last 3 tasks, 1 succeeded, 0 failed and 0 are still waiting or running; "
-        "2 were stopped before finishing.",
-        "The newest, 'Assess the open', could not run, because a task it depends on failed "
-        "(started 3 minutes ago).",
-    ]
-    one = (TaskFact("Assess the open", "cancelled", None, _ago(minutes=3)),)
-    assert _texts(_facts(tasks=one), "work")[0].endswith("; 1 was stopped before finishing.")
-    waiting = (TaskFact("Assess the open", "pending", None, _ago(minutes=3)),)
-    assert _texts(_facts(tasks=waiting), "work")[1].startswith(
-        "The newest, 'Assess the open', is waiting on other tasks"
-    )
-    odd = (TaskFact("Assess the open", "mystery", None, _ago(minutes=3)),)
-    assert "has the status mystery" in _texts(_facts(tasks=odd), "work")[1]
-
-
-def test_a_newest_task_that_failed_gives_its_error_and_a_single_task_is_not_plural():
-    failed = (TaskFact("Assess the open", "failed", "no price feed", _ago(minutes=30)),)
-    assert _texts(_facts(tasks=failed), "work") == [
-        "Of its last 1 task, 0 succeeded, 1 failed and 0 are still waiting or running.",
-        "The newest, 'Assess the open', failed (started 30 minutes ago).",
-        "It failed with: no price feed",
-    ]
-    no_reason = (TaskFact("Assess the open", "failed", None, _ago(minutes=30)),)
-    assert len(_texts(_facts(tasks=no_reason), "work")) == 2
 
 
 # ---------------------------------------------------------------- the routes
@@ -260,7 +225,7 @@ async def test_every_role_can_read_the_skill_catalog_with_who_holds_each_skill(
         assert set(catalog) == set(SKILLS)
         # the defaults reach every agent with no entry of its own
         assert len(catalog["market-data-read"]["granted_to"]) >= 25
-        assert catalog["code-format-lint"]["granted_to"] == []
+        assert catalog["valuation-read"]["granted_to"] == []
         assert catalog["notification-send"]["effect"] == "action"
         assert catalog["market-data-read"]["working"] is False
 
@@ -284,7 +249,7 @@ async def test_the_narration_of_an_agent_is_read_from_what_was_recorded(
     lines = {(line["kind"], line["text"]) for line in body["lines"]}
     assert ("state", "CEO is switched on.") in lines  # the name the config gives it
     assert ("heartbeat", "Its last self-check was just now and found an alert.") in lines
-    assert ("work", "No task has claimed its capabilities yet.") in lines
+    assert ("work", "It has made no decision for the orchestrator in the last week.") in lines
 
 
 async def test_an_agent_with_no_data_source_says_so_in_its_narration(

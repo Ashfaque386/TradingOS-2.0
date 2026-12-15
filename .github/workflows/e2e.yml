@@ -134,18 +134,6 @@ jobs:
           TRADINGOS_E2E_SEED: "1"  # this is the CI service database; the script refuses without it
         run: .venv/bin/python scripts/seed_e2e_users.py
 
-      # A pipeline run whose process "died", planted before the backend starts so that the backend's
-      # startup sweep ends it (e2e/pipeline-abandoned.spec.ts). The id must match the spec.
-      - name: Seed a pipeline run left behind by a dead process
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos
-          JWT_SECRET_KEY: dev-only-secret-do-not-use-in-production
-        run: >-
-          .venv/bin/python scripts/seed_e2e_pipeline_run.py
-          --run-id 00000000-0000-4000-8000-0000000000e2
-          --objective "E2E run left behind by a dead process"
-
       - name: Generate a fresh secrets-encryption key for this run
         working-directory: backend
         run: |

@@ -21,7 +21,6 @@ import inspect
 from typing import Any
 
 from src.agents.tools.base import SkillFn, SkillNotFoundError, SkillNotGrantedError
-from src.agents.tools.code_lint import code_format_lint
 from src.agents.tools.company_data import (
     fundamentals_read,
     macro_calendar_read,
@@ -31,15 +30,12 @@ from src.agents.tools.market_data import market_data_read
 from src.agents.tools.notification import notification_send
 from src.agents.tools.option_chain import option_chain_read
 from src.agents.tools.portfolio_status import portfolio_status_read
-from src.agents.tools.sandbox_dryrun import sandbox_dry_run
 from src.gateway.state import get_state
 
 SKILLS: dict[str, SkillFn] = {
     "market-data-read": market_data_read,
     "option-chain-read": option_chain_read,
     "portfolio-status-read": portfolio_status_read,
-    "code-format-lint": code_format_lint,
-    "sandbox-dry-run": sandbox_dry_run,
     "notification-send": notification_send,
     # Gap G28: read what src/data/fundamentals.py and src/data/macro.py stored.
     "fundamentals-read": fundamentals_read,

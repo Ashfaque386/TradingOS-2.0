@@ -3,7 +3,10 @@
 import { ErrorNotice } from '@/components/ui/error-notice'
 import type { ApprovalRequestDto } from '@/lib/api'
 
+// What each sign-off is for. The first is the one in use; the other two are kept so the history of
+// the older strategy pipeline (retired December 2026) still reads in words.
 const TRANSITIONS: Record<string, string> = {
+  orchestrator_go_live: 'going live',
   backtesting_to_papertrading: 'promotion to paper trading',
   papertrading_to_liveeligible: 'live eligibility',
 }
@@ -15,7 +18,7 @@ export function describeApproval(approval: ApprovalRequestDto): string {
 }
 
 /**
- * Every sign-off that has been decided, newest first: which strategy, what for, who asked, who decided,
+ * Every sign-off that has been decided, newest first: what it was for, who asked, who decided,
  * when, and the reason they gave. The queue above drops a request the moment it is decided; this is
  * where it stays. It shows the same list the queue uses, so a decision appears here as soon as it is made.
  */

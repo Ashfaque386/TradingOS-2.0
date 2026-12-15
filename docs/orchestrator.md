@@ -231,6 +231,15 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
 - **Playbooks** (`/playbooks`) opens its section: each playbook's rules, the steps before every
   trade, the settings and limits, and its 90-day record, paper and live.
 
+## The one pipeline (stage D)
+
+The orchestrator is the app's only trading pipeline. The older one (agent-made strategies with
+paper and live subscriptions, shadow mode, live order intents, the agent organisation's runs and
+tasks, the strategy-code sandbox and the old backtest engine) was deleted with its tables on
+2026-12-15. What it shared with the orchestrator stayed: the risk gate, kill switches, compliance,
+the correlation constraint, the go-live gate, approvals, the brokers, notifications and audit.
+Mission Control is now what needs a person: engine alerts, the sign-off queue, the scheduled jobs.
+
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,

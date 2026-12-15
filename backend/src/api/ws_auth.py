@@ -21,8 +21,8 @@ FastAPI's HTTP dependency-injection auth flow the same way, so each
 WebSocket route authenticates explicitly via this helper instead, before it
 accepts the connection (closing an unaccepted socket refuses the handshake).
 
-Every channel here is read-only telemetry (activity feed, organization
-events, the sign-off queue, ticks) -- there is no role-gated *write* path
+Every channel here is read-only telemetry (activity feed, the sign-off
+queue, the Screener) -- there is no role-gated *write* path
 over a WebSocket anywhere in this app, so a single "any authenticated
 user" check is sufficient; a route needing finer-grained access would add
 its own role check after calling this.

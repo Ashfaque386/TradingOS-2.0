@@ -204,7 +204,7 @@ async def test_a_connection_failure_is_none():
 
 
 async def test_the_watcher_scheduler_runs_the_reconcile_every_five_minutes(db_session_factory):
-    scheduler = start_engine_alert_watcher(db_session_factory, redis=None, price_provider=None)  # type: ignore[arg-type]
+    scheduler = start_engine_alert_watcher(db_session_factory, redis=None)
     try:
         job = scheduler.get_job(RECONCILE_JOB_ID)
         assert job is not None

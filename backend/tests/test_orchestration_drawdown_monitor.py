@@ -24,11 +24,11 @@ from src.orchestration.risk_limits import (
 T0 = datetime(2026, 10, 30, 5, 0, tzinfo=UTC)
 
 
-def sample(equity, mode="paper", *, note=None, source="real"):
+def sample(equity, mode="paper", *, note=None, source="real", capital=100_000.0):
     return EquitySample(
         mode=mode,
         equity=equity,
-        capital_base=100_000.0,
+        capital_base=capital,
         realized_net=0.0 if equity is not None else None,
         unrealized=0.0 if equity is not None else None,
         open_positions=0,
@@ -241,6 +241,30 @@ async def test_a_gap_never_counts_toward_the_peak(db_session_factory, alerts):
         outcome = await evaluate_mode_drawdown(db, sample(50_000), now=T0 + timedelta(minutes=1))
 
     assert outcome.peak_equity == 50_000
+
+
+async def test_a_lowered_capital_is_not_a_loss(db_session_factory, alerts):
+    """The peak is taken over readings on the same capital base only (seen December 2026: the older
+    pipeline's 1,00,000 of paper capital left the paper equity)."""
+    async with db_session_factory() as db:
+        await evaluate_mode_drawdown(db, sample(600_000, capital=600_000.0), now=T0)
+        outcome = await evaluate_mode_drawdown(
+            db, sample(500_000, capital=500_000.0), now=T0 + timedelta(minutes=1)
+        )
+
+    assert outcome.status == "ok"
+    assert outcome.peak_equity == 500_000
+    assert outcome.drawdown_pct == 0.0
+
+
+async def test_a_gap_on_another_capital_base_does_not_borrow_its_peak(db_session_factory, alerts):
+    async with db_session_factory() as db:
+        await evaluate_mode_drawdown(db, sample(600_000, capital=600_000.0), now=T0)
+        outcome = await evaluate_mode_drawdown(
+            db, sample(None, capital=500_000.0), now=T0 + timedelta(minutes=1)
+        )
+
+    assert outcome.peak_equity is None
 
 
 async def test_a_human_reset_rebases_the_peak(db_session_factory, alerts):

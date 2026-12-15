@@ -4,7 +4,7 @@ The first real session (docs/runbooks/first-session.md) needs the operator at th
 real accounts during market hours; nothing here replaces that. What can be checked beforehand is,
 here, by the server, each with where to fix it: the keys, the live starting capital, the brokers'
 tokens, a recent backup that is also off this machine, WAL archiving, the holiday calendar, the
-kill switches, an alert channel a test alert has reached, and no strategy left trading by itself.
+kill switches, an alert channel a test alert has reached, and live autonomy off.
 """
 
 from dataclasses import dataclass
@@ -23,7 +23,6 @@ from src.data.wal_archive import archive_problem, read_archive_status
 from src.engine.paper_trading.market_hours import IST
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.kill_switch_state import KillSwitchState
-from src.models.live_trading_subscription import LiveTradingSubscription
 from src.notifications.alertmanager_config import TEST_ALERT_NAME
 from src.notifications.channel_store import (
     NotificationChannelStoreError,
@@ -228,22 +227,16 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
         )
     )
 
-    autonomous = (
-        await db.execute(
-            select(func.count())
-            .select_from(LiveTradingSubscription)
-            .where(LiveTradingSubscription.autonomous_trading_enabled.is_(True))
-        )
-    ).scalar_one()
+    autonomous = settings.orchestrator_live_autonomy == "on"
     checks.append(
         Check(
             "no_autonomous_trading",
-            "No strategy trades live by itself during the first session",
-            autonomous == 0,
-            "None is switched on."
-            if autonomous == 0
-            else f"{autonomous} live subscription(s) have Live Autonomous Trading on.",
-            "Live trading",
+            "Live orders wait for your yes during the first session",
+            not autonomous,
+            "Live autonomy is off: each live entry waits for your yes."
+            if not autonomous
+            else "Live autonomy is on: live entries are sent without waiting for you.",
+            "Settings > Operating values",
         )
     )
     return checks

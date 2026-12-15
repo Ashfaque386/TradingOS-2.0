@@ -13,7 +13,6 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from src.agents.graph import run_pipeline
 from src.agents.tools import company_data
 from src.core.roles import Role
 from src.data.macro import (
@@ -356,13 +355,3 @@ async def test_the_skill_says_when_no_upcoming_date_is_entered_and_when_a_figure
     assert seen["indicators"][0]["month"] == "2025-12" and seen["indicators"][0]["stale"]
     assert "no upcoming macro dates are entered" in seen["gap"]
     assert "December 2025, which is old" in seen["gap"]
-
-
-async def test_the_market_analysis_step_carries_the_macro_context_it_is_given():
-    context = {"events": [], "indicators": [], "gap": "none entered"}
-
-    with_context = await run_pipeline("x", macro_context=context)
-    without = await run_pipeline("x")
-
-    assert with_context.market_analysis["macro"] == context
-    assert "macro" not in without.market_analysis

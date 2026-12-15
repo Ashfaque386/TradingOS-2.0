@@ -144,14 +144,14 @@ def test_without_special_sessions_the_trading_clock_is_the_regular_one():
 
 def test_no_safety_check_consults_the_clock():
     """A special session widens when the engines run, never what stops an order: the kill switch,
-    the risk gate, the compliance checker, the correlation constraint, the naked-options scanner
-    and the live caps decide without reading the market clock."""
+    the risk gate, the compliance checker, the correlation constraint and the naked-options
+    scanner decide without reading the market clock."""
     import inspect
 
     from src.engine import options_grounding
     from src.engine.risk import compliance, correlation_constraint, kill_switch
     from src.orchestration import kill_switch as kill_switch_orch
-    from src.orchestration import live_subscription_limits, risk_gate
+    from src.orchestration import risk_gate
 
     for module in (
         kill_switch,
@@ -159,7 +159,6 @@ def test_no_safety_check_consults_the_clock():
         compliance,
         correlation_constraint,
         risk_gate,
-        live_subscription_limits,
         options_grounding,
     ):
         source = inspect.getsource(module)

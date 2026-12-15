@@ -1,18 +1,19 @@
 """E2E test-fixture seeding for the automatic kill switch (e2e/kill-switch-auto.spec.ts).
 
 The monitor trips the switch when measured equity has fallen far enough below its highest recorded
-value. Reaching that through the engine would need a real losing run, so this writes the starting
-state directly:
+value on the same capital base. Reaching that through the engine would need a real losing run, so
+this writes the starting state directly:
 
-- a paper subscription with 100,000 of capital, so there is something to measure against;
-- a latest tick for every open paper position, at its own average cost, so none is unpriced (other
-  specs leave priced-by-nobody positions behind, and an unpriced position makes the equity unknown,
-  which is the right thing for the monitor to say and the wrong thing for this spec to wait on);
-- one earlier reading with an equity of `--peak` (default 50,000,000), taken just now: a reading
-  from before the last human reset would be ignored, since a reset re-bases the peak.
+- one closed paper trade of the playbooks, so the paper account holds their capital (the
+  `orchestrator_capital` risk limit) and there is something to measure;
+- a last mark for every open paper trade (at its entry), so none is unpriced (an unpriced trade
+  makes the equity unknown, which is the right thing for the monitor to say and the wrong thing
+  for this spec to wait on);
+- one earlier reading with an equity of `--peak` (default 50,000,000) on that same capital base,
+  taken just now: a reading from before the last human reset would be ignored, since a reset
+  re-bases the peak.
 
-Measured equity is then a tiny fraction of that peak, so the next evaluation trips the switch. Each
-run uses its own strategy and symbol, so the spec can run repeatedly against one database.
+Measured equity is then a tiny fraction of that peak, so the next evaluation trips the switch.
 
 Usage:
     python scripts/seed_e2e_equity.py [--peak 50000000]
@@ -20,51 +21,63 @@ Usage:
 
 import argparse
 import asyncio
-import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 
 from src.core.db import get_session_factory
-from src.core.redis_client import get_redis
-from src.engine.paper_trading.tick_feed import Tick, publish_tick
-from src.engine.sandbox.process_runtime import RestrictedProcessSandboxRuntime
 from src.models.equity_snapshot import EquitySnapshot
-from src.models.paper_position import PaperPosition
-from src.models.paper_trading_subscription import PaperTradingSubscription
-from src.orchestration.strategies import run_strategy_pipeline
+from src.models.orchestrator_trade import OrchestratorTrade
+from src.orchestration.risk_limit_catalog import limit_spec
+from src.orchestration.risk_limits import get_effective_risk_limit
 
 
 async def seed(peak: float) -> None:
     session_factory = get_session_factory()
-    suffix = uuid.uuid4().hex[:6].upper()
+    now = datetime.now(UTC)
     async with session_factory() as db:
-        _strategy, version = await run_strategy_pipeline(
-            db,
-            name=f"E2E Equity {suffix}",
-            objective="obj",
-            sandbox_runtime=RestrictedProcessSandboxRuntime(),
-        )
-    async with session_factory() as db:
+        spec = limit_spec("orchestrator_capital")
+        assert spec is not None
+        capital = await get_effective_risk_limit(db, spec.name, spec.default)
         db.add(
-            PaperTradingSubscription(
-                strategy_version_id=version.id,
-                symbol=f"E2EEQ{suffix}",
-                initial_capital=100_000.0,
-                created_by="e2e-seed-script",
+            OrchestratorTrade(
+                day=now.date(),
+                mode="paper",
+                playbook="orb",
+                symbol="E2EEQUITY",
+                side="buy",
+                quantity=1,
+                entry_at=now,
+                entry_price=100.0,
+                stop=99.0,
+                target=102.0,
+                flat_by="15:10",
+                status="closed",
+                net_pnl=0.0,
             )
         )
-        open_positions = (
-            (await db.execute(select(PaperPosition).where(PaperPosition.quantity != 0)))
+        open_trades = (
+            (
+                await db.execute(
+                    select(OrchestratorTrade).where(
+                        OrchestratorTrade.mode == "paper", OrchestratorTrade.status == "open"
+                    )
+                )
+            )
             .scalars()
             .all()
         )
+        for trade in open_trades:
+            if trade.instrument == "equity" and trade.mark_price is None:
+                trade.mark_price = trade.entry_price
+            if trade.instrument != "equity" and trade.mark_value is None:
+                trade.mark_value = trade.entry_value
         db.add(
             EquitySnapshot(
                 mode="paper",
-                taken_at=datetime.now(UTC),
+                taken_at=now,
                 equity=peak,
-                capital_base=peak,
+                capital_base=capital,
                 realized_net=0.0,
                 unrealized=0.0,
                 open_positions=0,
@@ -76,19 +89,9 @@ async def seed(peak: float) -> None:
             )
         )
         await db.commit()
-
-    redis = get_redis()
-    now_ms = int(datetime.now(UTC).timestamp() * 1000)
-    for position in open_positions:
-        await publish_tick(
-            redis,
-            Tick(
-                symbol=position.symbol, price=position.avg_cost, timestamp_ms=now_ms, source="real"
-            ),
-        )
-    await redis.aclose()
     print(f"peak={peak}")
-    print(f"priced_positions={len(open_positions)}")
+    print(f"capital={capital}")
+    print(f"marked_trades={len(open_trades)}")
 
 
 if __name__ == "__main__":

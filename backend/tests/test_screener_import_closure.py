@@ -12,11 +12,6 @@ place, change or cancel an order, or touch the safety layer (kill switch, risk g
 - The streaming feed (phase g6) is a read-only market-data socket: its client and its codec
   load no other src module (no adapter, so no order method, and no safety module), and never
   name an order method.
-- The hand-off to the strategy agents (phase (f)) and the scheduler that calls it load the strategy
-  pipeline and the paper engine's pure option planner (phase g10: a bearish setup's real legs).
-  The pipeline loads two pure gate evaluators (the go-live readiness gate and the correlation
-  constraint: functions that can only say no). Nothing else under src.engine.risk, and none of the
-  order or safety modules.
 """
 
 import ast
@@ -31,24 +26,19 @@ import pytest
 from src.brokers import kite_stream, kite_ticker
 from src.orchestration import (
     screener_alerts,
-    screener_handoff,
     screener_journal,
     screener_minute,
     screener_minute_scheduler,
     screener_validation,
 )
-from src.orchestration.screener_handoff import OptionChainReader
 from src.orchestration.screener_minute import QuoteReader, StreamTokenReader
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENGINE_FORBIDDEN_PREFIXES = ("src.brokers", "src.orchestration")
 # Where an order is placed or a live intent is built, and the deterministic safety layer.
 SAFETY_AND_ORDER_MODULES = (
-    "src.orchestration.live_trading",
-    "src.orchestration.live_trading_scheduler",
-    "src.orchestration.live_intent_expiry",
-    "src.orchestration.paper_trading",
-    "src.orchestration.paper_trading_scheduler",
+    "src.orchestrator.live",
+    "src.orchestrator.trading",
     "src.orchestration.risk_gate",
     "src.orchestration.risk_limits",
     "src.orchestration.kill_switch",
@@ -59,15 +49,6 @@ SAFETY_PREFIXES = ("src.engine.risk",)
 # every adapter, reads included. It refuses calls to a failing broker; it stops no order.
 ALLOWED_UNDER_SAFETY_PREFIXES = {"src.engine.risk", "src.engine.risk.circuit_breaker"}
 ORDER_METHODS = {"place_order", "modify_order", "cancel_order"}
-# Loaded by the strategy pipeline (src.orchestration.strategies) for the hand-off: pure evaluators.
-PIPELINE_GATE_EVALUATORS = {
-    "src.engine.risk.go_live_gate",
-    "src.engine.risk.correlation_constraint",
-}
-LOADS_THE_STRATEGY_PIPELINE = {
-    "src.orchestration.screener_handoff",
-    "src.orchestration.screener_minute_scheduler",
-}
 
 
 def _loaded_src_modules(*imports: str) -> set[str]:
@@ -91,7 +72,7 @@ def _loaded_src_modules(*imports: str) -> set[str]:
 
 def test_the_probe_sees_a_forbidden_module():
     """The positive control: without it the tests below would pass on a probe that sees nothing."""
-    assert "src.orchestration.live_trading" in _loaded_src_modules("src.orchestration.live_trading")
+    assert "src.orchestrator.live" in _loaded_src_modules("src.orchestrator.live")
 
 
 @pytest.mark.parametrize("module", SAFETY_AND_ORDER_MODULES)
@@ -118,7 +99,6 @@ def test_the_pure_screener_engine_loads_no_broker_and_no_orchestration():
         "src.orchestration.screener_minute_scheduler",
         "src.orchestration.screener_alerts",
         "src.orchestration.screener_journal",
-        "src.orchestration.screener_handoff",
         "src.orchestration.screener_validation",
         "src.api.routes.screener",
         "src.api.routes.screener_journal",
@@ -128,24 +108,7 @@ def test_the_minute_screener_loads_no_order_or_safety_module(module):
     loaded = _loaded_src_modules(module)
     assert not loaded & set(SAFETY_AND_ORDER_MODULES)
     risk = {m for m in loaded if m.startswith(SAFETY_PREFIXES)}
-    allowed = set(ALLOWED_UNDER_SAFETY_PREFIXES)
-    if module in LOADS_THE_STRATEGY_PIPELINE:
-        allowed |= PIPELINE_GATE_EVALUATORS
-    assert risk <= allowed
-
-
-def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
-    """The allowance above is for them alone: the board, alerts, journal and routes stay without
-    it."""
-    for module in (
-        "src.orchestration.screener_minute",
-        "src.orchestration.screener_alerts",
-        "src.orchestration.screener_journal",
-        "src.orchestration.screener_validation",
-        "src.api.routes.screener",
-        "src.api.routes.screener_journal",
-    ):
-        assert "src.orchestration.strategies" not in _loaded_src_modules(module), module
+    assert risk <= set(ALLOWED_UNDER_SAFETY_PREFIXES)
 
 
 @pytest.mark.parametrize(
@@ -155,7 +118,6 @@ def test_only_the_handoff_and_its_scheduler_load_the_strategy_pipeline():
         screener_minute_scheduler,
         screener_alerts,
         screener_journal,
-        screener_handoff,
         screener_validation,
         kite_stream,
         kite_ticker,
@@ -171,15 +133,6 @@ def test_the_service_never_names_an_order_method(module):
 def test_the_reader_the_service_holds_has_no_order_method():
     methods = {name for name, _ in inspect.getmembers(QuoteReader) if not name.startswith("_")}
     assert methods == {"get_quotes", "get_historical_candles", "get_futures_contracts"}
-
-
-def test_the_reader_the_handoff_holds_has_only_the_two_option_chain_reads():
-    """A bearish setup's real legs (phase g10) are read from the instrument master and the chain:
-    the hand-off holds the broker as these two reads, with no order method."""
-    methods = {
-        name for name, _ in inspect.getmembers(OptionChainReader) if not name.startswith("_")
-    }
-    assert methods == {"get_option_contracts", "get_option_chain"}
 
 
 def test_the_stream_client_and_codec_load_no_other_src_module():
