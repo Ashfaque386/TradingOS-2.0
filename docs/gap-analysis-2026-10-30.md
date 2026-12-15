@@ -10,6 +10,34 @@ compose, CI, the frontend pages and the E2E specs, plus the earlier audits
 was measured against a live broker or a live market session, and no security scan, load test or
 penetration test was run. Where a claim rests on a vendor's documentation, it says so.
 
+## Status on 2026-12-15 (one pipeline: the orchestrator; live stack on `6a19b80`, then stage E)
+
+The app now has one trading pipeline, the orchestrator (`backend/src/orchestrator/`, `docs/orchestrator.md`):
+scan, plan, odds, size, risk and order for equity, futures and options, on paper, as a dry run or live, with
+alerts, daily and weekly reports, off-day research and playbook backtests. The older pipeline (agent-made
+strategies with paper and live subscriptions, shadow mode, live order intents, the agent organisation, the
+strategy-code sandbox, the old backtest engine and Temporal) was deleted on 2026-12-15 with its 27 tables,
+after a backup, a dump of those tables and a restore drill of the dump (`docs/CLAUDE.md`, rule 8's one exception).
+What that changes in the tables below:
+
+- **Closed or moot with the old pipeline**: the paper desk's and live subscriptions' gaps, the strategy go-live
+  evidence (the orchestrator's own gate works from its record: `src/orchestrator/go_live.py`), the sandbox's
+  limits (no generated code runs any more: rule 6), Temporal's unexercised Monte Carlo, and the tick feed's
+  latency guard.
+- **Safety, re-checked on the one pipeline**: the paper and live kill switches measure the orchestrator's own
+  equity, and the drawdown peak only compares readings on the same capital base (a lowered capital is not a
+  loss); live trading is refused until the go-live gate passes and a second person signs it off; the money
+  limits are under two-person control; dry run checks every live order against the broker and sends nothing.
+- **The console**: five sections (Today, Trades, Research, Playbooks, System) in the new design, the sign-in
+  pages included; Mission Control is what needs a person (engine alerts, sign-offs, scheduled jobs).
+- **CI**: the push checks take about 5 minutes; the browser suite, coverage floors, mutation gates and images
+  run nightly at 03:07 IST.
+
+Still open, and the operator's: the first live session (`docs/runbooks/first-session.md`: dry-run days first,
+then the go-live sign-off), NSE's 2027 holidays in Settings before 1 January, a copy of `SECRETS_ENCRYPTION_KEY`
+off this machine, and the INFY price gap between the brokers (G17). On paper the playbooks have no edge yet: the
+research studies so far (30 recorded days) proposed no change, and say so rather than tune one in.
+
 ## Status on 2026-12-04 (commits `11f5369` to `d6b6c8e`, local; not yet on the live stack)
 
 The open table below (2026-11-11) was worked through item by item. What changed, and what is still the operator's:

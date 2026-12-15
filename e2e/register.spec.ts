@@ -23,11 +23,11 @@ async function openWithNoAccounts(page: Page) {
     answer(route, 200, { open: true, detail: 'This system has no accounts yet.' }),
   )
   await page.goto('/register')
-  await expect(page.getByRole('heading', { name: 'Provision an account.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Create the first account' })).toBeVisible()
 }
 
 // The card's own alert: Next's route announcer is a second role=alert on every page.
-const alert = (page: Page) => page.getByRole('region', { name: 'Provision an account.' }).getByRole('alert')
+const alert = (page: Page) => page.getByRole('region', { name: 'Create the first account' }).getByRole('alert')
 
 async function fill(page: Page, email: string, password: string, confirm: string) {
   await page.getByLabel('Email address').fill(email)

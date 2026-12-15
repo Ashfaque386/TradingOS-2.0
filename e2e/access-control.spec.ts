@@ -143,7 +143,7 @@ test('wrong passwords lock the account, the sign-in page says so, and an adminis
   for (let attempt = 1; attempt <= 5; attempt++) {
     await page.getByLabel('Email address').fill(email)
     await page.getByLabel('Password').fill(`wrong-${attempt}`)
-    await page.getByRole('button', { name: /Initialize session/i }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     if (attempt < 5) {
       await expect(page.getByRole('alert').filter({ hasText: 'Invalid credentials' })).toBeVisible()
     }

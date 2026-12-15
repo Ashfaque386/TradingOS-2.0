@@ -66,7 +66,7 @@ export async function login(page: Page, user: { email: string; password: string 
   })
   await page.getByLabel('Email address').fill(user.email)
   await page.getByLabel('Password').fill(user.password)
-  await page.getByRole('button', { name: /Initialize session/i }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL('/')
 }
 

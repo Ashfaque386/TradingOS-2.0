@@ -160,7 +160,7 @@ async function trySigningIn(page: import('@playwright/test').Page) {
   await page.goto('/login')
   await page.getByLabel('Email address').fill('someone@example.com')
   await page.getByLabel('Password').fill('not-the-real-password')
-  await page.getByRole('button', { name: /Initialize session/i }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 test('a sign-in refused for too many attempts says so and for how long, not "connectivity"', async ({ page }) => {
