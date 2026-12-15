@@ -5,14 +5,15 @@ name: CI (nightly)
 # safety layer, the Docker images (built, scanned and published), and the checks of the ignored
 # advisories and of NSE's file formats.
 #
-# Nightly at 03:00 IST (21:30 UTC), and once more on Wednesday at 12:00 IST (06:30 UTC), in the
-# middle of a session: the engine's tick, signal and intent jobs act only while the market is open,
+# Nightly at 03:07 IST (21:37 UTC), and once more on Wednesday at 12:07 IST (06:37 UTC), in the
+# middle of a session. Off the hour and half hour: GitHub delays or drops scheduled runs at those
+# busy minutes (two of the first three 03:00 runs never started, December 2026): the engine's tick, signal and intent jobs act only while the market is open,
 # so the browser suite must sometimes run then. A `v*` tag runs it too, and publishes versioned
 # images.
 on:
   schedule:
-    - cron: '30 21 * * *'
-    - cron: '30 6 * * 3'
+    - cron: '37 21 * * *'
+    - cron: '37 6 * * 3'
   push:
     tags: ['v*']
   workflow_dispatch:
