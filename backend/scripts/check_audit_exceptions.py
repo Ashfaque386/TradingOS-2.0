@@ -1,7 +1,8 @@
 """Whether the advisories CI's pip-audit step ignores are still worth ignoring.
 
 The `pip-audit` step in .github/workflows/ci.yml passes `--ignore-vuln <ID>` for advisories that
-have no fixed release yet (none at the moment; each one's reason is beside it). Nothing there notices when a fix ships, so this does, weekly (the `audit-exceptions` job): it
+have no fixed release yet (none at the moment; each one's reason is beside it). Nothing there
+notices when a fix ships, so this does, weekly (the `audit-exceptions` job): it
 reads the ignored IDs from ci.yml itself, so that file stays the one list, and compares them with a
 `pip-audit -f json` report of the installed backend.
 
