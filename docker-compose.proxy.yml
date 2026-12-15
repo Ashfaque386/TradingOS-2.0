@@ -13,7 +13,7 @@
 # - Still bound to BIND_HOST (loopback by default): set BIND_HOST to the LAN address to expose it.
 services:
   proxy:
-    image: caddy:2.10.0-alpine
+    image: caddy:2.11.9-alpine
     container_name: TradingOS-2.0-Proxy
     restart: unless-stopped
     environment:
