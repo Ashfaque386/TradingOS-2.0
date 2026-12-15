@@ -33,6 +33,17 @@ function retryAfterOf(res: Response): number | undefined {
 // while the page is open, but cannot carry it away.
 let accessToken: string | null = null
 
+// Tokens an earlier version of the console kept in localStorage (the refresh token among them) are
+// removed the first time this module loads, so they do not sit there for a script to find.
+const LEGACY_TOKENS_KEY = 'tradingos.tokens'
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem(LEGACY_TOKENS_KEY)
+  } catch {
+    // storage unavailable: nothing could have been kept there either
+  }
+}
+
 export function getAccessToken(): string | null {
   return accessToken
 }

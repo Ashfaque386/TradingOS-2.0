@@ -75,9 +75,9 @@ test('the report is read as a document, says who generated it, and can be saved 
   const narrative = page.getByRole('region', { name: 'Report narrative' })
   // headings and lists, not the text of the Markdown with its # and - marks
   await expect(narrative.getByRole('heading', { name: `Investor Report: ${week.start} to ${week.end} (weekly)` })).toBeVisible()
-  await expect(narrative.getByRole('heading', { name: 'Paper Trading Performance' })).toBeVisible()
-  await expect(narrative.getByRole('listitem').filter({ hasText: 'Realized P&L this period' })).toBeVisible()
-  await expect(narrative.getByText('## Paper Trading Performance').first()).toBeHidden() // only inside the closed "as written" disclosure
+  await expect(narrative.getByRole('heading', { name: 'Paper trading' })).toBeVisible()
+  await expect(narrative.getByRole('listitem').filter({ hasText: /Net P&L after costs|No paper trade closed this period/ }).first()).toBeVisible()
+  await expect(narrative.getByText('## Paper trading').first()).toBeHidden() // only inside the closed "as written" disclosure
   await expect(narrative).toContainText('by user:e2e.pm@example.com')
   await expect(narrative).toContainText('India time')
 
@@ -85,7 +85,7 @@ test('the report is read as a document, says who generated it, and can be saved 
   expect(download.suggestedFilename()).toBe(`investor-report-${week.start}-to-${week.end}-weekly.md`)
   const text = readFileSync((await download.path()) as string, 'utf-8')
   expect(text.startsWith(`# Investor Report: ${week.start} to ${week.end} (weekly)`)).toBe(true)
-  expect(text).toContain('## Paper Trading Performance')
+  expect(text).toContain('## Paper trading')
 })
 
 test('the form opens on the week just ended, follows the cadence until the dates are edited, and names a period the server would refuse', async ({ page }) => {

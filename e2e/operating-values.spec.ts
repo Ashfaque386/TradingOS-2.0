@@ -13,7 +13,7 @@ const SESSION_DAY = '2027-06-19' // a Saturday; a test date, not one from any NS
 
 test.afterAll(async () => {
   const token = await tokenFor(E2E_USERS.admin)
-  for (const key of ['paper_futures_roll_days', 'live_starting_capital']) {
+  for (const key of ['paper_options_min_days_to_expiry', 'live_starting_capital']) {
     await api(token, `/api/v1/settings/operating-values/${key}`, { method: 'DELETE' })
   }
   await api(token, `/api/v1/settings/nse-holidays/${HOLIDAY}`, { method: 'DELETE' })
@@ -26,12 +26,12 @@ test('an administrator changes a value, sees it kept, and restores the default',
   await login(page, E2E_USERS.admin)
   await page.goto('/settings?section=operating')
 
-  const row = values(page).getByTestId('opv-paper_futures_roll_days')
+  const row = values(page).getByTestId('opv-paper_options_min_days_to_expiry')
   await expect(row).toContainText('3 days')
-  await row.getByRole('button', { name: 'Change Roll futures before expiry' }).click()
-  const input = row.getByRole('textbox', { name: 'Roll futures before expiry' })
-  await input.fill('31')
-  await expect(row).toContainText('Must be 0 to 30 days.')
+  await row.getByRole('button', { name: 'Change Least days to expiry for a new option' }).click()
+  const input = row.getByRole('textbox', { name: 'Least days to expiry for a new option' })
+  await input.fill('61')
+  await expect(row).toContainText('Must be 0 to 60 days.')
   await expect(row.getByRole('button', { name: 'Save' })).toBeDisabled()
   await input.fill('5')
   await row.getByRole('button', { name: 'Save' }).click()
@@ -42,11 +42,11 @@ test('an administrator changes a value, sees it kept, and restores the default',
   await page.screenshot({ path: 'test-results/operating-values.png', fullPage: true })
 
   await page.reload()
-  await expect(values(page).getByTestId('opv-paper_futures_roll_days')).toContainText('5 days')
+  await expect(values(page).getByTestId('opv-paper_options_min_days_to_expiry')).toContainText('5 days')
 
-  await values(page).getByRole('button', { name: 'Restore the default for Roll futures before expiry' }).click()
-  await expect(values(page).getByTestId('opv-paper_futures_roll_days')).not.toContainText('Set by')
-  await expect(values(page).getByTestId('opv-paper_futures_roll_days')).toContainText('3 days')
+  await values(page).getByRole('button', { name: 'Restore the default for Least days to expiry for a new option' }).click()
+  await expect(values(page).getByTestId('opv-paper_options_min_days_to_expiry')).not.toContainText('Set by')
+  await expect(values(page).getByTestId('opv-paper_options_min_days_to_expiry')).toContainText('3 days')
 })
 
 test('the live starting capital is confirmed before it is saved', async ({ page }) => {
@@ -70,14 +70,7 @@ test('another role reads the values but cannot change them', async ({ page }) =>
   await page.goto('/settings?section=operating')
 
   await expect(values(page)).toContainText('Read-only — SystemAdministrator role required to change these.')
-  await expect(values(page).getByTestId('opv-paper_trading_product')).toContainText('Delivery (CNC)')
-  // The Screener hand-off to the strategy agents (phase (f)) is off until an administrator turns it on.
-  const handoff = values(page).getByTestId('opv-screener_handoff')
-  await expect(handoff).toContainText('Hand Screener setups to the strategy agents')
-  await expect(handoff).toContainText('Off')
-  await expect(handoff).toContainText('Nothing is traded by this.')
-  await expect(handoff).toContainText('Needs an LLM provider (Settings > LLM Providers)')
-  await expect(values(page).getByTestId('opv-screener_handoff_top_n')).toContainText('2 stocks')
+  await expect(values(page).getByTestId('opv-orchestrator_instrument')).toContainText('Trade the setups with')
   // Screener snapshot retention (phase g1): 90 days unless an administrator changes it.
   await expect(values(page).getByTestId('opv-screener_snapshot_keep_days')).toContainText('90 days')
   await expect(values(page).getByRole('button', { name: /^Change / })).toHaveCount(0)

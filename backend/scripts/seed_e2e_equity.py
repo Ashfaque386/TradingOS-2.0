@@ -21,7 +21,7 @@ Usage:
 
 import argparse
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -35,19 +35,22 @@ from src.orchestration.risk_limits import get_effective_risk_limit
 async def seed(peak: float) -> None:
     session_factory = get_session_factory()
     now = datetime.now(UTC)
+    # The trade is dated long ago: it gives the paper account its capital without showing in any
+    # period another spec reads (the Trades journal expects an empty week).
+    then = now - timedelta(days=400)
     async with session_factory() as db:
         spec = limit_spec("orchestrator_capital")
         assert spec is not None
         capital = await get_effective_risk_limit(db, spec.name, spec.default)
         db.add(
             OrchestratorTrade(
-                day=now.date(),
+                day=then.date(),
                 mode="paper",
                 playbook="orb",
                 symbol="E2EEQUITY",
                 side="buy",
                 quantity=1,
-                entry_at=now,
+                entry_at=then,
                 entry_price=100.0,
                 stop=99.0,
                 target=102.0,

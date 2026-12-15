@@ -453,6 +453,18 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=120,
     ),
     OperatingValue(
+        "screener_snapshot_keep_days",
+        "engine",
+        "Screener boards kept",
+        "Each minute's board is kept as a file for this many days, then removed nightly. The "
+        "sessions the scores are built from are always kept, and journal entries keep their own "
+        "copy of the board.",
+        "integer",
+        unit="days",
+        minimum=7,
+        maximum=3650,
+    ),
+    OperatingValue(
         "risk_free_rate",
         "engine",
         "Risk-free rate",

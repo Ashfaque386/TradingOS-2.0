@@ -245,18 +245,18 @@ test.describe('skills', () => {
       await expect(page.getByPlaceholder('skill-id')).toHaveCount(0) // there is no box to type an id into
       const choose = page.getByLabel('Skill to grant')
       const options = await choose.locator('option').allInnerTexts()
-      expect(options).toContain('code-format-lint')
+      expect(options).toContain('valuation-read')
       expect(options).not.toContain('market-data-read') // held already
       expect(options.find((o) => o.startsWith('option-chain-read'))).toContain('(placeholder)')
 
-      await choose.selectOption('code-format-lint')
-      await expect(page.getByText('Checks that Python code parses')).toBeVisible()
+      await choose.selectOption('valuation-read')
+      await expect(page.getByText("Works out a share's trailing EPS")).toBeVisible()
       await page.getByRole('button', { name: 'Grant skill' }).click()
 
       await expect(page.getByRole('status').filter({ hasText: 'Saved: skills.' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Revoke code-format-lint' })).toBeVisible()
-      await page.getByRole('button', { name: 'Revoke code-format-lint' }).click()
-      await expect(page.getByRole('button', { name: 'Revoke code-format-lint' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Revoke valuation-read' })).toBeVisible()
+      await page.getByRole('button', { name: 'Revoke valuation-read' }).click()
+      await expect(page.getByRole('button', { name: 'Revoke valuation-read' })).toHaveCount(0)
     } finally {
       await restore(token, before, ['market-analyst'])
     }
@@ -277,12 +277,12 @@ test.describe('skills', () => {
     await login(page, E2E_USERS.admin)
     await page.goto('/settings?section=skills')
 
-    for (const skill of ['code-format-lint', 'market-data-read', 'notification-send', 'option-chain-read', 'portfolio-status-read', 'sandbox-dry-run']) {
+    for (const skill of ['valuation-read', 'market-data-read', 'notification-send', 'option-chain-read', 'portfolio-status-read']) {
       await expect(page.locator('.set-skill-card', { hasText: skill })).toHaveCount(1)
     }
     await expect(page.locator('.set-skill-card', { hasText: 'option-chain-read' })).toContainText('placeholder')
     await expect(page.locator('.set-skill-card', { hasText: 'notification-send' })).toContainText('sends messages')
-    await expect(page.locator('.set-skill-card', { hasText: 'code-format-lint' })).not.toContainText('placeholder')
+    await expect(page.locator('.set-skill-card', { hasText: 'valuation-read' })).not.toContainText('placeholder')
     await expect(page.getByPlaceholder('new-skill-id')).toHaveCount(0)
   })
 
@@ -292,13 +292,13 @@ test.describe('skills', () => {
     try {
       await login(page, E2E_USERS.admin)
       await page.goto('/settings?section=skills')
-      await page.locator('.set-skill-card', { hasText: 'code-format-lint' }).click()
-      const dialog = page.getByRole('dialog', { name: 'Grants of code-format-lint' })
+      await page.locator('.set-skill-card', { hasText: 'valuation-read' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Grants of valuation-read' })
 
-      await dialog.getByRole('button', { name: 'Grant code-format-lint for Market Analyst' }).click()
+      await dialog.getByRole('button', { name: 'Grant valuation-read for Market Analyst' }).click()
 
-      await expect(dialog.getByRole('button', { name: 'Revoke code-format-lint for Market Analyst' })).toBeVisible()
-      expect((await agentsOf(token)).find((a) => a.agent_id === 'market-analyst')!.skills).toContain('code-format-lint')
+      await expect(dialog.getByRole('button', { name: 'Revoke valuation-read for Market Analyst' })).toBeVisible()
+      expect((await agentsOf(token)).find((a) => a.agent_id === 'market-analyst')!.skills).toContain('valuation-read')
     } finally {
       await restore(token, before, ['market-analyst'])
     }
