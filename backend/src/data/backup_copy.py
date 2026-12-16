@@ -98,14 +98,20 @@ def _mirror(
     include: Callable[[str], bool] = lambda name: not name.endswith(PARTIAL_SUFFIX),
 ) -> None:
     """Makes `target` hold the files of `source` (not its subfolders): new and changed ones copied,
-    ones no longer there removed."""
+    ones no longer there removed. A file that goes from `source` while this runs (pruned, or a WAL
+    segment replaced by its gzipped copy) is treated as gone, not as a failure."""
     if source is None or not source.is_dir():
         return
     wanted = {p.name: p for p in source.iterdir() if p.is_file() and include(p.name)}
     for name, path in sorted(wanted.items()):
-        if not _same(path, target / name):
-            _copy_file(path, target / name)
-            result.copied.append(f"{label}/{name}")
+        try:
+            if not _same(path, target / name):
+                _copy_file(path, target / name)
+                result.copied.append(f"{label}/{name}")
+        except FileNotFoundError:
+            if path.exists():
+                raise
+            del wanted[name]
     if target.is_dir():
         for stale in target.iterdir():
             if stale.is_file() and include(stale.name) and stale.name not in wanted:

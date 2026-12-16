@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from src.core.config import get_settings
 from src.core.roles import Role
+from src.data import backup_copy
 from src.data.backup_copy import (
     STATUS_FILE,
     CopySources,
@@ -120,6 +121,30 @@ def test_a_second_pass_copies_nothing_new_and_follows_what_was_pruned(tmp_path):
     assert again.copied == [f"postgres/postgres-{newer}.dump"]
     assert "wal/000000010000000000000002" in again.removed
     assert len([f for f in _files(dest) if f.endswith(".dump")]) == 1
+
+
+def test_a_segment_gzipped_while_the_copy_runs_is_skipped_not_a_failure(tmp_path, monkeypatch):
+    """The container gzips the WAL archive's old plain segments in the background: one can be
+    replaced by its .gz between the copy listing the folder and copying it."""
+    sources = _sources(tmp_path)
+    _dump(sources.postgres_root, 2)
+    plain = sources.wal_archive / "000000010000000000000002"
+    real_same = backup_copy._same
+
+    def gzipped_meanwhile(source: Path, target: Path) -> bool:
+        if source == plain:
+            plain.unlink()
+        return real_same(source, target)
+
+    monkeypatch.setattr(backup_copy, "_same", gzipped_meanwhile)
+    dest = tmp_path / "onedrive"
+    dest.mkdir()
+
+    result = copy_off_machine(dest, sources, keep_count=2)
+
+    assert result.problems == []
+    assert "wal/000000010000000000000002" not in result.copied
+    assert not (dest / "wal" / "000000010000000000000002").exists()
 
 
 def test_a_dump_that_does_not_match_its_manifest_is_not_left_in_the_folder(tmp_path):
