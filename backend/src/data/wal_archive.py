@@ -3,7 +3,8 @@ the database can be brought back to any moment, not only to last night's dump.
 
 **What is archived.** With `archive_mode = on` (backend/scripts/container-entrypoint.sh writes it
 on every start) Postgres hands each finished 16 MB WAL segment to `scripts/archive-wal.sh`, which
-copies it into the archive volume under a temporary name and renames it. `archive_timeout = 300`
+gzips it into the archive volume (`<segment>.gz`) under a temporary name and renames it. Segments
+archived before December 2026 are plain; everything here reads both. `archive_timeout = 300`
 closes a segment at least every five minutes when anything was written, so at most about five
 minutes of changes exist only in the database.
 
@@ -42,7 +43,8 @@ logger = structlog.get_logger(__name__)
 
 SEGMENT_BYTES = 16 * 1024 * 1024
 SEGMENTS_PER_XLOGID = 0x100000000 // SEGMENT_BYTES
-_SEGMENT_NAME = re.compile(r"^[0-9A-F]{24}$")
+_SEGMENT_NAME = re.compile(r"^[0-9A-F]{24}(\.gz)?$")
+GZ_SUFFIX = ".gz"
 _BACKUP_HISTORY = re.compile(r"^[0-9A-F]{24}\.[0-9A-F]{8}\.backup$")
 BASE_PREFIX = "base-"
 PARTIAL_SUFFIX = ".partial"
@@ -67,7 +69,17 @@ def segment_name(timeline: int, lsn: int) -> str:
 
 
 def is_segment(name: str) -> bool:
+    """A WAL segment's file name, gzipped (`<name>.gz`) or plain."""
     return bool(_SEGMENT_NAME.match(name))
+
+
+def restore_command(archive: Path | str) -> str:
+    """Postgres's restore_command for this archive: a gzipped segment is unpacked, anything else
+    (a plain segment from before compression, a timeline history file) is copied."""
+    return (
+        f"if [ -f {archive}/%f{GZ_SUFFIX} ]; then gzip -dc {archive}/%f{GZ_SUFFIX} > %p; "
+        f"else cp {archive}/%f %p; fi"
+    )
 
 
 # ---- is the archive keeping up ----
@@ -429,8 +441,8 @@ def archive_span(archive: Path) -> ArchiveSpan:
     newest = segments[-1]
     return ArchiveSpan(
         segments=len(segments),
-        oldest=segments[0].name,
-        newest=newest.name,
+        oldest=segments[0].name[:24],
+        newest=newest.name[:24],
         newest_at=datetime.fromtimestamp(newest.stat().st_mtime, UTC),
         size_bytes=sum(e.stat().st_size for e in segments),
     )

@@ -24,13 +24,13 @@ ended count as waiting.
 Everything below runs inside the backend container and never touches the live database.
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr list
+docker exec TradingOS-2.0 python -m scripts.restore_pitr list
 ```
 
 prints the base backups and the span ("Restorable to any moment from ... to ... IST").
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "2026-12-05 14:32" --into /tmp/pitr
+docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "2026-12-05 14:32" --into /tmp/pitr
 ```
 
 `--to` is India time (or an ISO time with its own offset). It:
@@ -54,7 +54,7 @@ that outlives the container, then swap it in with the backend stopped:
 
 1. Back up what is there now (Settings > Back up now, if it still runs).
 2. Restore onto the backups volume:
-   `docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "..." --into /app/backups/pitr-restore`
+   `docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "..." --into /app/backups/pitr-restore`
 3. Stop the console and the backend: `docker compose stop frontend backend`.
 4. With a one-off container on the two volumes, keep the old cluster aside, put the restored one in its place, and drop
    the lines `restore_pitr.py` added (its port, socket and archive settings):
@@ -83,7 +83,7 @@ that outlives the container, then swap it in with the backend stopped:
 The command for the second:
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "2026-12-05 15:50" --into /tmp/pitr-drill
+docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "2026-12-05 15:50" --into /tmp/pitr-drill
 ```
 
 ## What is not covered

@@ -70,9 +70,8 @@ def test_a_frontend_change_skips_the_backend_and_the_mutation_jobs():
         "lib/permissions.generated.json",
         "docker-compose.yml",
         "docker-compose.postgres-port.yml",
-        "observability/alertmanager/alertmanager.yml",
-        "observability/prometheus/alert_rules.yml",
-        "Dockerfile.allinone",
+        "docker-compose.proxy.yml",
+        "Dockerfile",
     ],
 )
 def test_a_change_to_a_file_the_backend_tests_read_runs_the_backend(path):

@@ -13,7 +13,7 @@ and the restore checks itself.
 | Where | the `tradingos-2.0_backups` volume, mounted at `/app/backups` in the backend container. A volume of its own, apart from `tradingos-2.0_pgdata`, so rebuilding or losing the database volume does not take the backups with it. |
 | Kept | the newest 7 (`POSTGRES_BACKUP_KEEP_COUNT`) and any younger than 14 days (`POSTGRES_BACKUP_RETENTION_DAYS`). The newest complete backup is never removed. A dump with no manifest is an unfinished backup: it is listed as not usable and removed after a day. |
 | Checked | each backup is checked as it is made: SHA-256, size, and `pg_restore --list` of the finished file must agree with what was written. A backup that does not check out is not kept. |
-| If it fails | a critical engine alert (`The Postgres backup failed`) goes to the channels subscribed to Engine alerts, and clears itself, with a notice, the night a backup goes through. A night the machine slept through 22:45 is backed up when it wakes (up to 23 hours late, once however many nights were missed), and a night the backend was not running is made up about two minutes after it starts, when the newest backup is more than a day old. A night the job never ran at all cannot raise its own alert: Settings warns when the newest backup is more than 36 hours old (`BACKUP_STALE_AFTER_HOURS`), and Prometheus's `PostgresBackupStale` rule (critical; `LakeBackupStale` is a warning) sends the same through Alertmanager to the Engine-alerts channels. |
+| If it fails | a critical engine alert (`The Postgres backup failed`) goes to the channels subscribed to Engine alerts, and clears itself, with a notice, the night a backup goes through. A night the machine slept through 22:45 is backed up when it wakes (up to 23 hours late, once however many nights were missed), and a night the backend was not running is made up about two minutes after it starts, when the newest backup is more than a day old. A night the job never ran at all cannot raise its own alert: Settings warns when the newest backup is more than 36 hours old (`BACKUP_STALE_AFTER_HOURS`), and the app raises an engine alert (critical for the database, a warning for the data lake) to the Engine-alerts channels. |
 
 The files are readable by their owner only. **The dump holds the login signing keys and password hashes in plain
 text**: copy it as carefully as you would the keys.
@@ -22,7 +22,7 @@ Since 2026-12-04 the database can also be brought back to a moment, not only to 
 nightly base backup (`pitr-restore.md`). Every backup, the WAL archive, the agent-memory snapshots, the audit archive
 and the encrypted stores are copied every five minutes to OneDrive's TradingOS-backups (Settings > Operating values >
 Backups turns it on or off). Redis holds nothing that needs a backup (every key the backend writes is a cache or has a
-time limit), and Grafana is provisioned from the repository; Prometheus's own history is metrics only.
+time limit).
 
 ## What a backup does not hold, and what is lost with each thing
 
@@ -34,7 +34,7 @@ time limit), and Grafana is provisioned from the repository; Prometheus's own hi
 | the `backups` volume and the database together | all of it | nothing. This is why the newest dump should also live somewhere else (next section). |
 | the `audit_archive` volume | the independent copy of the audit chain. The database still has the chain; the archive is rebuilt from it, but the independent proof is gone. | none needed for operation; keep it with the dumps if you value the independent copy. |
 | `data_lake` and its backups | price history | refetch (the data lake has its own nightly backup). |
-| Redis, Qdrant, Prometheus, Grafana volumes | live price ticks, agent memory vectors, metrics history | not in this backup. Agent memory (Qdrant) has no backup yet. |
+| Redis (in the container), the Qdrant volume | live price ticks, agent memory vectors | not in this backup. Agent memory (Qdrant) has no backup yet. |
 
 ## Keep a copy somewhere else
 
@@ -42,14 +42,14 @@ The `backups` volume is on the same machine as the database. If the machine goes
 it regularly, to a place you would trust with the signing keys:
 
 ```bash
-docker cp TradingOS-2.0-Backend:/app/backups/. ./offsite-backups/
+docker cp TradingOS-2.0:/app/backups/. ./offsite-backups/
 ```
 
 ## Look at what you have
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres list
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres verify latest
+docker exec TradingOS-2.0 python -m scripts.restore_postgres list
+docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
 ```
 
 `list` shows each backup with its size, table and row counts, the audit log's tip and the schema revision, and marks
@@ -71,7 +71,7 @@ configured to use unless you add `--replace-live`.
 This is always safe, and it is how you find out what a backup holds:
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
+docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
 ```
 
 `--confirm` repeats the name: the target is dropped first. The output ends with what was checked:
@@ -82,14 +82,14 @@ docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore lat
 - the schema is brought up to the code's version with `alembic upgrade head` when the backup is older (`--no-migrate` skips it).
 
 If any check fails the tool says which and exits non-zero. Drop the check database when you are done:
-`docker exec TradingOS-2.0-Backend psql -U tradingos -d postgres -c "DROP DATABASE tradingos_check"`.
+`docker exec TradingOS-2.0 psql -U tradingos -d postgres -c "DROP DATABASE tradingos_check"`.
 
 ### The database is lost (new empty volume)
 
 1. Start the stack. A fresh `pgdata` volume is initialised with an empty, migrated `tradingos` database.
 2. Restore over it. The API's connections are terminated by the drop; restart the backend straight after.
    ```bash
-   docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore latest --into tradingos --confirm tradingos --replace-live
+   docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --into tradingos --confirm tradingos --replace-live
    docker compose restart backend
    ```
 3. Put `SECRETS_ENCRYPTION_KEY` back in `.env` **before** step 1, from your own copy, or enter the credentials again.
@@ -101,7 +101,7 @@ If any check fails the tool says which and exits non-zero. Drop the check databa
 Restore beside, check it, then point the stack at it. The current database stays untouched as the way back:
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore 20261101T171500Z --into tradingos_restored --confirm tradingos_restored
+docker exec TradingOS-2.0 python -m scripts.restore_postgres restore 20261101T171500Z --into tradingos_restored --confirm tradingos_restored
 # set POSTGRES_DB=tradingos_restored in .env, then
 docker compose up -d
 ```
@@ -120,7 +120,7 @@ audit trail doing its job: it records that history was lost, and when. It also r
 To start a consistent archive from the restored database, keep the old one as evidence and let a new one begin:
 
 ```bash
-docker exec TradingOS-2.0-Backend sh -c 'mv /app/audit_archive/audit_log.ndjson /app/audit_archive/audit_log.before-restore-$(date +%Y%m%d).ndjson'
+docker exec TradingOS-2.0 sh -c 'mv /app/audit_archive/audit_log.ndjson /app/audit_archive/audit_log.before-restore-$(date +%Y%m%d).ndjson'
 ```
 
 The next archival sweep (every five minutes) re-archives the database from its first entry. (If the file refuses to
@@ -139,8 +139,8 @@ A backup nobody has restored is a hope. Run this after a change to the schema or
 periodically on real data (see the operator pass in the phase plan):
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres verify latest
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
+docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
+docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
 ```
 
 ### Drill record

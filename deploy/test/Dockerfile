@@ -1,0 +1,61 @@
+# The one local test container (on demand): everything CI runs, on this machine, in one place.
+# Postgres, Redis, the backend's Python environment with its dev tools, the web app's node_modules and
+# Playwright's Chromium are baked in; the checkout is mounted read-only at /src and copied to /work
+# before every command (deploy/test/run.sh), so uncommitted changes are tested and a mutation run can
+# never touch the real files.
+#
+#   docker build -f deploy/test/Dockerfile -t tradingos-2.0-test .
+#   docker run --rm --name TradingOS-2.0-Test -v "$PWD:/src:ro" tradingos-2.0-test backend -n 4
+#
+# `--rm`: the container (and its throwaway database) is gone when the command finishes.
+# Commands: backend [pytest args] | lint | mutation <module> | web | e2e [playwright args] | shell.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PATH="/opt/venv/bin:/usr/lib/postgresql/16/bin:${PATH}" \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
+    PGDATA=/var/lib/postgresql/data
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        curl ca-certificates gnupg lsb-release redis-server rsync procps \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-16 \
+    && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && npm install -g corepack@latest && corepack enable \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- Backend: the same pins as CI (pip install -c requirements.txt ".[dev]") ----
+COPY backend/pyproject.toml backend/requirements.txt /opt/backend/
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat "$(python -c 'import pip._vendor.certifi as c; print(c.where())')" /run/secrets/extra_ca \
+            > /tmp/ca-bundle.pem && export PIP_CERT=/tmp/ca-bundle.pem; \
+    fi \
+    && python -m venv /opt/venv \
+    && python -c "import tomllib; p = tomllib.load(open('/opt/backend/pyproject.toml', 'rb'))['project']; print('\n'.join(p['dependencies'] + p['optional-dependencies']['dev']))" \
+        > /tmp/deps.txt \
+    && /opt/venv/bin/pip install -q -c /opt/backend/requirements.txt -r /tmp/deps.txt \
+    && rm -f /tmp/ca-bundle.pem
+
+# ---- Web app: node_modules where the copied checkout will be, and Chromium ----
+WORKDIR /work
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi \
+    && pnpm install --frozen-lockfile \
+    && pnpm exec playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY deploy/test/run.sh /usr/local/bin/tradingos-test
+RUN sed -i 's/\r$//' /usr/local/bin/tradingos-test && chmod +x /usr/local/bin/tradingos-test
+
+ENTRYPOINT ["/usr/local/bin/tradingos-test"]
+CMD ["backend"]

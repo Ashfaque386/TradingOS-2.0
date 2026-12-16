@@ -1,24 +1,19 @@
 """System Vitals tests (Phase 17 real-world testing pass): each of the
 three genuinely different metric kinds src.observability.vitals reads --
-host gauges, a Redis day-bucket for LLM token usage, and a Prometheus
-HTTP-API-queried latency percentile -- gets exercised against something
-real (real psutil, a real Redis instance, a real httpx round-trip against
-a mocked transport), never a fake in-process stand-in for the thing being
-tested.
+host gauges, a Redis day-bucket for LLM token usage, and the order-dispatch
+latency the broker adapter records in this process -- gets exercised against
+something real (real psutil, a real Redis instance, the real recorder).
 """
 
 import json
 from datetime import date, datetime
 
-import httpx
-import pytest
-
 from src.core.config import get_settings
 from src.engine.paper_trading.market_hours import IST, next_market_event
+from src.observability import dispatch_latency
 from src.observability.vitals import (
     build_system_vitals,
     get_host_vitals,
-    get_order_dispatch_latency_percentiles,
     get_token_usage_today,
     record_token_usage_today,
 )
@@ -66,51 +61,35 @@ async def test_record_token_usage_today_is_a_noop_for_zero_or_negative_tokens(re
     assert await redis_client.get(key) is None
 
 
-async def test_get_order_dispatch_latency_percentiles_parses_a_real_prometheus_response():
-    def handler(request: httpx.Request) -> httpx.Response:
-        query = request.url.params["query"]
-        # The PromQL query itself multiplies by 1000 (seconds -> ms), so
-        # Prometheus's real response is already in milliseconds -- this
-        # mock returns the post-multiplication value, same as the real API.
-        value = "123" if "0.50" in query else "456"
-        return httpx.Response(
-            200,
-            json={
-                "status": "success",
-                "data": {
-                    "resultType": "vector",
-                    "result": [{"metric": {}, "value": [1700000000, value]}],
-                },
-            },
-        )
+def test_dispatch_latency_percentiles_cover_only_the_window():
+    dispatch_latency.reset()
+    for ms in (100, 120, 140, 160, 900):
+        dispatch_latency.record("upstox", ms / 1000, over_budget=ms > 500, now=1000.0)
+    dispatch_latency.record("upstox", 5.0, over_budget=True, now=600.0)  # 400 s earlier: outside
 
-    result = await get_order_dispatch_latency_percentiles(
-        base_url="http://prometheus.invalid", transport=httpx.MockTransport(handler)
-    )
-    assert result["order_dispatch_p50_ms"] == pytest.approx(123.0, abs=0.1)
-    assert result["order_dispatch_p95_ms"] == pytest.approx(456.0, abs=0.1)
+    assert dispatch_latency.percentiles_ms(now=1000.0) == {
+        "order_dispatch_p50_ms": 140.0,
+        "order_dispatch_p95_ms": 900.0,
+    }
+    assert dispatch_latency.over_budget_by_broker(now=1000.0) == {"upstox": 2}
+    assert dispatch_latency.over_budget_by_broker(now=1300.0) == {"upstox": 1}
+    dispatch_latency.reset()
 
 
-async def test_get_order_dispatch_latency_percentiles_handles_an_empty_window_honestly():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"status": "success", "data": {"resultType": "vector", "result": []}}
-        )
-
-    result = await get_order_dispatch_latency_percentiles(
-        base_url="http://prometheus.invalid", transport=httpx.MockTransport(handler)
-    )
-    assert result == {"order_dispatch_p50_ms": None, "order_dispatch_p95_ms": None}
+def test_no_order_sent_reports_no_latency_rather_than_zero():
+    dispatch_latency.reset()
+    assert dispatch_latency.percentiles_ms() == {
+        "order_dispatch_p50_ms": None,
+        "order_dispatch_p95_ms": None,
+    }
 
 
-async def test_get_order_dispatch_latency_percentiles_never_fabricates_a_value_when_unreachable():
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
-
-    result = await get_order_dispatch_latency_percentiles(
-        base_url="http://prometheus.invalid", transport=httpx.MockTransport(handler)
-    )
-    assert result == {"order_dispatch_p50_ms": None, "order_dispatch_p95_ms": None}
+def test_only_the_last_hour_is_kept():
+    dispatch_latency.reset()
+    dispatch_latency.record("kite", 0.1, over_budget=False, now=0.0)
+    dispatch_latency.record("kite", 0.1, over_budget=False, now=4000.0)
+    assert len(dispatch_latency._dispatches) == 1
+    dispatch_latency.reset()
 
 
 def test_next_market_event_before_open_returns_todays_open():
@@ -149,7 +128,6 @@ async def test_build_system_vitals_assembles_the_full_documented_shape(redis_cli
     payload = await build_system_vitals(
         redis=redis_client,
         token_usage_providers=["vitals-test-shape-provider"],
-        prometheus_base_url="http://prometheus.invalid",
         latency_budget_ms=settings.order_dispatch_latency_budget_ms,
         active_provider="anthropic",
         provider_health=[

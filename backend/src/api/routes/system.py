@@ -372,7 +372,6 @@ async def system_vitals_endpoint(
     payload = await build_system_vitals(
         redis=redis,
         token_usage_providers=[p.value for p in LlmProvider],
-        prometheus_base_url=settings.prometheus_url,
         latency_budget_ms=settings.order_dispatch_latency_budget_ms,
         active_provider=active_llm_provider(),
         provider_health=llm_provider_health_vitals(),

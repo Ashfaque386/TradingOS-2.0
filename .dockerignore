@@ -1,8 +1,5 @@
-# Frontend image build context (root Dockerfile). Keep the backend's own
-# Python source out of this image entirely.
-backend/
-docs/
-config/
+# What the build context leaves out (the root Dockerfile copies only what it names, but a
+# smaller context builds faster and keeps secrets and local data out of it).
 
 .git/
 .github/
@@ -25,4 +22,21 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+docs/
 README.md
+
+backend/.venv
+backend/**/__pycache__
+backend/**/*.pyc
+backend/data_lake
+backend/data_lake_backups
+backend/audit_archive
+backend/secrets
+backend/tests
+backend/.pytest_cache
+backend/.ruff_cache
+backend/*.egg-info
+e2e/
+playwright-report/
+test-results/
+.local/

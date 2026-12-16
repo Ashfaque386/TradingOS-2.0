@@ -64,7 +64,7 @@ test.describe('activity feed labels', () => {
 
   test('sign-ins and webhook deliveries are routine; everything else is not', () => {
     expect(isRoutineEvent({ entity_type: 'auth', action: 'POST /api/v1/auth/login' })).toBe(true)
-    expect(isRoutineEvent({ entity_type: 'webhooks', action: 'POST /api/v1/webhooks/alertmanager' })).toBe(true)
+    expect(isRoutineEvent({ entity_type: 'webhooks', action: 'POST /api/v1/webhooks/telegram' })).toBe(true)
     expect(isRoutineEvent({ entity_type: null, action: 'POST /api/v1/auth/logout' })).toBe(true)
     expect(isRoutineEvent({ entity_type: 'kill-switch', action: 'POST /api/v1/kill-switch/{mode}/reset' })).toBe(false)
     expect(isRoutineEvent({ entity_type: 'user', action: 'auth.account_locked' })).toBe(false)
@@ -72,8 +72,8 @@ test.describe('activity feed labels', () => {
 
   test('a row names the entity in the console words', () => {
     expect(
-      describeEvent({ actor: 'alertmanager', action: 'POST /api/v1/webhooks/alertmanager', entity_type: 'webhooks', entity_id: null }),
-    ).toBe('alertmanager · POST /api/v1/webhooks/alertmanager Webhooks')
+      describeEvent({ actor: 'webhook:telegram', action: 'POST /api/v1/webhooks/telegram', entity_type: 'webhooks', entity_id: null }),
+    ).toBe('webhook:telegram · POST /api/v1/webhooks/telegram Webhooks')
     expect(
       describeEvent({ actor: 'startup', action: 'agent_gateway.config_applied', entity_type: 'agent_config_version', entity_id: '502' }),
     ).toBe('startup · agent_gateway.config_applied Agent Gateway 502')

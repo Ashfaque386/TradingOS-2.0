@@ -3,7 +3,6 @@ page asking an expired broker for its margin on every load, and webhook deliveri
 written to the audit trail as "anonymous"."""
 
 import asyncio
-import json
 import uuid
 
 import pytest
@@ -13,11 +12,9 @@ from sqlalchemy import select
 import src.api.routes.portfolio as portfolio_routes
 from src.audit.service import write_audit_entry
 from src.brokers.base import BrokerAuthError, MarginInfo
-from src.core.config import get_settings
 from src.core.roles import Role
 from src.main import app
 from src.models.audit_log import AuditLog
-from src.notifications.alertmanager_token import ensure_token
 from src.observability.audit_middleware import AuditLoggingMiddleware
 from src.observability.request_metrics import UNMATCHED_ROUTE
 
@@ -164,8 +161,8 @@ def test_a_named_actor_wins_over_a_signed_in_user_and_anonymous_is_the_last_reso
         email = "someone@example.com"
 
     actor = AuditLoggingMiddleware._extract_actor
-    both = {"state": {"audit_actor": "alertmanager", "current_user": _User()}}
-    assert actor(both) == "alertmanager"
+    both = {"state": {"audit_actor": "webhook:telegram", "current_user": _User()}}
+    assert actor(both) == "webhook:telegram"
     assert actor({"state": {"current_user": _User()}}) == "someone@example.com"
     assert actor({"state": {}}) == "anonymous"
 
@@ -180,27 +177,6 @@ async def _newest_audit_row(db_session_factory, action: str) -> AuditLog:
                 .limit(1)
             )
         ).scalar_one()
-
-
-async def test_an_alertmanager_delivery_is_recorded_as_alertmanager(
-    client, db_session_factory, tmp_path, monkeypatch
-):
-    path = tmp_path / "alertmanager_token" / "webhook_token"
-    monkeypatch.setenv("ALERTMANAGER_TOKEN_PATH", str(path))
-    get_settings.cache_clear()
-    try:
-        token = ensure_token(path)
-        response = await client.post(
-            "/api/v1/webhooks/alertmanager",
-            content=json.dumps({"version": "4", "status": "resolved", "alerts": []}),
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        )
-    finally:
-        get_settings.cache_clear()
-
-    assert response.status_code == 200
-    row = await _newest_audit_row(db_session_factory, "POST /api/v1/webhooks/alertmanager")
-    assert row.actor == "alertmanager"
 
 
 async def test_a_sign_in_is_recorded_under_the_account_that_signed_in(

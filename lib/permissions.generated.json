@@ -155,7 +155,7 @@
     "RiskManager",
     "SystemAdministrator"
   ],
-  "GET /api/v1/engine-alerts/alertmanager": [
+  "GET /api/v1/engine-alerts/test": [
     "PortfolioManager",
     "ReadOnlyAuditor",
     "RiskManager",
@@ -606,7 +606,7 @@
     "RiskManager",
     "SystemAdministrator"
   ],
-  "POST /api/v1/engine-alerts/alertmanager/test": [
+  "POST /api/v1/engine-alerts/test": [
     "SystemAdministrator"
   ],
   "POST /api/v1/gateway/config/validate": [

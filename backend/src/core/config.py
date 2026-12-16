@@ -260,19 +260,6 @@ class Settings(BaseSettings):
     # finds the same file wherever it was started.
     nse_holidays_path: str = "config/nse_holidays.json"
 
-    # Phase 17 real-world testing pass: base URL for Prometheus's own HTTP
-    # query API (GET {prometheus_url}/api/v1/query), used by
-    # src.observability.vitals to compute a real trailing-window
-    # order-dispatch-latency percentile (histogram_quantile over
-    # rate(...)) at request time -- the same query Grafana itself would
-    # run, not a client-side re-derivation from raw bucket samples.
-    # Defaults to localhost for local `uvicorn` dev, same convention as
-    # redis_url above; docker-compose.yml overrides this to the
-    # `prometheus` service's in-network hostname for the container. If
-    # Prometheus is unreachable, the vitals endpoint reports both
-    # percentiles as `None` rather than a fabricated number.
-    prometheus_url: str = "http://localhost:9090"
-
     # Phase 8 (Build Spec §3, §13, §20): encrypted local broker-credentials
     # store -- Vault is intentionally dropped for 2.0's self-hosted,
     # single-operator scale (see the Build Spec's Technology Stack table).
@@ -380,14 +367,6 @@ class Settings(BaseSettings):
     # only once it has lasted this long, so a price that is late for one poll does not message
     # anyone; a critical one (a position nobody is watching) is announced at once.
     engine_alert_confirm_seconds: float = 120.0
-    # Alertmanager (the compose service Prometheus sends its alerts to) posts them back to
-    # POST /api/v1/webhooks/alertmanager with a bearer token. The token is created on first boot
-    # in this file, on a volume only the backend writes and Alertmanager reads, kept apart from
-    # the encrypted stores. An empty path turns the webhook off (it then refuses every call).
-    alertmanager_token_path: str = "alertmanager_token/webhook_token"
-    # Where the backend asks whether Alertmanager is up (Settings shows the answer). Empty = not
-    # part of this deployment.
-    alertmanager_url: str = ""
 
 
 @lru_cache

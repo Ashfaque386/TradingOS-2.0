@@ -34,13 +34,13 @@ in the backend image, and an older image does not have it. Check, from the repos
 git log -1 --format='%h %cI' -- backend app components lib
 docker image inspect tradingos-2.0-backend:latest --format '{{.Created}}'
 docker image inspect tradingos-2.0-frontend:latest --format '{{.Created}}'
-docker exec TradingOS-2.0-Backend ls scripts/record_broker_quote.py
-docker exec TradingOS-2.0-Backend python -m alembic current
+docker exec TradingOS-2.0 ls scripts/record_broker_quote.py
+docker exec TradingOS-2.0 python -m alembic current
 ```
 
 The stack is current when both images were built **after** the commit on the first line (that time is IST, the image
 times are UTC, 5 hours 30 minutes apart), the script is listed, and alembic prints `(head)`. Do not use
-`docker inspect TradingOS-2.0-Backend --format '{{.Created}}'` for this: that is when the *container* was made, which
+`docker inspect TradingOS-2.0 --format '{{.Created}}'` for this: that is when the *container* was made, which
 changes on every recreate and says nothing about the code in it.
 
 **State on 2026-11-07.** In the morning the stack ran the 2 November build (Phase 9's slice 7b). It lacked the
@@ -61,9 +61,9 @@ pulled, a Dependabot pull request merged) before a session.
    press **Back up now** in Settings > System and backups, then check the newest file and copy it out:
 
    ```bash
-   docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres list
-   docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres verify latest
-   docker cp TradingOS-2.0-Backend:/app/backups/. ../offsite-backups/
+   docker exec TradingOS-2.0 python -m scripts.restore_postgres list
+   docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
+   docker cp TradingOS-2.0:/app/backups/. ../offsite-backups/
    ```
 
    `../offsite-backups/` is beside the repository, not in it: the folder is not git-ignored, and the dumps hold
@@ -148,7 +148,7 @@ Watch these, in the order they can fail.
 
 | Where | What to look for | If it is wrong |
 |---|---|---|
-| Backend logs (`docker logs -f TradingOS-2.0-Backend`) | `tick_source.selected` / `tick_source.serving_quotes` at the first cycle, naming the broker serving prices | no such line: no usable broker; recheck Part 1 |
+| Backend logs (`docker logs -f TradingOS-2.0`) | `tick_source.selected` / `tick_source.serving_quotes` at the first cycle, naming the broker serving prices | no such line: no usable broker; recheck Part 1 |
 | Paper Desk lane | a last price whose age stays under about 10 s; a freshness chip with the exchange stamp | an age above 120 s while open is flagged for attention; read the reason on the lane |
 | Paper Desk > Needs attention | empty, or only what is true | any critical item (an open position nobody is watching) is real, act on it |
 | Logs | `order_waiting_for_depth` | the order waits for a fresh book; a few at the open are normal; a stream of them means depth is not arriving |
@@ -176,16 +176,10 @@ was closed:
 
 ## Part 4: the numbers (after 15:30)
 
-Open Grafana (`http://localhost:3001`, user `admin`; change the password if you have not) > **TradingOS 2.0 -
-Overview**. Set the range to today. Read off:
-
-| Panel | Write down | What it decides |
-|---|---|---|
-| Paper ticks: age when drained / time to decision | p50 and p95 of both | whether `PAPER_TICK_MAX_AGE_SECONDS=20` is right. p95 near 20 s means the limit will drop real ticks; p95 around 8 s is the polling design working |
-| Batched quote call duration, by broker / outcome | p95 per broker; the share of calls that are not `ok` | whether one batched call per cycle is cheap enough to poll faster |
-| Exchange-stamped quote lag, by broker | p50 and p95 per broker | how stale an exchange stamp is in practice; the basis for `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` |
-| Ticks skipped as stale / quotes with no usable exchange stamp | totals | stale skips should be near zero; "no usable stamp" is expected for Upstox until Part 5 |
-| Order dispatch latency by broker | nothing yet | empty is correct without live orders |
+*Since 16 December 2026 the app runs as one container, without Prometheus or Grafana.* The order-dispatch
+latency (p50 and p95 over the last five minutes, against its budget) is on the System vitals panel, and slow
+orders raise an engine alert. The tick-age and quote-call panels this part used to read belonged to the older
+Paper Desk pipeline, which was removed on 15 December 2026.
 
 **Decisions the numbers feed:**
 
@@ -196,7 +190,7 @@ Overview**. Set the range to today. Read off:
   old stamp, so a guess could refuse good quotes. Choose a value comfortably above the p95 lag of a liquid
   stock (a first choice: p95 × 2, rounded up, and not below 60). Put it in `.env`, then recreate the backend so the
   container sees it (`docker-compose.yml` forwards it), with the same `API_HOST_PORT` you started the stack with
-  (`API_HOST_PORT=8001 docker compose up -d backend`). A stamp from an earlier IST date is refused regardless of
+  (`API_HOST_PORT=8001 docker compose up -d app`). A stamp from an earlier IST date is refused regardless of
   this setting.
 - If `PAPER_TICK_MAX_AGE_SECONDS` should change, set it the same way.
 
@@ -208,15 +202,15 @@ the staleness guard fails open there. Two real answers settle it. They hold no c
 With Upstox connected, in the backend container:
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.record_broker_quote /tmp/upstox-open.json INFY RELIANCE
+docker exec TradingOS-2.0 python -m scripts.record_broker_quote /tmp/upstox-open.json INFY RELIANCE
 ```
 
 Run it **once while the market is open** (for example 11:00 IST) and **again after the close** (about 15:45 IST) as
 `/tmp/upstox-close.json`. Copy them out and keep them:
 
 ```bash
-docker cp TradingOS-2.0-Backend:/tmp/upstox-open.json .
-docker cp TradingOS-2.0-Backend:/tmp/upstox-close.json .
+docker cp TradingOS-2.0:/tmp/upstox-open.json .
+docker cp TradingOS-2.0:/tmp/upstox-close.json .
 ```
 
 Each file has `captured_at_utc`, `nse_session_open`, and per symbol the untouched response. What to look at: the
@@ -249,7 +243,7 @@ but which broker is right is unknown. To settle it:
 
 1. Find an INFY corporate action in the last year (a bonus, split or large dividend) and its ex-date from NSE.
 2. Fetch INFY daily bars across it from both brokers (Zerodha's historical data and Upstox's historical candles; the
-   adapters' `get_historical_candles` do this: `docker exec -it TradingOS-2.0-Backend python` and call it for each
+   adapters' `get_historical_candles` do this: `docker exec -it TradingOS-2.0 python` and call it for each
    adapter built from the stored credentials).
 3. Compare each broker's series, before and after the ex-date, with NSE's published (unadjusted) close and a
    hand adjustment by the action's ratio. Note which one matches NSE and where the other departs.
@@ -276,9 +270,9 @@ separate, deliberate decision with its own checklist.
 A backup nobody has restored is a hope. After the first nightly backup (or **Back up now**):
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres verify latest
-docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
-docker exec TradingOS-2.0-Backend psql -U tradingos -d postgres -c "DROP DATABASE tradingos_check"
+docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
+docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --into tradingos_check --confirm tradingos_check
+docker exec TradingOS-2.0 psql -U tradingos -d postgres -c "DROP DATABASE tradingos_check"
 ```
 
 The restore prints its checks: row counts equal the manifest's, the audit chain verifies, the append-only trigger is
@@ -290,9 +284,9 @@ The restore to a moment (WAL archive) has its own drill, which reads the live da
 directory (`docs/runbooks/pitr-restore.md`, where its record is):
 
 ```bash
-docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr list
-docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr restore --to "<a moment in the span list printed>" --into /tmp/pitr-drill
-docker exec TradingOS-2.0-Backend rm -rf /tmp/pitr-drill
+docker exec TradingOS-2.0 python -m scripts.restore_pitr list
+docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "<a moment in the span list printed>" --into /tmp/pitr-drill
+docker exec TradingOS-2.0 rm -rf /tmp/pitr-drill
 ```
 
 It was run on the live data on 2026-12-05 (to 15:50 IST, 20 s, every check passing).

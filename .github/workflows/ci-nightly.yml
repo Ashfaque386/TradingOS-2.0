@@ -120,20 +120,6 @@ jobs:
       - name: Make repo-root config reachable at backend/config
         run: cp -r config backend/config
 
-      # ubuntu-24.04 (pinned, see the top of this file) restricts unprivileged
-      # user namespaces via AppArmor by default
-      # (kernel.apparmor_restrict_unprivileged_userns=1). The strategy
-      # sandbox (src/engine/sandbox/process_runtime.py) creates its network
-      # namespace with `unshare --user --map-root-user --net` specifically
-      # so it needs no added capability -- deploy/seccomp/backend.json is
-      # the Docker-container counterpart of this same fix -- but pytest
-      # runs as a bare process here, not inside that image, so it's this
-      # kernel restriction (not Docker's seccomp) that has to be lifted.
-      # Confirmed live: every test in test_strategies_api.py and
-      # test_engine_sandbox.py that exercises the real sandbox fails with
-      # "unshare: unshare failed: Operation not permitted" without this.
-      - name: Allow unprivileged user namespaces (needed by the strategy sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: pytest (with coverage)
         working-directory: backend
@@ -228,20 +214,12 @@ jobs:
       shard: ${{ matrix.shard }}
       label: shard-${{ strategy.job-index }}
 
-  # Docker images (docs/phase20-old-vs-new-comparison.md item 30). Every nightly run
-  # builds both images, so a broken Dockerfile fails here rather than the next
-  # time someone runs `docker compose build`. A run that passed the whole browser
-  # suite publishes them to GHCR: `latest` and sha-<short> from the nightly run on
-  # main, and versioned tags for a `v*` tag.
-  #
-  # Published: the backend image (Postgres + API, host-agnostic) and the
-  # all-in-one image (frontend + backend + Postgres + Redis + nginx behind
-  # one port; Dockerfile.allinone bakes an EMPTY NEXT_PUBLIC_API_URL on
-  # purpose so the same image works on any host). NOT published: the root
-  # frontend-only image -- it inlines NEXT_PUBLIC_API_URL at build time
-  # (default http://localhost:8000), so a registry copy would only ever work
-  # for someone running the backend on localhost:8000; build that one locally
-  # (`docker compose build frontend`) with the URL you actually need.
+  # The Docker image (the root Dockerfile: the web app, API, Postgres, Redis, Qdrant and nginx in one
+  # container). Every nightly run builds it, so a broken Dockerfile fails here rather than the next
+  # time someone rebuilds the stack. A run that passed the whole browser suite publishes it to GHCR:
+  # `latest` and sha-<short> from the nightly run on main, and versioned tags for a `v*` tag. It is
+  # built with an EMPTY NEXT_PUBLIC_API_URL (the Dockerfile's default), so the published image
+  # serves the web app and the API on one origin behind its nginx, on any host.
   images:
     name: Docker image (${{ matrix.image.name }})
     # Published only after the whole browser suite passed on the same commit.
@@ -254,12 +232,9 @@ jobs:
       fail-fast: false
       matrix:
         image:
-          - name: backend
-            context: ./backend
-            file: ./backend/Dockerfile
-          - name: allinone
+          - name: app
             context: .
-            file: ./Dockerfile.allinone
+            file: ./Dockerfile
 
     steps:
       - uses: actions/checkout@v7
@@ -306,7 +281,7 @@ jobs:
           load: true
           push: false
           tags: scan-${{ matrix.image.name }}:ci
-          # A new value each run rebuilds the apt layer (APT_REFRESH in the Dockerfiles), so the scan reads
+          # A new value each run rebuilds the apt layer (APT_REFRESH in the Dockerfile), so the scan reads
           # today's Debian packages; the publishing build below passes the same value and reuses the layer.
           build-args: APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=${{ matrix.image.name }}

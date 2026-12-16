@@ -3,9 +3,7 @@ config/CLI-mutation surface is the same single backend FastAPI app the
 Console (frontend) talks to (src/api/routes/gateway.py, RBAC-gated
 SystemAdministrator-only per tests/test_rbac.py's sweep) -- so the network
 exposure that actually matters is docker-compose.yml's host-port
-publishing for the backend and frontend services (and, for the same
-"don't expose an unauthenticated or weakly-authenticated surface to the
-whole network by default" reasoning, Prometheus and Grafana too).
+publishing of the one app container: the web app and the API.
 
 Docker Compose's short port syntax `"HOST_PORT:CONTAINER_PORT"` binds the
 host-side listener to 0.0.0.0 (every interface on the host) unless a host
@@ -13,7 +11,7 @@ IP is given explicitly (`"HOST_IP:HOST_PORT:CONTAINER_PORT"`) -- an easy
 thing to lose in a future edit, since the file still "looks the same" and
 still works for the default (same-machine) use case either way. This test
 reads the real docker-compose.yml at the repo root and fails if any of
-these four services' published ports are ever missing the
+these published ports are ever missing the
 `${BIND_HOST:-127.0.0.1}:` host-IP prefix, or if a literal `0.0.0.0` shows
 up anywhere in the file.
 """
@@ -34,10 +32,8 @@ REQUIRED_BIND_PREFIX = '"${BIND_HOST:-127.0.0.1}:'
 # (service key as it appears in docker-compose.yml, the env var naming its
 # host port) -- used only to build a readable failure message.
 _GATEWAY_SURFACE_SERVICES = {
-    "backend": "API_HOST_PORT",
-    "frontend": "FRONTEND_HOST_PORT",
-    "prometheus": "PROMETHEUS_HOST_PORT",
-    "grafana": "GRAFANA_HOST_PORT",
+    "app (API)": "API_HOST_PORT",
+    "app (web app)": "FRONTEND_HOST_PORT",
 }
 
 
@@ -99,12 +95,12 @@ def test_no_hardcoded_0_0_0_0_in_any_ports_mapping():
     )
 
 
-# Opt-in override that publishes the backend's embedded Postgres. It used
+# Opt-in override that publishes the app container's Postgres. It used
 # to be a `"${POSTGRES_HOST_PORT:+$POSTGRES_HOST_PORT:}5432"` entry in
 # docker-compose.yml itself, documented as "publishes nothing" when unset
 # -- but a bare "5432" publishes on a random host port bound to 0.0.0.0
 # (seen live: `0.0.0.0:53790->5432`). The checks above missed it: they
-# only looked at entries naming the four known *_HOST_PORT variables.
+# only looked at entries naming the known *_HOST_PORT variables.
 POSTGRES_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.postgres-port.yml"
 # Opt-in override: the HTTPS proxy (Caddy) for reaching the stack from another device.
 PROXY_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.proxy.yml"
@@ -153,7 +149,7 @@ def test_postgres_override_is_loopback_with_an_overridable_host_port():
 
 
 def test_the_proxy_override_trusts_only_its_own_proxy_and_serves_one_origin():
-    """The backend believes X-Forwarded-For/-Proto from the proxy's fixed address and nothing
+    """The app believes X-Forwarded-For/-Proto from the proxy's fixed address and nothing
     else, sends HSTS behind it, and the console is built to call the API on its own origin."""
     import ipaddress
 
@@ -169,11 +165,11 @@ def test_the_proxy_override_trusts_only_its_own_proxy_and_serves_one_origin():
         and "latest" not in services["proxy"]["image"]
     )
     assert ipaddress.ip_address(proxy_address) in ipaddress.ip_network(subnet)
-    assert services["backend"]["environment"]["TRUSTED_PROXIES"] == proxy_address
-    assert services["backend"]["environment"]["HSTS_ENABLED"] == "true"
-    assert services["frontend"]["build"]["args"] == {
+    assert services["app"]["environment"]["TRUSTED_PROXIES"] == proxy_address
+    assert services["app"]["environment"]["HSTS_ENABLED"] == "true"
+    assert services["app"]["build"]["args"] == {
         "NEXT_PUBLIC_API_URL": "",
         "NEXT_PUBLIC_WS_URL": "",
     }
     caddyfile = (COMPOSE_PATH.parent / "deploy" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
-    assert "tls internal" in caddyfile and "reverse_proxy backend:8000" in caddyfile
+    assert "tls internal" in caddyfile and "reverse_proxy app:8000" in caddyfile

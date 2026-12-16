@@ -1,16 +1,15 @@
 import { expect, test } from '@playwright/test'
 import {
   alertFacts,
-  alertmanagerSummary,
   chipLabel,
-  directDeliverySummary,
+  engineChannelsSummary,
   formatDuration,
   splitAlerts,
   testAlertSummary,
 } from '../lib/engine-alerts'
-import type { AlertmanagerStatus, EngineAlert } from '../lib/api'
+import type { EngineAlert, TestAlertStatus } from '../lib/api'
 
-// The wording of the engine-alert panel, the top-bar count and Settings' Alertmanager line.
+// The wording of the engine-alert panel, the top-bar count and Settings' engine alert line.
 // No browser, no backend: each case states the answer worked out by hand.
 
 function alert(overrides: Partial<EngineAlert> = {}): EngineAlert {
@@ -110,51 +109,29 @@ test.describe('the count in the top bar', () => {
   })
 })
 
-test.describe('the Alertmanager line in Settings', () => {
-  const status = (overrides: Partial<AlertmanagerStatus> = {}): AlertmanagerStatus => ({
-    configured: true, reachable: true, detail: 'Alertmanager is up.', token_ready: true, last_alert_received_at: null,
-    direct_channels: [], last_test_delivered_at: null, ...overrides,
+test.describe('the engine alert line in Settings', () => {
+  const status = (overrides: Partial<TestAlertStatus> = {}): TestAlertStatus => ({
+    engine_channels: [], last_test_delivered_at: null, ...overrides,
   })
 
-  test('a deployment without one says Prometheus alerts do not reach the channels', () => {
-    expect(alertmanagerSummary(status({ configured: false, reachable: null }))).toEqual({
-      tone: 'off',
-      text: 'This deployment has no Alertmanager, so Prometheus alerts do not reach your channels.',
-    })
+  test('no channel taking engine alerts is a warning that says how to fix it', () => {
+    const line = engineChannelsSummary(status())
+    expect(line.tone).toBe('warn')
+    expect(line.text).toContain('No channel takes engine alerts')
   })
 
-  test('one that cannot be reached is a warning with the reason', () => {
-    expect(alertmanagerSummary(status({ reachable: false, detail: 'Could not reach Alertmanager: ConnectError' }))).toEqual({
-      tone: 'warn',
-      text: 'Could not reach Alertmanager: ConnectError Prometheus alerts are not reaching your channels.',
-    })
-  })
-
-  test('one that is up with no token is a warning', () => {
-    expect(alertmanagerSummary(status({ token_ready: false })).tone).toBe('warn')
-  })
-
-  test('one that is up and has never delivered says so; one that has says when', () => {
-    expect(alertmanagerSummary(status())).toEqual({ tone: 'ok', text: 'Alertmanager is up. No alert has come through it yet.' })
-    const done = alertmanagerSummary(status({ last_alert_received_at: '2026-11-02T04:20:00Z' }))
-    expect(done.tone).toBe('ok')
-    expect(done.text).toMatch(/^Alertmanager is up\. The last alert came through at /)
-  })
-
-  test('the backend being down reaches only the channels Alertmanager posts to directly', () => {
-    expect(directDeliverySummary(status({ configured: false })).tone).toBe('off')
-    expect(directDeliverySummary(status()).tone).toBe('warn')
-    expect(directDeliverySummary(status({ direct_channels: ['discord'] }))).toEqual({
+  test('the channels that take them are named', () => {
+    expect(engineChannelsSummary(status({ engine_channels: ['discord'] }))).toEqual({
       tone: 'ok',
-      text: 'If the backend is down, Alertmanager tells Discord directly.',
+      text: 'Engine alerts go to Discord.',
     })
-    expect(directDeliverySummary(status({ direct_channels: ['discord', 'slack', 'telegram'] })).text).toBe(
-      'If the backend is down, Alertmanager tells Discord, Slack and Telegram directly.',
+    expect(engineChannelsSummary(status({ engine_channels: ['discord', 'slack', 'telegram'] })).text).toBe(
+      'Engine alerts go to Discord, Slack and Telegram.',
     )
   })
 
-  test('a test alert that came back says when, in India time', () => {
-    expect(testAlertSummary(status())).toBe('No test alert has made the round trip yet.')
+  test('a test alert that went out says when, in India time', () => {
+    expect(testAlertSummary(status())).toBe('No test alert has been sent yet.')
     expect(testAlertSummary(status({ last_test_delivered_at: '2026-12-04T06:00:00Z' }))).toBe(
       'The last test alert went out on 04 Dec 2026, 11:30:00 IST.',
     )

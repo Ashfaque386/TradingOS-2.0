@@ -403,14 +403,23 @@ def backup_catch_up(
     return asyncio.create_task(_catch_up(session_factory, root, database_url, delay_seconds))
 
 
+STALE_ALERT_PREFIX = "backup:stale:"
+_STALE_TITLES = {
+    "postgres": ("critical", "No recent database backup"),
+    "lake": ("warning", "No recent data lake backup"),
+}
+
+
 def update_backup_gauges(
     postgres_root: Path, lake_root: Path, *, now: datetime | None = None
-) -> None:
-    """Sets the age and staleness gauges for both kinds of backup from what is on disk. With no
-    usable backup at all the system has gone without one for as long as this process has run, so a
-    fresh install is not called stale until it has been up for the limit."""
+) -> dict[str, float]:
+    """Sets the age and staleness gauges for both kinds of backup from what is on disk, and returns
+    the stale kinds with how many hours they have gone without one. With no usable backup at all
+    the system has gone without one for as long as this process has run, so a fresh install is not
+    called stale until it has been up for the limit."""
     moment = now or datetime.now(UTC)
     limit = get_settings().backup_stale_after_hours
+    stale: dict[str, float] = {}
     kinds = (("postgres", list_backups(postgres_root)), ("lake", list_lake_backups(lake_root)))
     for kind, infos in kinds:
         newest = next((info for info in infos if info.status == "ok"), None)
@@ -423,17 +432,61 @@ def update_backup_gauges(
         else:
             judged = max(0.0, (moment - newest.created_at).total_seconds())
             backup_newest_ok_age_seconds.labels(kind).set(judged)
-        backup_stale.labels(kind).set(1 if backup_is_stale(judged, limit) else 0)
+        is_stale = backup_is_stale(judged, limit)
+        backup_stale.labels(kind).set(1 if is_stale else 0)
+        if is_stale:
+            stale[kind] = judged / 3600
+    return stale
 
 
-async def _backup_gauge_loop(postgres_root: Path, lake_root: Path) -> None:
+def stale_backup_candidates(stale: dict[str, float]) -> list[AlertCandidate]:
+    """An engine alert per kind of backup that is overdue: the night it never ran (the machine was
+    off, the job stopped) raises nothing else, since a failed run raises its own alert."""
+    limit = get_settings().backup_stale_after_hours
+    candidates = []
+    for kind, hours in sorted(stale.items()):
+        severity, title = _STALE_TITLES[kind]
+        candidates.append(
+            AlertCandidate(
+                key=f"{STALE_ALERT_PREFIX}{kind}",
+                kind=f"{kind}_backup_stale",
+                severity=severity,  # type: ignore[arg-type]
+                title=title,
+                detail=(
+                    f"The newest good {kind} backup is {hours:.0f} hours old (the limit is "
+                    f"{limit:.0f}). Settings > Backups can take one now."
+                ),
+            )
+        )
+    return candidates
+
+
+async def _backup_gauge_loop(
+    postgres_root: Path,
+    lake_root: Path,
+    session_factory: async_sessionmaker[AsyncSession] | None,
+) -> None:
     while True:
         try:
-            await asyncio.to_thread(update_backup_gauges, postgres_root, lake_root)
+            stale = await asyncio.to_thread(update_backup_gauges, postgres_root, lake_root)
+            if session_factory is not None:
+                async with session_factory() as db:
+                    await sync_conditions_safely(
+                        db,
+                        source="event",
+                        prefix=STALE_ALERT_PREFIX,
+                        present=stale_backup_candidates(stale),
+                    )
         except Exception:  # noqa: BLE001 - a metrics update must never crash the loop
             logger.exception("pg_backup.gauge_update_failed")
         await asyncio.sleep(BACKUP_GAUGE_UPDATE_INTERVAL_SECONDS)
 
 
-def backup_gauge_updater(postgres_root: Path, lake_root: Path) -> asyncio.Task[None]:
-    return asyncio.create_task(_backup_gauge_loop(postgres_root, lake_root))
+def backup_gauge_updater(
+    postgres_root: Path,
+    lake_root: Path,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+) -> asyncio.Task[None]:
+    """Every five minutes: the backup age gauges, and (given a session factory) an engine alert
+    for each kind of backup that is overdue."""
+    return asyncio.create_task(_backup_gauge_loop(postgres_root, lake_root, session_factory))

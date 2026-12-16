@@ -19,13 +19,11 @@ since-process-start shape:
   days. The Prometheus counter is untouched and keeps serving
   Grafana/long-term monitoring unchanged; this is a second, small write
   path alongside it, not a replacement.
-- **Order-dispatch latency** is reported as a real rolling-window
-  percentile -- `histogram_quantile(0.50 / 0.95, rate(...[5m]))` queried
-  from Prometheus's own HTTP API at request time, the same query Grafana
-  itself would run -- reusing the existing
-  `tradingos_order_dispatch_latency_seconds` histogram
-  (src.brokers.resilient.ResilientBrokerAdapter already feeds it on every
-  real dispatch), never a second, parallel latency-tracking path.
+- **Order-dispatch latency** is the p50/p95 of the orders sent in the last
+  five minutes, from the record the broker adapter keeps in this process
+  (src.observability.dispatch_latency). It used to be queried from
+  Prometheus; the app runs without one since December 2026. Nothing sent
+  in the window reports both as `None`, never a fabricated `0.0`.
 
 IST, not UTC, is the calendar this module uses for "today" -- same
 convention Phase 16 Follow-up F's "today's realized P&L" established for
@@ -36,12 +34,12 @@ an Indian-markets operator, and the same `IST` zone
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx
 import psutil
 import structlog
 from redis.asyncio import Redis
 
 from src.engine.paper_trading.market_hours import IST, is_market_open_ist, next_market_event
+from src.observability import dispatch_latency
 
 logger = structlog.get_logger(__name__)
 
@@ -101,72 +99,17 @@ def get_host_vitals() -> dict[str, Any]:
     }
 
 
-def _parse_prometheus_scalar(payload: dict[str, Any]) -> float | None:
-    series = payload.get("data", {}).get("result", [])
-    if not series:
-        return None
-    raw_value = series[0].get("value", [None, None])[1]
-    try:
-        value = float(raw_value)
-    except (TypeError, ValueError):
-        return None
-    if value != value:  # NaN -- Prometheus returns this when a window has no samples
-        return None
-    return value
-
-
-async def get_order_dispatch_latency_percentiles(
-    *,
-    base_url: str,
-    window: str = "5m",
-    timeout: float = 3.0,
-    transport: httpx.AsyncBaseTransport | None = None,
-) -> dict[str, float | None]:
-    """Queries Prometheus's own `/api/v1/query` HTTP endpoint rather than
-    re-deriving a percentile client-side from raw histogram bucket
-    samples. Prometheus unreachable (not scraping yet, or -- as in this
-    sandbox -- genuinely Docker-Hub-pull-blocked, see docker-compose.yml)
-    reports both percentiles as `None`, never a fabricated `0.0` --
-    the same real-attempt-sandbox-blocked posture every other external
-    dependency in this codebase already uses."""
-    queries = {
-        "order_dispatch_p50_ms": (
-            "histogram_quantile(0.50, "
-            f"rate(tradingos_order_dispatch_latency_seconds_bucket[{window}])) * 1000"
-        ),
-        "order_dispatch_p95_ms": (
-            "histogram_quantile(0.95, "
-            f"rate(tradingos_order_dispatch_latency_seconds_bucket[{window}])) * 1000"
-        ),
-    }
-    result: dict[str, float | None] = dict.fromkeys(queries)
-    try:
-        async with httpx.AsyncClient(
-            base_url=base_url, transport=transport, timeout=timeout
-        ) as client:
-            for key, query in queries.items():
-                response = await client.get("/api/v1/query", params={"query": query})
-                response.raise_for_status()
-                value = _parse_prometheus_scalar(response.json())
-                result[key] = round(value, 2) if value is not None else None
-    except Exception as exc:  # noqa: BLE001 - Prometheus unreachable is an expected deployment state
-        logger.warning("vitals.prometheus_query_failed", error=str(exc))
-        result = dict.fromkeys(queries)
-    return result
-
-
 async def build_system_vitals(
     *,
     redis: Redis,
     token_usage_providers: list[str],
-    prometheus_base_url: str,
     latency_budget_ms: float,
     active_provider: str | None,
     provider_health: list[dict[str, Any]],
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     token_usage_today = await get_token_usage_today(redis, token_usage_providers)
-    latency = await get_order_dispatch_latency_percentiles(base_url=prometheus_base_url)
+    latency = dispatch_latency.percentiles_ms()
     return {
         "host": get_host_vitals(),
         "llm": {

@@ -250,7 +250,7 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         f"{SWEEP}::test_deleting_credentials_that_are_not_stored_is_a_404_and_not_audited",
     ),
     ("POST", "/notification-channels/{channel}/test"): (N, "sends a test message"),
-    ("POST", "/engine-alerts/alertmanager/test"): (N, "sends a test alert every time"),
+    ("POST", "/engine-alerts/test"): (N, "sends a test alert every time"),
     ("POST", "/notification-channels/telegram/detect-chat-id"): (N, "queries Telegram"),
     ("POST", "/risk-limits/stage"): (N, "stages a change"),
     ("POST", "/risk-limits/{change_id}/confirm"): (
@@ -281,7 +281,6 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/webhooks/telegram"): (N, "inbound webhook"),
     ("POST", "/webhooks/discord"): (N, "inbound webhook"),
     ("POST", "/webhooks/slack"): (N, "inbound webhook"),
-    ("POST", "/webhooks/alertmanager"): (N, "inbound webhook; the alert episode is its own record"),
 }
 
 

@@ -1,16 +1,15 @@
-"""GET /api/v1/engine-alerts and /engine-alerts/alertmanager (src.api.routes.engine_alerts)."""
+"""GET /api/v1/engine-alerts and the test alert (src.api.routes.engine_alerts)."""
 
 from datetime import UTC, datetime, timedelta
 
-import httpx
 import pytest
+from sqlalchemy import select
 
-from src.api.routes.engine_alerts import get_alertmanager_http_client
-from src.core.config import get_settings
+from src.api.routes import engine_alerts as engine_alerts_route
 from src.core.roles import Role
-from src.main import app
 from src.models.engine_alert_event import EngineAlertEvent
-from src.notifications.alertmanager_token import ensure_token
+from src.orchestration import engine_alerts
+from src.orchestration.engine_alerts import TEST_ALERT_NAME
 
 T0 = datetime(2026, 11, 2, 4, 0, tzinfo=UTC)
 
@@ -139,118 +138,59 @@ async def test_an_alert_is_described_in_full(client, make_user, db_session_facto
     assert alert["opened_at"].startswith("2026-11-02T04:00:00")
 
 
-# ---- the Alertmanager link ----
+# ---- the test alert ----
 
 
-def _alertmanager(monkeypatch, tmp_path, *, url="http://alertmanager:9093", transport=None):
-    path = tmp_path / "alertmanager_token" / "webhook_token"
-    monkeypatch.setenv("ALERTMANAGER_TOKEN_PATH", str(path))
-    monkeypatch.setenv("ALERTMANAGER_URL", url)
-    get_settings.cache_clear()
-    if transport is not None:
+@pytest.fixture
+def channels(monkeypatch):
+    """Which channels take engine alerts, and what was sent to them."""
+    configured: list[str] = ["telegram"]
+    sent: list[dict] = []
 
-        async def client_with_transport():
-            async with httpx.AsyncClient(transport=transport) as client:
-                yield client
+    async def fake_notify(level, *, title, body, details=None):
+        sent.append({"level": level, "title": title, "body": body})
 
-        app.dependency_overrides[get_alertmanager_http_client] = client_with_transport
-    return path
-
-
-@pytest.fixture(autouse=True)
-def _reset():
-    yield
-    app.dependency_overrides.pop(get_alertmanager_http_client, None)
-    get_settings.cache_clear()
+    monkeypatch.setattr(engine_alerts_route, "engine_alert_channels", lambda: list(configured))
+    monkeypatch.setattr(engine_alerts, "notify", fake_notify)
+    return configured, sent
 
 
-async def test_a_deployment_without_alertmanager_says_so(client, make_user, monkeypatch, tmp_path):
-    _alertmanager(monkeypatch, tmp_path, url="")
-    headers = await _login(client, make_user)
-
-    body = (await client.get("/api/v1/engine-alerts/alertmanager", headers=headers)).json()
-
-    assert body["configured"] is False
-    assert body["reachable"] is None
-    assert "ALERTMANAGER_URL" in body["detail"]
-
-
-async def test_alertmanager_up_with_a_token_and_a_recent_alert(
-    client, make_user, db_session_factory, monkeypatch, tmp_path
+async def test_the_test_alert_goes_through_the_engine_alert_path(
+    client, make_user, db_session_factory, channels
 ):
-    seen = []
+    configured, sent = channels
+    headers = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(str(request.url))
-        return httpx.Response(200, text="OK")
+    resp = await client.post("/api/v1/engine-alerts/test", headers=headers)
 
-    path = _alertmanager(monkeypatch, tmp_path, transport=httpx.MockTransport(handler))
-    ensure_token(path)
-    await _seed(
-        db_session_factory,
-        _event("alertmanager:a", minutes=0, source="alertmanager", resolved=True),
-        _event("alertmanager:b", minutes=20, source="alertmanager"),
-        _event("watcher-noise", minutes=90),
-    )
-    headers = await _login(client, make_user)
-
-    body = (await client.get("/api/v1/engine-alerts/alertmanager", headers=headers)).json()
-
-    assert seen == ["http://alertmanager:9093/-/healthy"]
-    assert body["configured"] is True
-    assert body["reachable"] is True
-    assert body["detail"] == "Alertmanager is up."
-    assert body["token_ready"] is True
-    # The newest one that came THROUGH Alertmanager, not the watcher's.
-    assert body["last_alert_received_at"].startswith("2026-11-02T04:20:00")
+    assert resp.status_code == 200
+    assert resp.json()["channels"] == ["telegram"]
+    assert [m["title"] for m in sent] == ["Test alert from Settings"]
+    async with db_session_factory() as db:
+        row = (
+            await db.execute(
+                select(EngineAlertEvent).where(EngineAlertEvent.kind == TEST_ALERT_NAME)
+            )
+        ).scalar_one()
+    assert row.notified_at is not None and row.resolved_at is not None
+    status_body = (await client.get("/api/v1/engine-alerts/test", headers=headers)).json()
+    assert status_body["engine_channels"] == ["telegram"]
+    assert status_body["last_test_delivered_at"] is not None
 
 
-async def test_alertmanager_that_cannot_be_reached_is_reported(
-    client, make_user, monkeypatch, tmp_path
-):
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
+async def test_with_no_channel_taking_engine_alerts_nothing_is_sent(client, make_user, channels):
+    configured, sent = channels
+    configured.clear()
+    headers = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR)
 
-    _alertmanager(monkeypatch, tmp_path, transport=httpx.MockTransport(refuse))
-    headers = await _login(client, make_user)
+    resp = await client.post("/api/v1/engine-alerts/test", headers=headers)
 
-    body = (await client.get("/api/v1/engine-alerts/alertmanager", headers=headers)).json()
-
-    assert body["configured"] is True
-    assert body["reachable"] is False
-    assert body["detail"] == "Could not reach Alertmanager: ConnectError"
-    assert body["token_ready"] is False
-    assert body["last_alert_received_at"] is None
+    assert resp.status_code == 409
+    assert sent == []
 
 
-async def test_alertmanager_answering_with_an_error_is_not_up(
-    client, make_user, monkeypatch, tmp_path
-):
-    _alertmanager(
-        monkeypatch, tmp_path, transport=httpx.MockTransport(lambda r: httpx.Response(503))
-    )
-    headers = await _login(client, make_user)
+async def test_only_an_administrator_sends_one(client, make_user, channels):
+    headers = await _login(client, make_user, Role.READ_ONLY_AUDITOR)
 
-    body = (await client.get("/api/v1/engine-alerts/alertmanager", headers=headers)).json()
-
-    assert body["reachable"] is False
-    assert body["detail"] == "Alertmanager answered 503."
-
-
-async def test_a_trailing_slash_in_the_address_does_not_double_up(
-    client, make_user, monkeypatch, tmp_path
-):
-    seen = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(str(request.url))
-        return httpx.Response(200)
-
-    _alertmanager(
-        monkeypatch, tmp_path, url="http://am:9093/", transport=httpx.MockTransport(handler)
-    )
-    headers = await _login(client, make_user)
-
-    await client.get("/api/v1/engine-alerts/alertmanager", headers=headers)
-
-    assert seen == ["http://am:9093/-/healthy"]
+    assert (await client.post("/api/v1/engine-alerts/test", headers=headers)).status_code == 403
+    assert (await client.get("/api/v1/engine-alerts/test", headers=headers)).status_code == 200

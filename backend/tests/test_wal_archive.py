@@ -7,7 +7,10 @@ The archive command, pg_basebackup and a real point-in-time restore were run end
 throwaway container built from the backend image (docs/runbooks/pitr-restore.md).
 """
 
+import gzip
 import json
+import os
+import subprocess
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +32,7 @@ from src.data.wal_archive import (
     parse_lsn,
     prune_base_backups,
     prune_wal,
+    restore_command,
     segment_end,
     segment_name,
     verify_base_backup,
@@ -201,6 +205,80 @@ def test_retention_keeps_the_newest_and_wal_goes_only_before_the_oldest_kept(tmp
         "0000000100000000000000B0",
         "0000000100000000000000C1",
     )
+
+
+def test_gzipped_segments_are_counted_pruned_and_named_without_the_suffix(tmp_path):
+    for name in (
+        "00000001000000000000009F",
+        "0000000100000000000000A0.gz",
+        "0000000100000000000000B0.gz",
+        "0000000100000000000000B1.gz.partial",
+        "00000002.history",
+    ):
+        (tmp_path / name).write_bytes(b"x")
+
+    gone = prune_wal(tmp_path, "0000000100000000000000B0")
+    span = archive_span(tmp_path)
+
+    assert gone == ["00000001000000000000009F", "0000000100000000000000A0.gz"]
+    assert (span.segments, span.oldest, span.newest) == (
+        1,
+        "0000000100000000000000B0",
+        "0000000100000000000000B0",
+    )
+
+
+def test_the_restore_command_unpacks_a_gzipped_segment_or_copies_a_plain_one(tmp_path):
+    archive, out = tmp_path / "archive", tmp_path / "out"
+    archive.mkdir()
+    out.mkdir()
+    (archive / "0000000100000000000000B0.gz").write_bytes(gzip.compress(b"zipped segment"))
+    (archive / "0000000100000000000000B1").write_bytes(b"plain segment")
+    (archive / "00000002.history").write_bytes(b"history")
+    command = restore_command(archive)
+
+    for name, expected in (
+        ("0000000100000000000000B0", b"zipped segment"),
+        ("0000000100000000000000B1", b"plain segment"),
+        ("00000002.history", b"history"),
+    ):
+        target = out / name
+        filled = command.replace("%f", name).replace("%p", str(target))
+        subprocess.run(["sh", "-c", filled], check=True)  # noqa: S603, S607
+        assert target.read_bytes() == expected
+
+    missing = command.replace("%f", "0000000100000000000000C0").replace("%p", str(out / "x"))
+    assert subprocess.run(["sh", "-c", missing], capture_output=True).returncode != 0  # noqa: S603, S607
+
+
+def test_the_archive_script_gzips_segments_and_accepts_the_same_one_twice(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "archive-wal.sh"
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    segment = tmp_path / "0000000100000000000000B0"
+    segment.write_bytes(b"\x00" * 4096 + b"changes")
+    history = tmp_path / "00000002.history"
+    history.write_bytes(b"history")
+    env = {**os.environ, "WAL_ARCHIVE_DIR": str(archive)}
+
+    def archive_it(path: Path) -> int:
+        return subprocess.run(  # noqa: S603, S607
+            ["sh", str(script), str(path), path.name], env=env, capture_output=True
+        ).returncode
+
+    assert archive_it(segment) == 0
+    assert archive_it(history) == 0
+    assert archive_it(segment) == 0  # Postgres retrying the same segment
+    assert sorted(p.name for p in archive.iterdir()) == [
+        "0000000100000000000000B0.gz",
+        "00000002.history",
+    ]
+    assert gzip.decompress((archive / "0000000100000000000000B0.gz").read_bytes()) == (
+        segment.read_bytes()
+    )
+
+    segment.write_bytes(b"different")
+    assert archive_it(segment) != 0
 
 
 def test_the_newest_base_backup_is_never_removed(tmp_path):

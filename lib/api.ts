@@ -1012,6 +1012,7 @@ export const detectTelegramChatId = (botToken: string) =>
   })
 
 // ---- Engine alerts: what the trading engine needed a person for ----
+/** `alertmanager`: raised by a Prometheus rule, before December 2026 (old rows only). */
 export type EngineAlertSource = 'watcher' | 'event' | 'alertmanager'
 export type EngineAlertSeverity = 'critical' | 'warning' | 'info'
 export type EngineAlert = {
@@ -1038,23 +1039,16 @@ export type EngineAlertList = {
 }
 export const listEngineAlerts = (state: 'open' | 'resolved' | 'all' = 'all', limit = 100) =>
   apiGet<EngineAlertList>(`/api/v1/engine-alerts?state=${state}&limit=${limit}`)
-export type AlertmanagerStatus = {
-  /** False when this deployment has no Alertmanager. */
-  configured: boolean
-  /** Null when it was not asked. */
-  reachable: boolean | null
-  detail: string
-  token_ready: boolean
-  last_alert_received_at: string | null
-  /** The channels an alert about the backend being down reaches straight from Alertmanager. */
-  direct_channels: string[]
-  /** Newest test alert that came back through the backend and was sent on. */
+export type TestAlertStatus = {
+  /** The channels set to receive engine alerts. */
+  engine_channels: string[]
+  /** When a test alert last went out to them. */
   last_test_delivered_at: string | null
 }
-export const getAlertmanagerStatus = () => apiGet<AlertmanagerStatus>('/api/v1/engine-alerts/alertmanager')
-export type AlertmanagerTest = { sent_at: string; resolves_at: string; direct_channels: string[] }
-/** Sends Alertmanager an alert that clears itself a minute later (SystemAdministrator). */
-export const sendTestAlert = () => apiPost<AlertmanagerTest>('/api/v1/engine-alerts/alertmanager/test')
+export const getTestAlertStatus = () => apiGet<TestAlertStatus>('/api/v1/engine-alerts/test')
+export type TestAlertSent = { sent_at: string; channels: string[] }
+/** Sends a test engine alert to the channels that take engine alerts (SystemAdministrator). */
+export const sendTestAlert = () => apiPost<TestAlertSent>('/api/v1/engine-alerts/test')
 
 export type RiskLimitChange = {
   id: string

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Cross-platform wrapper around `docker compose up`: if any of this
-// stack's four published host ports (backend/frontend/prometheus/grafana)
-// is already taken by something else on the machine, automatically bumps
+// stack's two published host ports (the API and the web app, both from the one
+// TradingOS-2.0 container) is already taken by something else on the machine, automatically bumps
 // that one port and retries -- no manual intervention needed. Run as
 // `pnpm docker:up` (extra args, e.g. `-d`, are passed through to
 // `docker compose up`).
@@ -29,35 +29,19 @@ const path = require('path')
 const SERVICES = [
   {
     key: 'backend',
-    containerName: 'TradingOS-2.0-Backend',
+    containerName: 'TradingOS-2.0',
     containerPort: 8000,
     envVar: 'API_HOST_PORT',
-    composeService: 'backend',
+    composeService: 'app',
     defaultPort: 8000,
   },
   {
     key: 'frontend',
-    containerName: 'TradingOS-2.0-Frontend',
+    containerName: 'TradingOS-2.0',
     containerPort: 3000,
     envVar: 'FRONTEND_HOST_PORT',
-    composeService: 'frontend',
+    composeService: 'app',
     defaultPort: 3000,
-  },
-  {
-    key: 'prometheus',
-    containerName: 'TradingOS-2.0-Prometheus',
-    containerPort: 9090,
-    envVar: 'PROMETHEUS_HOST_PORT',
-    composeService: 'prometheus',
-    defaultPort: 9090,
-  },
-  {
-    key: 'grafana',
-    containerName: 'TradingOS-2.0-Grafana',
-    containerPort: 3000,
-    envVar: 'GRAFANA_HOST_PORT',
-    composeService: 'grafana',
-    defaultPort: 3001,
   },
 ]
 
@@ -100,7 +84,10 @@ function runDockerComposeUp(ports, extraArgs) {
     // script bumps the backend to 8001 on a later run. --build makes
     // Compose re-evaluate build args every invocation; Docker's layer
     // cache keeps this cheap when nothing actually changed.
-    const args = extraArgs.includes('--build') ? extraArgs : ['--build', ...extraArgs]
+    let args = extraArgs.includes('--build') ? extraArgs : ['--build', ...extraArgs]
+    // Containers of services no longer in docker-compose.yml (the separate backend, frontend, Redis,
+    // Qdrant and monitoring containers before December 2026) are removed, not left running beside it.
+    if (!args.includes('--remove-orphans')) args = ['--remove-orphans', ...args]
     const child = spawn('docker', ['compose', 'up', ...args], {
       env,
       shell: process.platform === 'win32',

@@ -13,13 +13,13 @@
 
 	# The API, its WebSockets and the alert webhook, on the same origin as the console.
 	handle /api/* {
-		reverse_proxy backend:8000
+		reverse_proxy app:8000
 	}
 	# Prometheus scrapes /metrics inside the stack; it is not for the outside.
 	handle /metrics {
 		respond 404
 	}
 	handle {
-		reverse_proxy frontend:3000
+		reverse_proxy app:3000
 	}
 }

@@ -115,11 +115,6 @@ jobs:
       - name: Make repo-root config reachable at backend/config
         run: cp -r config backend/config
 
-      # strategy-lifecycle.spec.ts drives the real strategy pipeline through the real sandbox, which
-      # needs unprivileged user namespaces (see ci.yml's backend job).
-      - name: Allow unprivileged user namespaces (needed by the strategy sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-
       - name: Migrate the e2e database to head
         working-directory: backend
         env:

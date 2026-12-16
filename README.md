@@ -22,21 +22,22 @@ self-hosted, single-operator system, not a multi-tenant product.
 | **Screener** (`/screener`) | Analytics, not advice. Each minute of the session it ranks the F&O stocks (from NSE's own list, sectors from NSE Indices) on order blocks, structure breaks, liquidity, support and resistance and a 0–100 strength score, built from the broker's quotes every 5 s within the broker's published rate limits. Off until switched on in Settings > Operating values (`screener_minute`); with no broker, an expired token or the market closed it says so and computes nothing. Every formula: [`docs/screener-method.md`](docs/screener-method.md). Five views: the Liquidity Board (bullish and bearish boards, each stock's score components, why a stock is on neither), the Order Block Chart (one stock's minute candles with its blocks, liquidity, support and resistance; Watch a stock), the Market Overview (move against strength, breadth, sectors), the Journal (trades you write down, each with where the stock stood on the board at entry, and a gross P&L calendar) and the Method. Screener alerts (analytics: a stock entering a board's top N, a watched stock reaching an order block; per-stock dedupe and an hourly cap) go to the channels that tick them in Settings > Notification channels. Optionally (`screener_handoff`, off by default) the final board's top setups are handed to the strategy agents as objectives, once per stock a day; they are generated and tested like any strategy and need the usual approvals and gates before paper or live trading. A past session's board is labelled not live. Design: [`docs/orderblock-analysis.md`](docs/orderblock-analysis.md). |
 | **Live trading** | Order-intent pipeline with the safety layer in front of the broker, per-strategy autonomy switch, standing rate and notional caps, Zerodha Kite and Upstox adapters. |
 | **Safety and audit** | Kill switch, compliance checker, naked-options scanner, correlation constraint, dual-control risk limits, a hash-chained append-only audit log with a WORM archive. |
-| **Operations** | Prometheus + Alertmanager + Grafana (tick age, quote-call latency, order dispatch, API latency per route), notifications to Telegram / Discord / Slack, **engine alerts** (a position nobody is watching, a stopped price feed, a stop-loss exit, a roll or square-off that could not be done, a broker refusing its credentials; listed on the Paper Desk, counted in the top bar), scheduled market-data ingestion into a DuckDB/Parquet lake, nightly lake backup. |
+| **Operations** | One container (web app, API, Postgres, Redis, Qdrant, nginx), System vitals (host load, LLM use, order-dispatch latency), notifications to Telegram / Discord / Slack, **engine alerts** (a position nobody is watching, a stopped price feed, a stop-loss exit, a roll or square-off that could not be done, a broker refusing its credentials; listed on the Paper Desk, counted in the top bar), scheduled market-data ingestion into a DuckDB/Parquet lake, nightly lake backup. |
 
 ## Running it
 
-Docker is the supported way. `docker compose up` builds and runs the frontend, the backend (API and
-its Postgres in one container), Redis, Qdrant, Temporal, Prometheus, Alertmanager and Grafana.
+Docker is the supported way. The whole app is **one container**, `TradingOS-2.0`, built from the root
+`Dockerfile`: the web app, the API, Postgres, Redis, Qdrant (agent memory) and nginx, run by
+supervisord (`docker exec TradingOS-2.0 supervisorctl status` lists them).
 
 ```bash
 cp .env.example .env        # then set SECRETS_ENCRYPTION_KEY, see below
-docker compose up --build -d
+node scripts/docker-up.js -d   # or scripts\docker-up.cmd; plain `docker compose up --build -d` also works
 ```
 
-Ports (all bound to `127.0.0.1` unless you set `BIND_HOST`): frontend **3000**, API **8000**,
-Prometheus **9090**, Grafana **3001** (Alertmanager has no host port: Prometheus and the backend reach
-it over the stack's network). Open <http://localhost:3000> and register: **the first user to
+Ports (bound to `127.0.0.1` unless you set `BIND_HOST`): the web app **3000** and the API **8000**
+(`docker-up` moves either to the next free port if it is taken). Postgres is published only with
+`docker-compose.postgres-port.yml`, HTTPS only with `docker-compose.proxy.yml`. Open <http://localhost:3000> and register: **the first user to
 register becomes the SystemAdministrator**, so do that before exposing the port to anyone else. Registration is closed from then on; the administrator makes other accounts under Settings > Users.
 
 **First-time setup — Settings UI (Broker Config, LLM Providers, Notification Channels):** these three
@@ -56,7 +57,7 @@ your notification channels). Paper trading needs a connected broker for quotes, 
 the instrument lists; without one the Paper Desk's symbol search and previews say so and subscriptions
 wait.
 
-**Alerts.** Settings → Notification Channels has five alert levels per channel. *Engine alerts* tells you when the trading engine needs you: a switched-off subscription still holding a position, a price feed that has stopped, a position with no price, a stop-loss exit, a futures roll or an expiry square-off that could not be done, a broker refusing the stored credentials. A condition is announced once when it starts (a warning must last `ENGINE_ALERT_CONFIRM_SECONDS`, two minutes by default; a position nobody is watching is announced at once) and once when it clears. Every alert, open or cleared, is listed on the Paper Desk and counted in the top bar. Prometheus's rules reach the same channels through Alertmanager, which posts to the backend with a token created on first boot; Settings shows whether that path is up. One limit: an alert about the backend being down cannot be delivered by the backend.
+**Alerts.** Settings → Notification Channels has five alert levels per channel. *Engine alerts* tells you when the trading engine needs you: a switched-off subscription still holding a position, a price feed that has stopped, a position with no price, a stop-loss exit, a futures roll or an expiry square-off that could not be done, a broker refusing the stored credentials. A condition is announced once when it starts (a warning must last `ENGINE_ALERT_CONFIRM_SECONDS`, two minutes by default; a position nobody is watching is announced at once) and once when it clears. Every alert, open or cleared, is listed on the Paper Desk and counted in the top bar. The app also raises an engine alert when a backup is overdue, the audit archive fails, or orders are slow to reach the broker; Settings can send a test alert. One limit: if the whole app is down it cannot send anything.
 
 **Stale quotes.** A broker answers a quote request even when the exchange is shut, with the last price it has and the exchange's own timestamp for it. A quote stamped on an earlier day is refused (it is counted, shown on the lane and in Settings, and nothing trades on it); `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` can also refuse a quote older than that many seconds, and is off until you have seen a real session's lag. Orders are checked against the exchange's own circuit limits when the broker's quote carries them, and otherwise against a reference-table band, which the order's reason says. A stop-loss exit is not held to the circuit band.
 
@@ -75,25 +76,20 @@ both launchers pass it to the image build and the running backend.
 
 ### Published images (GHCR)
 
-CI builds both images on every run and publishes them from `main` (`latest`, `sha-<short>`) and from
-`v*` tags:
-
-- `ghcr.io/ashfaque386/tradingos-2.0-allinone`: frontend, backend, Postgres, Redis and nginx behind one port (8080), host-agnostic.
-- `ghcr.io/ashfaque386/tradingos-2.0-backend`: the backend with its embedded Postgres, as `docker-compose.yml` runs it.
-
-The frontend-only image is not published: Next.js inlines `NEXT_PUBLIC_API_URL` at build time. Build it
-with the URL you need (`docker compose build frontend`).
+The nightly CI run builds the image and, when the whole browser suite passed, publishes it from `main`
+(`latest`, `sha-<short>`) and from `v*` tags as `ghcr.io/ashfaque386/tradingos-2.0-app`. That copy is built
+with an empty `NEXT_PUBLIC_API_URL`, so the web app and the API share one origin behind the container's nginx
+on `$PORT` (8080 by default):
 
 ```bash
-docker run -d -p 8080:8080 --security-opt seccomp=deploy/seccomp/backend.json \
-  -v tradingos_secrets:/app/secrets -v tradingos_data_lake:/app/data_lake \
-  -v tradingos_data_lake_backups:/app/data_lake_backups -v tradingos_audit_archive:/app/audit_archive \
-  -v tradingos_backups:/app/backups \
+docker run -d -p 8080:8080 \
+  -v tradingos_pgdata:/var/lib/postgresql/data -v tradingos_wal:/app/wal_archive \
+  -v tradingos_qdrant:/qdrant/storage -v tradingos_secrets:/app/secrets \
+  -v tradingos_data_lake:/app/data_lake -v tradingos_data_lake_backups:/app/data_lake_backups \
+  -v tradingos_audit_archive:/app/audit_archive -v tradingos_backups:/app/backups \
   -e SECRETS_ENCRYPTION_KEY=<fernet key> -e JWT_SECRET_KEY=<long random string> \
-  ghcr.io/ashfaque386/tradingos-2.0-allinone:latest
+  ghcr.io/ashfaque386/tradingos-2.0-app:latest
 ```
-
-The seccomp profile is required for strategy creation (the sandbox needs `unshare`).
 
 **What lives where.** Everything the app writes is on a named volume, so `docker compose down && docker compose up --build`
 keeps it: `tradingos-2.0_pgdata` (the database), `…_secrets` (the encrypted broker, LLM and channel stores; useless without
@@ -103,14 +99,14 @@ container until recently, so every rebuild deleted them. **Upgrading an existing
 includes the volumes, copy them out of the running container, then copy them back in afterwards:
 
 ```bash
-for d in data_lake data_lake_backups audit_archive; do docker cp TradingOS-2.0-Backend:/app/$d ./$d.keep; done
+for d in data_lake data_lake_backups audit_archive; do docker cp TradingOS-2.0:/app/$d ./$d.keep; done
 docker compose down && docker compose up --build -d
-for d in data_lake data_lake_backups audit_archive; do docker cp ./$d.keep/. TradingOS-2.0-Backend:/app/$d; done
+for d in data_lake data_lake_backups audit_archive; do docker cp ./$d.keep/. TradingOS-2.0:/app/$d; done
 ```
 
 **Sign-in and sessions.** Only the first account can register; an administrator creates the others (Settings > Users). Five wrong passwords within 15 minutes lock that account for 15 (an administrator can unlock it; `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_FAILURE_WINDOW_MINUTES`, `LOGIN_LOCKOUT_MINUTES`). The console keeps its access token in memory and the refresh token in an HttpOnly cookie, so reloading a page restores the session and nothing a script can read is stored; a curl client needs a cookie jar (`-c`/`-b`) for `/auth/refresh`. WebSockets open with a one-time ticket from `POST /auth/ws-ticket`. The API's `/docs` is off unless `API_DOCS_ENABLED=true`. The stack serves plain HTTP on loopback: **put a TLS-terminating proxy in front before exposing it**, then set `TRUSTED_PROXIES` to that proxy's address (so rate limits see real client addresses and the cookie is marked Secure), `HSTS_ENABLED=true`, and send HSTS from the proxy for the console. The API and the all-in-one image's frontend run as an unprivileged user; the first start after upgrading hands the data volumes to it, which can take a moment for a large data lake. Rebuilding signs everyone out once.
 
-**Backups.** The database is dumped every night at 22:45 IST to the `tradingos-2.0_backups` volume (the newest 7, and any younger than 14 days, are kept), each with a manifest and a checksum, and Settings > System and backups shows them and can take one now. A failed night raises an alert. `python -m scripts.restore_postgres list|verify|restore` (run with `docker exec TradingOS-2.0-Backend`) puts one back and checks the result against its manifest. A backup does **not** contain `SECRETS_ENCRYPTION_KEY` (without it the saved broker, LLM and notification credentials cannot be read, so keep it somewhere other than this machine), and the dump holds the login signing keys in plain text. It is on the same machine as the database: copy the newest one elsewhere. See [docs/runbooks/postgres-restore.md](docs/runbooks/postgres-restore.md).
+**Backups.** The database is dumped every night at 22:45 IST to the `tradingos-2.0_backups` volume (the newest 7, and any younger than 14 days, are kept), each with a manifest and a checksum, and Settings > System and backups shows them and can take one now. A failed night raises an alert. `python -m scripts.restore_postgres list|verify|restore` (run with `docker exec TradingOS-2.0`) puts one back and checks the result against its manifest. A backup does **not** contain `SECRETS_ENCRYPTION_KEY` (without it the saved broker, LLM and notification credentials cannot be read, so keep it somewhere other than this machine), and the dump holds the login signing keys in plain text. It is on the same machine as the database: copy the newest one elsewhere. See [docs/runbooks/postgres-restore.md](docs/runbooks/postgres-restore.md).
 
 ## Developing and testing
 

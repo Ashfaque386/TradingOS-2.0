@@ -1,6 +1,6 @@
-# Opt-in override: publish the backend container's embedded Postgres to the
+# Opt-in override: publish the app container's Postgres to the
 # host, e.g. for psql or a GUI client. docker-compose.yml never publishes
-# it by default (see the comment in its backend `ports:`).
+# it by default (docker-compose.yml).
 #
 # Enable either per command:
 #   docker compose -f docker-compose.yml -f docker-compose.postgres-port.yml up -d
@@ -12,6 +12,6 @@
 # 5433 rather than 5432 so it doesn't collide with a Postgres already
 # running on the host.
 services:
-  backend:
+  app:
     ports:
       - "${BIND_HOST:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"

@@ -20,7 +20,7 @@ Putting a restored directory in place of the live one is a deliberate step of it
 (docs/runbooks/pitr-restore.md).
 
 Runs inside the backend container, as root (it starts the scratch Postgres as the postgres user):
-`docker exec TradingOS-2.0-Backend python -m scripts.restore_pitr list`.
+`docker exec TradingOS-2.0 python -m scripts.restore_pitr list`.
 """
 
 import argparse
@@ -43,6 +43,7 @@ from src.data.wal_archive import (
     archive_span,
     choose_base_backup,
     list_base_backups,
+    restore_command,
     verify_base_backup,
     verify_point_in_time,
 )
@@ -136,7 +137,7 @@ def _restore(args: argparse.Namespace, base: Path, archive: Path) -> int:
     with (into / "postgresql.auto.conf").open("a", encoding="utf-8") as conf:
         conf.write(
             "\n# restore_pitr.py\n"
-            f"restore_command = 'cp {archive}/%f %p'\n"
+            f"restore_command = '{restore_command(archive)}'\n"
             f"recovery_target_time = '{target.isoformat()}'\n"
             "recovery_target_action = 'promote'\n"
             "archive_mode = off\n"

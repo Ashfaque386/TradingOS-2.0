@@ -17,7 +17,7 @@ dropped first. Restoring into the database the application is configured to use 
 second database to look at it first is the safe way to find out what a backup holds.
 
 Runs wherever the Postgres client tools and the backend's dependencies are: inside the backend
-container (`docker exec TradingOS-2.0-Backend python -m scripts.restore_postgres list`), or on a
+container (`docker exec TradingOS-2.0 python -m scripts.restore_postgres list`), or on a
 machine that has a copy of the backups folder (`--root`).
 """
 

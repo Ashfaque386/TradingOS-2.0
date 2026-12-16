@@ -1,19 +1,19 @@
-"""The images the stack runs are named by version, not by `latest`.
+"""The images the stack is built from are named by version, not by `latest`.
 
-`docker compose pull` or a rebuild on a new machine would otherwise move Prometheus and Grafana to
-whatever their publishers released last, and a stack that worked yesterday could differ
-today with nothing in the repository saying why. The images this project builds itself are the only
-`latest` allowed (`tradingos-2.0-*:latest` is the tag compose gives its own builds).
+A rebuild on a new machine would otherwise move a base image (Qdrant, Node, Python) to whatever its
+publisher released last, and a stack that worked yesterday could differ today with nothing in the
+repository saying why. The image this project builds itself is the only `latest` allowed
+(`tradingos-2.0:latest`, the tag compose gives its own build).
 """
 
 import re
 from pathlib import Path
 
-import pytest
 import yaml
 
 COMPOSE_PATH = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
-OWN_BUILDS_PREFIX = "tradingos-2.0-"
+OWN_BUILDS_PREFIX = "tradingos-2.0"
+DOCKERFILE = COMPOSE_PATH.parent / "Dockerfile"
 
 
 def _images() -> dict[str, str]:
@@ -34,17 +34,26 @@ def test_no_third_party_image_is_latest_or_untagged():
     assert floating == {}
 
 
-@pytest.mark.parametrize(
-    ("service", "pinned"),
-    [
-        ("prometheus", r"prom/prometheus:v\d+\.\d+\.\d+"),
-        ("grafana", r"grafana/grafana:\d+\.\d+\.\d+"),
-    ],
-)
-def test_the_images_that_were_latest_are_named_by_version(service, pinned):
-    # Which version is Dependabot's to move (the stack-images group); that it is a full version,
-    # and not a floating tag such as `latest` or `v3`, is what is checked here.
-    assert re.fullmatch(pinned, _images()[service])
+def test_the_stack_is_one_container_built_here():
+    assert list(_images()) == ["app"]
+    assert _images()["app"] == "tradingos-2.0:latest"
+
+
+def _base_images() -> list[str]:
+    return [
+        line.split()[1]
+        for line in DOCKERFILE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("FROM ")
+    ]
+
+
+def test_every_base_image_is_named_by_version():
+    # Which version is Dependabot's to move (the base-images group); that it is a version, and not
+    # a floating tag such as `latest`, is what is checked here.
+    bases = _base_images()
+    assert {"node:24-alpine", "python:3.12-slim"} <= set(bases)
+    assert any(re.fullmatch(r"qdrant/qdrant:v\d+\.\d+\.\d+", base) for base in bases)
+    assert not [base for base in bases if base.endswith(":latest") or ":" not in base]
 
 
 def test_the_python_dependencies_are_pinned_where_every_build_reads_them():
@@ -54,8 +63,7 @@ def test_the_python_dependencies_are_pinned_where_every_build_reads_them():
 
     assert pins and all("==" in line for line in pins)
     for build_file in (
-        "backend/Dockerfile",
-        "Dockerfile.allinone",
+        "Dockerfile",
         ".github/workflows/ci.yml",
         ".github/workflows/ci-nightly.yml",
         ".github/workflows/e2e.yml",
@@ -66,19 +74,18 @@ def test_the_python_dependencies_are_pinned_where_every_build_reads_them():
         assert "pip install ." not in commands.replace("-c requirements.txt .", ""), build_file
 
 
-@pytest.mark.parametrize("dockerfile", ["backend/Dockerfile", "Dockerfile.allinone"])
-def test_the_apt_layer_is_rebuilt_on_every_ci_run(dockerfile):
+def test_the_apt_layer_is_rebuilt_on_every_ci_run():
     """A cached apt layer keeps packages from before Debian's security fixes (nginx deb13u10 on
     2026-11-20, four critical CVEs fixed in deb13u11): `APT_REFRESH` comes before the first apt
     line, which uses it, so a new value rebuilds that layer."""
-    lines = (COMPOSE_PATH.parent / dockerfile).read_text(encoding="utf-8").splitlines()
+    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
     arg = lines.index("ARG APT_REFRESH=")
     first_apt = next(i for i, line in enumerate(lines) if "apt-get update" in line)
     assert arg < first_apt
     assert "${APT_REFRESH" in " ".join(lines[first_apt - 1 : first_apt + 1])
 
 
-def test_ci_gives_both_image_builds_a_new_apt_refresh_each_run():
+def test_ci_gives_the_image_builds_a_new_apt_refresh_each_run():
     workflow = yaml.safe_load(
         (COMPOSE_PATH.parent / ".github/workflows/ci-nightly.yml").read_text("utf-8")
     )

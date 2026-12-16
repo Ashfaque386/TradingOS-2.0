@@ -113,7 +113,7 @@ At the first close-job firing after the last session (every 5 minutes; by about 
 - The board is labelled **Final board of** today, "Not live": rebuilt from the broker's official
   1-minute candles.
 - A session file exists: `data_lake/screener/sessions/YYYY-MM-DD.json` (in the backend container:
-  `docker exec TradingOS-2.0-Backend ls data_lake/screener/sessions`).
+  `docker exec TradingOS-2.0 ls data_lake/screener/sessions`).
 - If the backend was restarted after 15:30, the next firing rebuilds the same final board (marked
   `recovered`) as long as the broker is still connected.
 - The session file's bars carry each minute's futures OI (the 7th value of a bar row) for the minutes

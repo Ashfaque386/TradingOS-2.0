@@ -8,7 +8,7 @@
  * The Audit Log page shows the stored value in its table; its filter offers these labels and asks for
  * every spelling behind one.
  *
- * Routine rows are sign-ins and inbound webhook deliveries (Alertmanager, Telegram...): real, kept in
+ * Routine rows are sign-ins and inbound webhook deliveries (Telegram, Discord...): real, kept in
  * the Audit Log, but on 2026-11-21 they were most of what the Overview feed showed.
  */
 

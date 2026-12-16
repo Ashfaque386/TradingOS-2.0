@@ -27,6 +27,7 @@ from src.audit.archive import run_archival_sweep, verify_archive_chain_divergenc
 from src.audit.service import write_audit_entry
 from src.observability.correlation import with_job_correlation_id
 from src.observability.metrics import audit_archive_failing
+from src.orchestration.engine_alerts import AlertCandidate, sync_conditions_safely
 
 logger = structlog.get_logger(__name__)
 
@@ -53,10 +54,12 @@ async def run_archival_sweep_job(
                     details={"bytes_removed": result.torn_tail_bytes_removed},
                 )
                 await db.commit()
-    except Exception:
+    except Exception as exc:
         audit_archive_failing.labels("sweep").set(1)
+        await _sync_alert(session_factory, "sweep", _sweep_failed(exc))
         raise
     audit_archive_failing.labels("sweep").set(0)
+    await _sync_alert(session_factory, "sweep", None)
     if result.entries_archived:
         logger.info("audit.archival_sweep_ran", entries_archived=result.entries_archived)
 
@@ -65,15 +68,68 @@ async def run_divergence_check_job(
     session_factory: async_sessionmaker[AsyncSession], archive_root: Path
 ) -> None:
     try:
-        await _check_divergence(session_factory, archive_root)
-    except Exception:
+        diverged = await _check_divergence(session_factory, archive_root)
+    except Exception as exc:
         audit_archive_failing.labels("divergence").set(1)
+        await _sync_alert(session_factory, "divergence", _check_failed(exc))
         raise
+    await _sync_alert(session_factory, "divergence", _diverged() if diverged else None)
+
+
+AUDIT_ALERT_PREFIX = "audit_archive:"
+
+
+def _sweep_failed(exc: Exception) -> AlertCandidate:
+    return AlertCandidate(
+        key=f"{AUDIT_ALERT_PREFIX}sweep",
+        kind="audit_archive_sweep_failing",
+        severity="warning",
+        title="The audit log is not being archived",
+        detail=(
+            f"{type(exc).__name__}: {exc}"[:1000]
+            + " The audit log stays complete in the database; its archived copy is falling behind."
+        ),
+    )
+
+
+def _check_failed(exc: Exception) -> AlertCandidate:
+    return AlertCandidate(
+        key=f"{AUDIT_ALERT_PREFIX}divergence",
+        kind="audit_archive_check_failing",
+        severity="critical",
+        title="The audit archive could not be checked",
+        detail=f"{type(exc).__name__}: {exc}"[:1000],
+    )
+
+
+def _diverged() -> AlertCandidate:
+    return AlertCandidate(
+        key=f"{AUDIT_ALERT_PREFIX}divergence",
+        kind="audit_archive_diverged",
+        severity="critical",
+        title="The audit log and its archive disagree",
+        detail=(
+            "An entry in the database no longer matches its archived copy: the record may have "
+            "been changed. The audit log entry 'audit.divergence_detected' says where."
+        ),
+    )
+
+
+async def _sync_alert(
+    session_factory: async_sessionmaker[AsyncSession], job: str, candidate: AlertCandidate | None
+) -> None:
+    async with session_factory() as db:
+        await sync_conditions_safely(
+            db,
+            source="event",
+            prefix=f"{AUDIT_ALERT_PREFIX}{job}",
+            present=[candidate] if candidate else [],
+        )
 
 
 async def _check_divergence(
     session_factory: async_sessionmaker[AsyncSession], archive_root: Path
-) -> None:
+) -> bool:
     async with session_factory() as db:
         result = await verify_archive_chain_divergence(db, archive_root)
         audit_archive_failing.labels("divergence").set(1 if result.diverged else 0)
@@ -98,6 +154,7 @@ async def _check_divergence(
             await db.commit()
         else:
             logger.info("audit.divergence_check_clean")
+        return result.diverged
 
 
 def start_audit_scheduler(

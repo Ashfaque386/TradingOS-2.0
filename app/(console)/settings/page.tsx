@@ -44,7 +44,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { TabList } from '@/components/ui/tab-list'
-import { AlertmanagerStatus } from '@/components/settings/alertmanager-status'
+import { EngineAlertTest } from '@/components/settings/engine-alert-test'
 import { BackupsSection } from '@/components/settings/backups-section'
 import { MacroCalendarSection } from '@/components/settings/macro-calendar-section'
 import { NseHolidaysSection } from '@/components/settings/nse-holidays-section'
@@ -1250,7 +1250,7 @@ function NotificationsSection({ onStatusChanged }: { onStatusChanged: () => void
       <div className="set-block-head"><div><h2>Notification Channels</h2><p>A guided setup per channel, ending in a real test message you can watch land in your chat.</p></div></div>
       <SectionStatus load={load} what="the notification channels" onRetry={reload} />
       {load.loaded && <div className="set-channel-grid">{NOTIFICATION_CHANNELS.map((c) => <ChannelWizardCard key={c} channel={c as 'telegram' | 'discord' | 'slack'} status={byChannel(c)} canEdit={canEdit} onChanged={reload} />)}</div>}
-      {load.loaded && <AlertmanagerStatus />}
+      {load.loaded && <EngineAlertTest />}
     </div>
   )
 }

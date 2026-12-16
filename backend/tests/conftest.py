@@ -1,6 +1,5 @@
 import asyncio
 import os
-import tempfile
 import time
 
 # DATABASE_URL and REDIS_URL are settled in tests/__init__.py, which runs first: with their
@@ -9,13 +8,6 @@ from tests import XDIST_WORKER
 
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-do-not-use-in-production")
 
-# Saving a notification channel rewrites the Alertmanager configuration beside the webhook token
-# (src/notifications/alertmanager_config.py). Its default path is relative to backend/, so a test
-# run would leave files in the checkout; they go to a scratch folder instead.
-os.environ.setdefault(
-    "ALERTMANAGER_TOKEN_PATH",
-    os.path.join(tempfile.mkdtemp(prefix="tradingos-alertmanager-"), "webhook_token"),
-)
 
 from collections.abc import AsyncIterator, Callable, Coroutine
 
@@ -148,6 +140,18 @@ def _fresh_shared_redis_client():
     get_redis.cache_clear()
     yield
     get_redis.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_order_dispatches_carried_over():
+    """`src.observability.dispatch_latency` keeps the last hour of order dispatches in the process.
+    A broker-adapter test's slow order would otherwise raise a "slow orders" alert in whichever
+    engine-alert test ran next on that worker."""
+    from src.observability import dispatch_latency
+
+    dispatch_latency.reset()
+    yield
+    dispatch_latency.reset()
 
 
 @pytest.fixture(autouse=True)

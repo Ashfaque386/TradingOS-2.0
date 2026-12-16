@@ -43,7 +43,7 @@ def _container_path(setting: str) -> str:
 
 
 def test_the_data_lake_the_backups_and_the_audit_archive_are_on_named_volumes():
-    mounts = _mounts_of("backend")
+    mounts = _mounts_of("app")
 
     for setting in (
         "data_lake_path",
@@ -60,27 +60,23 @@ def test_the_data_lake_the_backups_and_the_audit_archive_are_on_named_volumes():
 def test_the_encrypted_secret_stores_stay_on_a_named_volume():
     secrets_dir = Path(_container_path("secrets_store_path")).parent.as_posix()
 
-    assert secrets_dir in _mounts_of("backend")
+    assert secrets_dir in _mounts_of("app")
 
 
 def test_the_database_backups_are_not_on_the_volume_of_the_database_they_protect():
-    mounts = _mounts_of("backend")
+    mounts = _mounts_of("app")
 
     assert mounts[_container_path("postgres_backup_path")] != mounts["/var/lib/postgresql/data"]
 
 
 def test_every_named_volume_the_backend_uses_is_declared():
     declared = set(_compose()["volumes"])
-    named = {
-        source for source in _mounts_of("backend").values() if not source.startswith((".", "/"))
-    }
+    named = {source for source in _mounts_of("app").values() if not source.startswith((".", "/"))}
 
     assert named <= declared, f"used but not declared: {sorted(named - declared)}"
 
 
 def test_no_two_paths_share_a_volume():
-    named = [
-        source for source in _mounts_of("backend").values() if not source.startswith((".", "/"))
-    ]
+    named = [source for source in _mounts_of("app").values() if not source.startswith((".", "/"))]
 
     assert len(named) == len(set(named))

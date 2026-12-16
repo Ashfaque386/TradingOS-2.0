@@ -1,6 +1,6 @@
 # Windows-native equivalent of scripts/docker-up.js — for machines without
 # Node/pnpm installed. Wraps `docker compose up`: if any of this stack's
-# four published host ports (backend/frontend/prometheus/grafana) is
+# two published host ports (the API and the web app, both from the one TradingOS-2.0 container) is
 # already taken by something else on the machine, bumps that one port and
 # retries automatically. Pure PowerShell, no extra tooling.
 #
@@ -37,13 +37,10 @@
 # One entry per service this stack publishes a host port for. EnvVar is
 # what docker-compose.yml's `${...}` substitution reads; ComposeService is
 # the service name `docker compose rm -f <name>` takes. ContainerPort is
-# the port to check with `docker port` (grafana's own image always
-# listens on 3000 internally, even though its default host port is 3001).
+# the port to check with `docker port`.
 $Services = @(
-    @{ Key = 'backend'; ContainerName = 'TradingOS-2.0-Backend'; ContainerPort = 8000; EnvVar = 'API_HOST_PORT'; ComposeService = 'backend'; DefaultPort = 8000 },
-    @{ Key = 'frontend'; ContainerName = 'TradingOS-2.0-Frontend'; ContainerPort = 3000; EnvVar = 'FRONTEND_HOST_PORT'; ComposeService = 'frontend'; DefaultPort = 3000 },
-    @{ Key = 'prometheus'; ContainerName = 'TradingOS-2.0-Prometheus'; ContainerPort = 9090; EnvVar = 'PROMETHEUS_HOST_PORT'; ComposeService = 'prometheus'; DefaultPort = 9090 },
-    @{ Key = 'grafana'; ContainerName = 'TradingOS-2.0-Grafana'; ContainerPort = 3000; EnvVar = 'GRAFANA_HOST_PORT'; ComposeService = 'grafana'; DefaultPort = 3001 }
+    @{ Key = 'backend'; ContainerName = 'TradingOS-2.0'; ContainerPort = 8000; EnvVar = 'API_HOST_PORT'; ComposeService = 'app'; DefaultPort = 8000 },
+    @{ Key = 'frontend'; ContainerName = 'TradingOS-2.0'; ContainerPort = 3000; EnvVar = 'FRONTEND_HOST_PORT'; ComposeService = 'app'; DefaultPort = 3000 }
 )
 
 function Invoke-DockerCommand {
@@ -71,7 +68,9 @@ function Invoke-DockerComposeUp {
         [Environment]::SetEnvironmentVariable($service.EnvVar, "$($Ports[$service.Key])")
     }
 
-    $result = Invoke-DockerCommand -DockerArgs (@('compose', 'up') + $ExtraArgs)
+    # --remove-orphans: the separate backend, frontend, Redis, Qdrant and monitoring containers of
+    # the stack before December 2026 are removed, not left running beside the one container.
+    $result = Invoke-DockerCommand -DockerArgs (@('compose', 'up', '--remove-orphans') + $ExtraArgs)
     Write-Host $result.Output
     return $result
 }

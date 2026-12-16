@@ -7,17 +7,17 @@ seen, the subscribed channels are told once, and it resolves when the condition 
 "cleared" notice if it had been announced. A condition that comes back is a new episode and is
 announced again, so "one alert per episode" and "alert again on recurrence" are the same rule.
 
-Three things raise one:
+Two things raise one:
 
-- the **watcher** (src.orchestration.engine_alert_watcher): the Paper Desk's attention rules,
-  checked every minute, so a warning must last `ENGINE_ALERT_CONFIRM_SECONDS` before it is
-  announced (a price that is late for one poll messages no one) and a critical one is announced at
-  once;
-- an **event**: something the engine did or could not do at a moment -- a stop-loss exit, a futures
-  roll or an expiry square-off that was postponed, a position closed at the last quote after
-  expiry;
-- **Alertmanager**: a Prometheus rule firing or resolving, posted to the webhook
-  (src.api.routes.alertmanager_webhook).
+- the **watcher** (src.orchestration.engine_alert_watcher): conditions checked every minute (a
+  broker refusing the stored credentials, orders taking longer than their budget to reach the
+  broker), so a warning must last `ENGINE_ALERT_CONFIRM_SECONDS` before it is announced and a
+  critical one is announced at once;
+- an **event** or a job's own condition: something the engine did or could not do (a backup that
+  failed or is overdue, the audit archive failing, a stop-loss exit).
+
+Until December 2026 Prometheus rules raised some of these through Alertmanager (source
+`alertmanager`, still readable in old rows); the app now raises them itself.
 
 Delivery is `notify()` (src.notifications.dispatch), which never raises and skips a channel that
 is not subscribed to `engine`. The episode row is the durable record either way: the console's
@@ -44,13 +44,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.engine_alert_event import EngineAlertEvent
+from src.notifications.channel_store import (
+    NotificationChannelStoreError,
+    get_notification_channel_store,
+)
 from src.notifications.dispatch import notify
-from src.notifications.types import AlertLevel
+from src.notifications.types import AlertLevel, NotificationChannel
 from src.observability.metrics import engine_alerts_opened_total
 
 logger = structlog.get_logger(__name__)
 
 Source = Literal["watcher", "event", "alertmanager"]
+
+# The kind of the alert Settings > Notification channels sends to check delivery; the first-session
+# readiness check looks for one that reached a channel.
+TEST_ALERT_NAME = "TradingOSTestAlert"
 Severity = Literal["critical", "warning", "info"]
 
 SEVERITY_RANK = {"critical": 0, "warning": 1, "info": 2}
@@ -372,3 +380,18 @@ async def sync_conditions_safely(
         logger.exception("engine_alerts.sync_failed", prefix=prefix)
         return
     await _commit_quietly(db)
+
+
+def engine_alert_channels() -> list[str]:
+    """The channels set to receive engine alerts; none when the channel store cannot be read (no
+    encryption key)."""
+    try:
+        store = get_notification_channel_store()
+        return [
+            channel.value
+            for channel in NotificationChannel
+            if (config := store.get_config(channel)) is not None
+            and config.receives(AlertLevel.ENGINE)
+        ]
+    except NotificationChannelStoreError:
+        return []

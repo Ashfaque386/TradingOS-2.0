@@ -23,12 +23,7 @@ from src.data.wal_archive import archive_problem, read_archive_status
 from src.engine.paper_trading.market_hours import IST
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.kill_switch_state import KillSwitchState
-from src.notifications.alertmanager_config import TEST_ALERT_NAME
-from src.notifications.channel_store import (
-    NotificationChannelStoreError,
-    get_notification_channel_store,
-)
-from src.notifications.types import AlertLevel, NotificationChannel
+from src.orchestration.engine_alerts import TEST_ALERT_NAME, engine_alert_channels
 from src.security.key_custody import custody_of, key_fingerprint
 from src.security.secrets_store import SecretsStoreError, get_secrets_store
 
@@ -191,16 +186,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
         )
     )
 
-    try:
-        channel_store = get_notification_channel_store()
-        engine_channels = [
-            c.value
-            for c in NotificationChannel
-            if (config := channel_store.get_config(c)) is not None
-            and config.receives(AlertLevel.ENGINE)
-        ]
-    except NotificationChannelStoreError:
-        engine_channels = []
+    engine_channels = engine_alert_channels()
     delivered = (
         await db.execute(
             select(func.max(EngineAlertEvent.notified_at)).where(
@@ -220,7 +206,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
                 else (
                     "No channel takes engine alerts."
                     if not engine_channels
-                    else "No test alert has made the round trip yet."
+                    else "No test alert has reached a channel yet."
                 )
             ),
             "Settings > Notification channels",

@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
 // What the trading engine has needed a person for: the panel on Mission Control, the count in the top
-// bar that leads to it, and Settings' line about the path from Prometheus to a channel. The episodes
+// bar that leads to it, and Settings' line about which channels hear them. The episodes
 // are written by backend/scripts/seed_e2e_engine_alerts.py, as the broker check, the engine and
-// Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
+// (before December 2026) Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
 // their own, so nothing here counts alerts in total.
 
 test('Mission Control lists open and cleared alerts', async ({ page }) => {
@@ -98,13 +98,14 @@ test('an auditor can read the alerts too, and nothing on the panel changes them'
   await expect(panel.getByRole('button', { name: /dismiss|acknowledge|silence/i })).toHaveCount(0)
 })
 
-test('Settings says whether Prometheus alerts can reach the channels', async ({ page }) => {
+test('Settings says which channels hear engine alerts', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.goto('/settings?section=notifications')
 
-  const line = page.getByTestId('alertmanager-status')
+  const line = page.getByTestId('engine-alert-channels')
   await expect(line).toBeVisible()
-  // This test deployment runs without Alertmanager (ALERTMANAGER_URL is not set).
-  await expect(line).toHaveAttribute('data-tone', 'off')
-  await expect(line).toContainText('This deployment has no Alertmanager')
+  // This test deployment has no notification channel set up.
+  await expect(line).toHaveAttribute('data-tone', 'warn')
+  await expect(line).toContainText('No channel takes engine alerts')
+  await expect(page.getByRole('button', { name: 'Send a test alert' })).toBeDisabled()
 })

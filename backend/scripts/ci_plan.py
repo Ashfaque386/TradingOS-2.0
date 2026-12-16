@@ -42,25 +42,25 @@ CI_DEFINITION = frozenset(
     {".github/workflows/ci.yml", ".github/workflows/e2e.yml", "backend/scripts/ci_plan.py"}
 )
 
-# What the Python/Postgres side depends on. `deploy/` holds the seccomp profile the sandbox tests
-# and the e2e backend run under; `config/` is the gateway config the backend loads.
+# What the Python/Postgres side depends on. `deploy/` holds the container's entrypoint, process list
+# and nginx config (read by the Docker tests); `config/` is the gateway config the backend loads.
 BACKEND_PREFIXES = ("backend/", "config/", "deploy/")
 
 # Files outside backend/ that the backend's own tests read. Changing one is a backend change even
 # though no backend file moved: the console's API client (checked against the routes by
 # tests/test_frontend_wiring.py), the RBAC export (tests/test_frontend_permissions.py), the
-# all-in-one Dockerfile (tests/test_docker_compose_images.py), and by prefix the compose files (the
-# test_docker_compose_* files and test_container_settings_persistence.py) and the Prometheus and
-# Alertmanager configs (tests/test_alertmanager_wiring.py). A compose-only image bump once skipped
-# the backend suite here, and the test that pins those images failed on the next backend change.
+# Dockerfile (tests/test_docker_compose_images.py), and by prefix the compose files (the
+# test_docker_compose_* files and test_container_settings_persistence.py). A compose-only image bump
+# once skipped the backend suite here, and the test that pins those images failed on the next
+# backend change.
 BACKEND_CONTRACT_FILES = frozenset(
     {
         "lib/api.ts",
         "lib/permissions.generated.json",
-        "Dockerfile.allinone",
+        "Dockerfile",
     }
 )
-BACKEND_CONTRACT_PREFIXES = ("docker-compose", "observability/")
+BACKEND_CONTRACT_PREFIXES = ("docker-compose",)
 
 # Not part of any Docker image (so a change here needs no image build).
 NOT_IN_IMAGES_PREFIXES = ("backend/tests/", "e2e/", ".github/")

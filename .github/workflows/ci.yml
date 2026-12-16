@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 # Runners are pinned to ubuntu-24.04 instead of `ubuntu-latest`: this pipeline depends on things
-# that change between releases (the AppArmor user-namespace sysctl the strategy sandbox needs,
-# Playwright's system libraries, the apt packages). Moving to 26 should be a deliberate change.
+# that change between releases (Playwright's system libraries, the apt
+# packages). Moving to 26 should be a deliberate change.
 jobs:
   # Decides which of the jobs below have anything to say about this change
   # (backend/scripts/ci_plan.py; its docstring has the rules). Everything runs for a tag, a
@@ -165,20 +165,6 @@ jobs:
       - name: Make repo-root config reachable at backend/config
         run: cp -r config backend/config
 
-      # ubuntu-24.04 (pinned, see the top of this file) restricts unprivileged
-      # user namespaces via AppArmor by default
-      # (kernel.apparmor_restrict_unprivileged_userns=1). The strategy
-      # sandbox (src/engine/sandbox/process_runtime.py) creates its network
-      # namespace with `unshare --user --map-root-user --net` specifically
-      # so it needs no added capability -- deploy/seccomp/backend.json is
-      # the Docker-container counterpart of this same fix -- but pytest
-      # runs as a bare process here, not inside that image, so it's this
-      # kernel restriction (not Docker's seccomp) that has to be lifted.
-      # Confirmed live: every test in test_strategies_api.py and
-      # test_engine_sandbox.py that exercises the real sandbox fails with
-      # "unshare: unshare failed: Operation not permitted" without this.
-      - name: Allow unprivileged user namespaces (needed by the strategy sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: ruff check
         if: matrix.group == 1

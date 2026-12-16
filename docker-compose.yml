@@ -1,16 +1,27 @@
 name: tradingos-2-0
 
+# TradingOS 2.0 runs as ONE container (the root Dockerfile): the web app, the API, Postgres, Redis,
+# Qdrant and nginx, under supervisord. Start it with `node scripts/docker-up.js -d` (or
+# scripts/docker-up.cmd on Windows), which picks free ports and passes the optional extra CA.
+#
+# Published on this machine only (BIND_HOST, loopback by default):
+#   FRONTEND_HOST_PORT (3000)  the web app
+#   API_HOST_PORT (8000; docker-up uses 8001)  the API, which the web app calls directly, so a
+#     broker sign-in callback registered against it keeps working
+# Postgres is published only with docker-compose.postgres-port.yml; HTTPS only with
+# docker-compose.proxy.yml.
+
 services:
-  backend:
+  app:
     build:
-      context: ./backend
+      context: .
       secrets: [extra_ca]
-    image: tradingos-2.0-backend:latest
-    container_name: TradingOS-2.0-Backend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_HOST_PORT:-8000}}
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:${API_HOST_PORT:-8000}}
+    image: tradingos-2.0:latest
+    container_name: TradingOS-2.0
     restart: unless-stopped
-    depends_on:
-      redis:
-        condition: service_healthy
     environment:
       ENV: ${ENV:-development}
       # Optional extra root for the API's outbound HTTPS (see the entrypoint); empty = none.
@@ -18,19 +29,9 @@ services:
       # Paper trading runs on real market data only. true = generated demo data (never for a
       # session whose results are meant to be believed); see src/core/config.py.
       PAPER_TRADING_SYNTHETIC: ${PAPER_TRADING_SYNTHETIC:-false}
-      # The paper-trading tunables (src/core/config.py documents each). The operator sets these in
-      # Settings > Operating values; a value forwarded here is only the default. Only variables listed here
-      # reach the container, so a setting that is not forwarded cannot be changed in Docker; the
-      # defaults below are the code's own.
-      PAPER_TRADING_PRODUCT: ${PAPER_TRADING_PRODUCT:-cnc}
       # What the live account started with (rupees); empty = unset, and live equity is then reported
       # as unmeasurable. See src/core/config.py.
       LIVE_STARTING_CAPITAL: ${LIVE_STARTING_CAPITAL:-}
-      PAPER_DEPTH_MAX_AGE_SECONDS: ${PAPER_DEPTH_MAX_AGE_SECONDS:-30}
-      PAPER_TICK_MAX_AGE_SECONDS: ${PAPER_TICK_MAX_AGE_SECONDS:-20}
-      # How old the newest price may be before the Paper Desk, the engine alerts and a manual close
-      # call it stale (one setting for all three).
-      PAPER_STALE_PRICE_SECONDS: ${PAPER_STALE_PRICE_SECONDS:-120}
       # A quote stamped (by the exchange) on an earlier day is always refused; this also refuses one
       # older than that many seconds. 0 = off, until a real session's lag panel says what is normal.
       PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS: ${PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS:-0}
@@ -63,7 +64,7 @@ services:
       REFRESH_TOKEN_REUSE_GRACE_SECONDS: ${REFRESH_TOKEN_REUSE_GRACE_SECONDS:-30}
       # Reverse proxies whose X-Forwarded-For / -Proto are believed (addresses or CIDR blocks). Empty
       # believes none, which is right when the console talks to this port directly.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1}
       # /docs, /redoc and /openapi.json describe every route; off unless asked for.
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       # Only when the API is served over HTTPS: a browser then refuses plain HTTP to it for a year.
@@ -71,15 +72,7 @@ services:
       # How long a warning must last before the engine-alert watcher messages anyone (a critical
       # one, such as a position nobody is watching, is announced at once).
       ENGINE_ALERT_CONFIRM_SECONDS: ${ENGINE_ALERT_CONFIRM_SECONDS:-120}
-      # Where Settings checks that Alertmanager is up; empty = this deployment has none.
-      ALERTMANAGER_URL: ${ALERTMANAGER_URL:-http://alertmanager:9093}
-      PAPER_TICK_STREAM_MAXLEN: ${PAPER_TICK_STREAM_MAXLEN:-10000}
-      PAPER_FUTURES_MARGIN_PCT: ${PAPER_FUTURES_MARGIN_PCT:-15}
-      PAPER_FUTURES_MAX_MARGIN_UTILISATION_PCT: ${PAPER_FUTURES_MAX_MARGIN_UTILISATION_PCT:-50}
-      PAPER_FUTURES_ROLL_DAYS: ${PAPER_FUTURES_ROLL_DAYS:-3}
       PAPER_OPTIONS_MIN_DAYS_TO_EXPIRY: ${PAPER_OPTIONS_MIN_DAYS_TO_EXPIRY:-3}
-      PAPER_OPTIONS_SQUAREOFF_DAYS: ${PAPER_OPTIONS_SQUAREOFF_DAYS:-1}
-      PAPER_OPTIONS_PLAN_TTL_SECONDS: ${PAPER_OPTIONS_PLAN_TTL_SECONDS:-300}
       # JSON, e.g. {"futures_stt_sell_pct": 0.0002}: a published cost rate that has changed.
       PAPER_FRICTION_OVERRIDES: ${PAPER_FRICTION_OVERRIDES:-{}}
       POSTGRES_USER: ${POSTGRES_USER:-tradingos}
@@ -105,15 +98,7 @@ services:
       # redis is its own container/image (no Postgres+API-style coupling
       # reason applies) — reached over the Docker network by service name,
       # not localhost.
-      REDIS_URL: redis://redis:6379/0
-      # Phase 17 real-world testing pass: GET /api/v1/system/vitals queries
-      # Prometheus's own HTTP API for a real order-dispatch-latency
-      # percentile (src.observability.vitals) -- in-network hostname, same
-      # convention as REDIS_URL above. Prometheus isn't in `backend`'s
-      # own depends_on (it depends the other way, on `backend` being
-      # healthy) -- the vitals endpoint tolerates that ordering and reports
-      # both percentiles as null until Prometheus is actually reachable.
-      PROMETHEUS_URL: http://prometheus:9090
+      REDIS_URL: redis://localhost:6379/0
       # Agent long-term vector memory (src/memory/): the Qdrant service below,
       # reached by service name like redis. Not in `backend`'s
       # depends_on on purpose -- memory is an aid, and with Qdrant down (or
@@ -129,7 +114,7 @@ services:
       # works on Docker Desktop and, via this service's extra_hosts entry,
       # on Linux; a base URL saved in Settings > LLM providers still wins.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_URL: ${QDRANT_URL:-http://localhost:6333}
       MEMORY_EMBEDDING_PROVIDER: ${MEMORY_EMBEDDING_PROVIDER:-}
       MEMORY_EMBEDDING_MODEL: ${MEMORY_EMBEDDING_MODEL:-}
       # Opt-in: unset by default, so a stock deployment never gets a
@@ -144,263 +129,41 @@ services:
       # tick feed fallback, src.brokers.tick_source.build_tick_source).
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
       SECRETS_STORE_PATH: /app/secrets/broker_credentials.enc
-    security_opt:
-      # Docker's default seccomp profile plus exactly one rule: unshare()
-      # for user+network namespaces only, which the strategy sandbox needs
-      # to cut its worker off the network (src/engine/sandbox/
-      # process_runtime.py). No added capabilities -- the far broader
-      # cap_add: SYS_ADMIN alternative was deliberately rejected.
-      - seccomp=./deploy/seccomp/backend.json
     extra_hosts:
-      # Lets the backend reach a host-machine service (e.g. a local Ollama
-      # instance at 11434) via `host.docker.internal` from inside this
-      # container. Docker Desktop (Windows/Mac) already resolves this name
-      # on its own -- this line is what makes it also resolve under plain
-      # Docker Compose on Linux, where it otherwise doesn't exist at all.
       - "host.docker.internal:host-gateway"
     ports:
-      # API_HOST_PORT always publishes — it's the only way to reach the app.
-      # BIND_HOST defaults to loopback-only: this port serves the entire
-      # Agent Gateway config/CLI-mutation surface (Build Spec §21-22), not
-      # just paper-trading demo data, so it should not be reachable from
-      # other machines on the network by default. Set BIND_HOST=0.0.0.0 (or
-      # a specific interface IP) only if you deliberately want that, e.g.
-      # reaching the Console from another device on your own LAN.
+      - "${BIND_HOST:-127.0.0.1}:${FRONTEND_HOST_PORT:-3000}:3000"
       - "${BIND_HOST:-127.0.0.1}:${API_HOST_PORT:-8000}:8000"
-      # Postgres (5432) is deliberately NOT published here: the API reaches
-      # it over localhost inside this same container. To reach it from a
-      # host tool (psql, a GUI client), opt in to
-      # docker-compose.postgres-port.yml (see its header). It can't live
-      # here behind an empty-by-default variable: Compose has no
-      # conditional ports, and a bare "5432" entry publishes on a random
-      # host port bound to 0.0.0.0 (seen live: 0.0.0.0:53790->5432, i.e.
-      # the whole LAN, default password).
     volumes:
       - tradingos-2.0_pgdata:/var/lib/postgresql/data
-      # Bind mount, not a named volume: config/tradingos.config.json is
-      # meant to be hand-edited from the host while the container runs —
-      # the Agent Gateway hot-reloads on any change (Build Spec §6.2).
+      - tradingos-2.0_wal_archive:/app/wal_archive
+      - tradingos-2.0_qdrant_data:/qdrant/storage
       - ./config:/app/config
-      # Optional extra root certificate (.local/extra-ca.pem, git-ignored) for the API's outbound
-      # HTTPS behind a TLS-intercepting antivirus/proxy -- see the entrypoint. The directory always
-      # exists (it holds a tracked .gitkeep); without the file inside it nothing changes.
       - ./.local:/extra-ca:ro
-      # The encrypted Settings stores (broker_credentials.enc,
-      # llm_provider_credentials.enc, notification_channels.enc -- all
-      # under /app/secrets, see src/core/config.py) must outlive the
-      # container: without this, the documented `docker compose down &&
-      # up --build` recreate silently wiped every saved broker/LLM/
-      # notification credential. Named volume (not a bind mount) so the
-      # store's 0600 file permissions hold on Docker Desktop for Windows.
-      # Useless without the same SECRETS_ENCRYPTION_KEY each boot -- back
-      # that key up alongside this volume.
       - tradingos-2.0_secrets:/app/secrets
-      # The three folders the app writes under its working directory (src/core/config.py: the data
-      # lake, its nightly backups, and the audit log's tamper-evident archive). Without a volume
-      # each lived in the container's own filesystem, so the documented `docker compose down && up
-      # --build` recreate deleted the lake, the backups made *of* the lake, and the audit archive
-      # (which is then rebuilt from the database, so its independent copy of the chain was gone).
-      # Moving to volumes: copy the old folders out of a running container first, see the README's
-      # upgrade note.
       - tradingos-2.0_data_lake:/app/data_lake
       - tradingos-2.0_data_lake_backups:/app/data_lake_backups
       - tradingos-2.0_audit_archive:/app/audit_archive
-      # The nightly Postgres dumps and their manifests. A volume of its own, apart from pgdata, so
-      # losing or rebuilding the database volume does not take the backups with it. Still the same
-      # Docker host: copy the newest dump off this machine too (docs/runbooks/postgres-restore.md).
-      # A dump holds the JWT signing keys and password hashes in plaintext; the files are 0600.
       - tradingos-2.0_backups:/app/backups
-      # The WAL archive: with the nightly base backups, a restore to any moment, not only last night.
-      - tradingos-2.0_wal_archive:/app/wal_archive
-      # A host folder for the off-machine copies: by default OneDrive's TradingOS-backups, which
-      # OneDrive syncs to the cloud. BACKUP_COPY_HOST_DIR names another (a disk kept elsewhere).
-      # Without a Windows profile (CI) it falls back to .local/, which git ignores.
       - type: bind
         source: ${BACKUP_COPY_HOST_DIR:-${USERPROFILE:-./.local}/OneDrive/TradingOS-backups}
         target: /app/backup_copies
         bind:
           create_host_path: true
-      # The bearer token Alertmanager presents to the alert webhook. Its own volume, written here on
-      # first boot and mounted read-only into Alertmanager, so neither the encrypted stores above
-      # nor anything else is ever visible to that container.
-      - tradingos-2.0_alertmanager_token:/app/alertmanager_token
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
-
-  frontend:
-    build:
-      context: .
-      secrets: [extra_ca]
-      args:
-        # Baked into the client bundle at build time (see Dockerfile) --
-        # the browser reaches the backend over its published host port.
-        # Derived from API_HOST_PORT (not a hardcoded 8000 literal) so a
-        # manually-changed or dynamically-bumped backend port
-        # (scripts/docker-up.js) is picked up automatically; set
-        # NEXT_PUBLIC_API_URL/WS_URL directly only if the browser needs to
-        # reach the backend by a different host than "localhost" (e.g. a
-        # LAN IP).
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_HOST_PORT:-8000}}
-        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:${API_HOST_PORT:-8000}}
-    image: tradingos-2.0-frontend:latest
-    container_name: TradingOS-2.0-Frontend
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    ports:
-      # Same BIND_HOST default as the backend above (loopback-only) -- the
-      # Console is the human control surface for the whole system
-      # (strategy approvals, kill switch, Agent Gateway config), so it
-      # shouldn't be reachable off the host by default either.
-      - "${BIND_HOST:-127.0.0.1}:${FRONTEND_HOST_PORT:-3000}:3000"
-
-  redis:
-    image: redis:7-alpine
-    container_name: TradingOS-2.0-Redis
-    restart: unless-stopped
-    # Not published to the host: only the backend talks to it, over the
-    # internal Docker network — same "don't publish a port unless something
-    # outside the container needs it" rule as Postgres.
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
-  qdrant:
-    # Vector store for agent long-term memory (src/memory/). Pinned to the
-    # same minor as the qdrant-client in backend/pyproject.toml. Not
-    # published to the host: only the backend talks to it, over the internal
-    # Docker network -- same rule as Redis and Postgres.
-    image: qdrant/qdrant:v1.19.2
-    container_name: TradingOS-2.0-Qdrant
-    restart: unless-stopped
-    volumes:
-      - tradingos-2.0_qdrant_data:/qdrant/storage
-    healthcheck:
-      # The image ships neither curl nor wget; a bare TCP connect to the
-      # HTTP port is what bash can do.
-      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
-  prometheus:
-    # Scrapes the backend's GET /metrics (Build Spec §19, item 4).
-    image: prom/prometheus:v3.17.0
-    container_name: TradingOS-2.0-Prometheus
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-      alertmanager:
-        condition: service_healthy
-    volumes:
-      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
-      - tradingos-2.0_prometheus_data:/prometheus
-    ports:
-      # Published by default (unlike Postgres/Redis): an operator
-      # needs to reach Prometheus's own UI (rule/alert status) directly,
-      # the same "something outside the container needs it" reasoning
-      # that already applies to the API and frontend ports. Same BIND_HOST
-      # default (loopback-only) as those, though -- Prometheus has no auth
-      # of its own at all.
-      - "${BIND_HOST:-127.0.0.1}:${PROMETHEUS_HOST_PORT:-9090}:9090"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9090/-/healthy"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
-  alertmanager:
-    # Routes what Prometheus's rules raise to the TradingOS backend (Phase 5), which tells the
-    # channels subscribed to the `engine` alert level. Not published to the host: nothing outside
-    # the stack needs to reach it, and Prometheus and the backend do so over the internal network.
-    # The tag is pinned (the other images here still float on `latest`).
-    image: prom/alertmanager:v0.35.1
-    container_name: TradingOS-2.0-Alertmanager
-    restart: unless-stopped
-    # The backend writes the configuration into the token volume (src/notifications/alertmanager_config.py):
-    # the repository file below plus the channels that hear an alert about the backend being down
-    # straight from Alertmanager. Until it has, the repository file is used.
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        config=/etc/alertmanager/token/alertmanager.yml
-        [ -s "$$config" ] || config=/etc/alertmanager/alertmanager.yml
-        exec /bin/alertmanager --config.file="$$config" --storage.path=/alertmanager
-    depends_on:
-      backend:
-        condition: service_healthy
-    volumes:
-      - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-      - tradingos-2.0_alertmanager_token:/etc/alertmanager/token:ro
-      - tradingos-2.0_alertmanager_data:/alertmanager
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9093/-/healthy"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
-  grafana:
-    # Dashboard + alert visualization (Build Spec §19, item 5). Same
-    # unverified-in-this-sandbox posture as `prometheus` above.
-    image: grafana/grafana:13.4.0
-    container_name: TradingOS-2.0-Grafana
-    restart: unless-stopped
-    depends_on:
-      prometheus:
-        condition: service_healthy
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
-      # Forces a password change on first real login rather than shipping
-      # a permanently-valid default credential — same "no baked-in
-      # credential by default" posture as DEFAULT_ADMIN_EMAIL/PASSWORD.
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes:
-      # The dashboard JSON lives under provisioning/dashboards/json/ on
-      # the host (not a separate top-level observability/grafana/dashboards/
-      # directory) so this is a single bind mount, not two nested ones —
-      # a bind mount targeting a path *inside* another read-only bind
-      # mount fails to create its mountpoint on Docker Desktop for
-      # Windows ("read-only file system"), even though it can work on
-      # native Linux Docker. One mount avoids the nesting entirely.
-      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - tradingos-2.0_grafana_data:/var/lib/grafana
-    ports:
-      # Default 3001, not 3000 — 3000 is already the frontend's default
-      # (FRONTEND_HOST_PORT), and this repo's own `docker-up.js`/`.ps1`
-      # port-conflict story (see docs/CLAUDE.md's Phase 1 entry) is exactly
-      # what picking a colliding default here would reintroduce. Same
-      # BIND_HOST default (loopback-only) as the others -- especially
-      # relevant here since Grafana ships with an admin/admin default
-      # login until someone changes it.
-      - "${BIND_HOST:-127.0.0.1}:${GRAFANA_HOST_PORT:-3001}:3000"
-
-# Optional, build-time only: a PEM for a TLS-intercepting antivirus/proxy root (Norton Web/Mail
-# Shield, a corporate proxy) so `pip`/`pnpm` inside the image builds trust the certificate it
-# re-signs npm/PyPI with. Unset (the default) changes nothing. It is mounted for the one RUN step
-# that needs it and is never stored in an image layer. See docs/CLAUDE.md.
-#   EXTRA_CA_PEM="$(cat my-root.pem)" node scripts/docker-up.js -d
-secrets:
-  extra_ca:
-    environment: EXTRA_CA_PEM
+      start_period: 60s
 
 volumes:
   tradingos-2.0_pgdata:
     name: tradingos-2.0_pgdata
+  tradingos-2.0_wal_archive:
+    name: tradingos-2.0_wal_archive
+  tradingos-2.0_qdrant_data:
+    name: tradingos-2.0_qdrant_data
   tradingos-2.0_secrets:
     name: tradingos-2.0_secrets
   tradingos-2.0_data_lake:
@@ -411,15 +174,12 @@ volumes:
     name: tradingos-2.0_audit_archive
   tradingos-2.0_backups:
     name: tradingos-2.0_backups
-  tradingos-2.0_wal_archive:
-    name: tradingos-2.0_wal_archive
-  tradingos-2.0_qdrant_data:
-    name: tradingos-2.0_qdrant_data
-  tradingos-2.0_alertmanager_token:
-    name: tradingos-2.0_alertmanager_token
-  tradingos-2.0_alertmanager_data:
-    name: tradingos-2.0_alertmanager_data
-  tradingos-2.0_prometheus_data:
-    name: tradingos-2.0_prometheus_data
-  tradingos-2.0_grafana_data:
-    name: tradingos-2.0_grafana_data
+
+# Optional, build-time only: a PEM for a TLS-intercepting antivirus/proxy root (Norton Web/Mail
+# Shield, a corporate proxy) so `pip`/`pnpm` inside the image build trust the certificate it
+# re-signs npm/PyPI with. Unset (the default) changes nothing. It is mounted for the one RUN step
+# that needs it and is never stored in an image layer. See docs/CLAUDE.md.
+#   EXTRA_CA_PEM="$(cat my-root.pem)" node scripts/docker-up.js -d
+secrets:
+  extra_ca:
+    environment: EXTRA_CA_PEM

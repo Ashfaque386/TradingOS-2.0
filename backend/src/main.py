@@ -22,9 +22,6 @@ from src.data.nse_special_session_store import load_at_startup as load_special_s
 from src.gateway.apply import apply_config_from_file
 from src.gateway.watcher import ConfigWatcher
 from src.models.agent_config_version import ConfigVersionStatus
-from src.notifications.alertmanager_config import apply_alertmanager_config
-from src.notifications.alertmanager_token import ensure_token
-from src.notifications.channel_store import get_notification_channel_store
 from src.observability.audit_middleware import AuditLoggingMiddleware
 from src.observability.correlation import CorrelationIdMiddleware
 from src.observability.logging import configure_logging
@@ -121,20 +118,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         except Exception:  # noqa: BLE001 - a diagnostic must never stop the app starting
             logger.warning("security.jwt_signing_key_check_failed")
 
-    # The bearer token Alertmanager presents to the alert webhook: created on first boot, on a
-    # volume of its own (see src/notifications/alertmanager_token.py).
-    ensure_token(settings.alertmanager_token_path)
-    # Beside it, the Alertmanager configuration with the channels that receive an alert straight
-    # from Alertmanager when the backend itself is down (src/notifications/alertmanager_config.py).
-    try:
-        await apply_alertmanager_config(
-            get_notification_channel_store(),
-            token_path=settings.alertmanager_token_path,
-            alertmanager_url=settings.alertmanager_url,
-        )
-    except Exception:  # noqa: BLE001 - no encryption key: the backend-only path stays
-        logger.warning("alertmanager_config.channels_unreadable")
-
     watcher = ConfigWatcher(config_path)
     watcher.start()
 
@@ -163,10 +146,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         root=Path(settings.postgres_backup_path),
         database_url=settings.database_url,
     )
-    # What notices a night the job never ran (Prometheus rule BackupStale); a failed run raises its
-    # own engine alert.
+    # What notices a night the job never ran (an engine alert while a backup is overdue); a failed
+    # run raises its own.
     backup_gauge_task = backup_gauge_updater(
-        Path(settings.postgres_backup_path), Path(settings.data_lake_backup_path)
+        Path(settings.postgres_backup_path),
+        Path(settings.data_lake_backup_path),
+        AsyncSessionLocal,
     )
     # A night the machine was off made no backup; once started, a backup over a day old is made up.
     backup_catch_up_task = backup_catch_up(

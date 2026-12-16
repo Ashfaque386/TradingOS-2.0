@@ -8,7 +8,7 @@ configured") for two reasons that sat in deploy config, not app code:
    `scripts/api-entrypoint.sh` prints for exactly that case was invisible:
    supervisord wrote the `api` program's stdout to
    /var/log/supervisor/api.log *inside* the container, so neither the
-   warning nor any request log ever reached `docker compose logs backend`.
+   warning nor any request log ever reached `docker compose logs`.
 2. Once the key was set, every saved credential would still have been
    lost on the documented `docker compose down && up --build` recreate:
    the three encrypted stores lived in the container's writable layer
@@ -26,10 +26,7 @@ from src.core.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 COMPOSE_PATH = REPO_ROOT / "docker-compose.yml"
-SUPERVISORD_CONFS = [
-    REPO_ROOT / "backend" / "supervisord.conf",
-    REPO_ROOT / "deploy" / "allinone-supervisord.conf",
-]
+SUPERVISORD_CONFS = [REPO_ROOT / "deploy" / "supervisord.conf"]
 
 SECRETS_MOUNT = "/app/secrets"
 SECRETS_VOLUME = "tradingos-2.0_secrets"
@@ -55,8 +52,8 @@ def test_api_logs_reach_container_stdout_in_every_supervisord_config():
 
 
 def _backend_service_block(text: str) -> str:
-    match = re.search(r"^  backend:\n(.*?)(?=^  \S)", text, re.MULTILINE | re.DOTALL)
-    assert match, "backend service not found in docker-compose.yml"
+    match = re.search(r"^  app:\n(.*?)(?=^\S)", text, re.MULTILINE | re.DOTALL)
+    assert match, "app service not found in docker-compose.yml"
     return match.group(1)
 
 

@@ -1,10 +1,11 @@
-"""The scheduled look that turns what the brokers say about the stored credentials into engine
-alerts, and keeps Alertmanager's episodes in step.
+"""The scheduled look that turns what the brokers say into engine alerts: stored credentials being
+refused, and orders taking longer than their budget to reach the broker.
 
 Every minute it hands the candidates to `engine_alerts.sync_watched`, which opens, announces and
-resolves episodes. A refused credential is critical whatever the time. (Until December 2026 it also
-ran the Paper Desk's attention rules over the older pipeline's paper subscriptions; those went with
-that pipeline.)
+resolves episodes. A refused credential is critical whatever the time; slow orders are a warning,
+looked for only while the market is open. (Until December 2026 it also ran the Paper Desk's
+attention rules over the older pipeline's paper subscriptions, which went with that pipeline, and
+slow orders were a Prometheus rule.)
 
 It runs in its own scheduler, not in the heartbeat loop (src.agents.heartbeat), whose isolation
 from the trading code is pinned by a test.
@@ -23,15 +24,11 @@ from src.brokers import feed_health
 from src.core.config import get_settings
 from src.engine.paper_trading.market_hours import IST, is_market_open_ist
 from src.models.engine_alert_event import EngineAlertEvent
+from src.observability import dispatch_latency
 from src.observability.correlation import with_job_correlation_id
 from src.observability.metrics import (
     engine_alert_watch_last_success_timestamp_seconds,
     engine_alerts_open,
-)
-from src.orchestration.alertmanager_reconcile import (
-    RECONCILE_INTERVAL_SECONDS,
-    RECONCILE_JOB_ID,
-    reconcile_alertmanager_episodes,
 )
 from src.orchestration.engine_alerts import (
     SEVERITY_RANK,
@@ -47,6 +44,7 @@ FIRST_LOOK_DELAY_SECONDS = 5
 WATCH_JOB_ID = "engine_alert_watch"
 
 BROKER_KEY_PREFIX = "broker:"
+DISPATCH_KEY_PREFIX = "dispatch:"
 
 
 def broker_rejection_candidates() -> list[AlertCandidate]:
@@ -68,6 +66,27 @@ def broker_rejection_candidates() -> list[AlertCandidate]:
             )
         )
     return candidates
+
+
+def slow_dispatch_candidates() -> list[AlertCandidate]:
+    """A warning per broker that took longer than the latency budget to accept an order in the last
+    ten minutes. It clears once ten minutes pass with every order inside the budget."""
+    budget_ms = get_settings().order_dispatch_latency_budget_ms
+    minutes = dispatch_latency.ALERT_WINDOW_SECONDS // 60
+    return [
+        AlertCandidate(
+            key=f"{DISPATCH_KEY_PREFIX}{broker}:slow",
+            kind="order_dispatch_slow",
+            severity="warning",
+            title=f"Orders to {broker} are slow",
+            detail=(
+                f"{count} order{'s' if count != 1 else ''} in the last {minutes} minutes took "
+                f"longer than {budget_ms:.0f} ms to reach {broker}. A stop or an exit may fill "
+                "later than planned."
+            ),
+        )
+        for broker, count in sorted(dispatch_latency.over_budget_by_broker().items())
+    ]
 
 
 async def refresh_gauges(db: AsyncSession) -> None:
@@ -96,7 +115,7 @@ async def run_engine_alert_watch(
     settings = get_settings()
     market_open = is_market_open_ist(now)
     async with session_factory() as db:
-        candidates = broker_rejection_candidates()
+        candidates = broker_rejection_candidates() + slow_dispatch_candidates()
         result = await sync_watched(
             db,
             candidates,
@@ -131,23 +150,8 @@ def start_engine_alert_watcher(
         replace_existing=True,
         max_instances=1,
         coalesce=True,
-        # The first look comes soon after a start, not a full interval later. Until it has run,
-        # the last-success gauge reads 0, which `EngineAlertWatcherStalled` takes for a watcher
-        # that stopped long ago; with only `for: 2m` between a restart and the alert, a slow first
-        # look raised a false critical on rebuilds (seen 2026-11-18).
+        # The first look comes soon after a start, not a full interval later.
         next_run_time=datetime.now(UTC) + timedelta(seconds=FIRST_LOOK_DELAY_SECONDS),
-    )
-    # Prometheus-raised episodes close on Alertmanager's "resolved"; this closes one whose resolved
-    # message was lost (src.orchestration.alertmanager_reconcile).
-    scheduler.add_job(
-        with_job_correlation_id(RECONCILE_JOB_ID, reconcile_alertmanager_episodes),
-        "interval",
-        seconds=RECONCILE_INTERVAL_SECONDS,
-        args=[session_factory],
-        id=RECONCILE_JOB_ID,
-        replace_existing=True,
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.start()
     return scheduler

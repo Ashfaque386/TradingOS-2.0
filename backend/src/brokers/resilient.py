@@ -40,6 +40,7 @@ from src.brokers.base import (
 )
 from src.core.config import get_settings
 from src.engine.risk.circuit_breaker import BrokerCircuitBreaker
+from src.observability import dispatch_latency
 from src.observability.metrics import (
     order_dispatch_budget_breached_total,
     order_dispatch_latency_seconds,
@@ -78,8 +79,12 @@ class ResilientBrokerAdapter:
                 elapsed_seconds
             )
             budget_ms = get_settings().order_dispatch_latency_budget_ms
-            if elapsed_seconds * 1000 > budget_ms:
+            over_budget = elapsed_seconds * 1000 > budget_ms
+            if over_budget:
                 order_dispatch_budget_breached_total.labels(broker=self._adapter.broker_name).inc()
+            dispatch_latency.record(
+                self._adapter.broker_name, elapsed_seconds, over_budget=over_budget
+            )
 
     async def modify_order(
         self, broker_order_id: str, *, price: float | None = None, quantity: int | None = None
