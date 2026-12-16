@@ -221,6 +221,24 @@ async def test_a_live_entry_waits_is_approved_filled_and_exits_through_the_broke
     ]
 
 
+async def test_an_exit_worth_more_than_the_position_cap_is_still_sent(
+    db_session_factory, live_mode
+):
+    """A short's buy-back at its stop is worth more than the short was at entry; the exit leaves
+    nothing open, so the position limit does not hold it (found on paper, 2026-12-16)."""
+    broker = FakeBroker(price=1010.0)
+    async with db_session_factory() as db:
+        ticket = await live.open_exit(
+            db, day=DAY, run_id=None, trade_id=uuid.uuid4(), symbol="UPCO", side="buy",
+            quantity=50, reason="stop", words="Buy back 50 UPCO at market, live: its stop.",
+            approved_by="admin@x",
+        )  # fmt: skip
+    assert 50 * 1010.0 > live_mode.orchestrator_capital * 0.10  # over the 10% cap
+    sent = await live.submit(db_session_factory, ticket.id, broker)
+    assert (sent.status, sent.reason) == ("submitted", None)
+    assert broker.placed[0].quantity == 50
+
+
 async def test_live_autonomy_sends_it_at_once(db_session_factory, live_mode, monkeypatch):
     monkeypatch.setattr(get_settings(), "orchestrator_live_autonomy", "on")
     broker = FakeBroker()

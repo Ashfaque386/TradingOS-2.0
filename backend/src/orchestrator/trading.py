@@ -1151,7 +1151,9 @@ class Trader:
                     exit_value if exit_value > 0 else exit_price,
                     Limits.resolve(self.overrides).capital,
                     stop_exit=reason == "stop",
-                    position_value=trade.capital if derivative else None,
+                    # The position limit is held to what an order leaves open, and an exit leaves
+                    # nothing: a short sized at the cap is worth more at its stop than at entry.
+                    position_value=0.0,
                     reference_price=exit_price if derivative else None,
                 )
                 if held:

@@ -565,6 +565,23 @@ async def test_a_held_exit_is_said_once_and_goes_when_it_can(db_session_factory,
     assert "held: the paper kill switch is tripped" in out[0].reason
 
 
+async def test_a_short_sized_at_the_position_cap_is_not_held_at_its_stop(
+    db_session_factory, lenient
+):
+    """Found live on 2026-12-16 (BHEL): a short sized to the 10% cap is worth more than the cap at
+    its stop, and the risk gate held the buy-back as if it opened a position that size. An exit
+    leaves nothing open, so the position limit has nothing to hold it to."""
+    source = upco_source([999.0, 1004.0, 1006.0])
+    trader = Trader(db_session_factory, mode="paper", run_id=None)  # the real risk gate
+    await opened(trader, source, a_signal(side="sell", stop=1005.0))
+    row = await closed_row(db_session_factory)
+    assert row.quantity * 1005.0 > 500_000.0 * 0.10  # the buy-back is over the cap
+    out = await manage_until(trader, source, at(10, 5))
+    assert [(d.step, d.verdict) for d in out] == [("exit", "stop")]
+    row = await closed_row(db_session_factory)
+    assert (row.status, row.exit_price) == ("closed", 1005.0)
+
+
 async def test_anything_open_after_the_session_is_closed_at_its_last_price(
     db_session_factory, lenient
 ):

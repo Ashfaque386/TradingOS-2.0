@@ -369,7 +369,8 @@ async def submit(
                 quantity=ticket.quantity,
                 proposed_price=price,
                 reference_price=float(ticket.plan.get("reference") or price),
-                proposed_position_value=price * ticket.quantity,
+                # An exit closes the whole trade: nothing is left open for the position limit.
+                proposed_position_value=price * ticket.quantity if entry else 0.0,
                 portfolio_value=settings.orchestrator_capital,
                 regulatory_provider=_REGULATORY,
                 exchange_limits=limits,
