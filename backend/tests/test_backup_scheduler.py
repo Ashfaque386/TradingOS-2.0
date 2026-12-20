@@ -39,6 +39,7 @@ from src.orchestration.backup_scheduler import (
     backup_is_owed,
     run_postgres_backup,
     run_postgres_backup_job,
+    stale_backup_candidates,
     start_backup_scheduler,
     update_backup_gauges,
 )
@@ -402,6 +403,63 @@ async def test_the_updater_sets_the_gauges_on_start_and_survives_a_failed_update
     finally:
         again.cancel()
     assert len(calls) >= 2  # it kept going after the first failure
+
+
+def test_the_gauges_give_back_the_stale_kinds_with_their_hours(tmp_path):
+    _write_backup(tmp_path / "pg", _hours_ago(3))
+    _lake_backup(tmp_path / "lake", 50)
+
+    stale = update_backup_gauges(tmp_path / "pg", tmp_path / "lake")
+
+    assert list(stale) == ["lake"] and stale["lake"] == pytest.approx(50, abs=0.1)
+
+
+def test_an_overdue_backup_is_an_alert_of_its_own_kind(monkeypatch):
+    monkeypatch.setattr(get_settings(), "backup_stale_after_hours", 36)
+
+    lake, postgres = stale_backup_candidates({"postgres": 40.4, "lake": 66.2})
+
+    assert (postgres.key, postgres.kind, postgres.severity, postgres.title) == (
+        "backup:stale:postgres", "postgres_backup_stale", "critical", "No recent database backup",
+    )  # fmt: skip
+    assert postgres.detail == (
+        "The newest good postgres backup is 40 hours old (the limit is 36). Settings > Backups "
+        "can take one now."
+    )
+    assert (lake.key, lake.severity, lake.title) == (
+        "backup:stale:lake", "warning", "No recent data lake backup",
+    )  # fmt: skip
+    assert stale_backup_candidates({}) == []
+
+
+async def test_the_updater_opens_an_overdue_alert_and_clears_it_after_a_backup(
+    db_session_factory, tmp_path, sent
+):
+    _write_backup(tmp_path / "pg", _hours_ago(2))
+    _lake_backup(tmp_path / "lake", 50)
+    task = backup_gauge_updater(tmp_path / "pg", tmp_path / "lake", db_session_factory)
+    try:
+        await asyncio.sleep(0.5)
+    finally:
+        task.cancel()
+    await wait_for_announcements()
+    [event] = await _events(db_session_factory)
+    assert (event.key, event.severity, event.resolved_at) == (
+        "backup:stale:lake", "warning", None,
+    )  # fmt: skip
+
+    _lake_backup(tmp_path / "lake", 1)
+    again = backup_gauge_updater(tmp_path / "pg", tmp_path / "lake", db_session_factory)
+    try:
+        await asyncio.sleep(0.5)
+    finally:
+        again.cancel()
+    await wait_for_announcements()
+    [event] = await _events(db_session_factory)
+    assert event.resolved_at is not None
+    assert [title for _, title, _, _ in sent] == [
+        "No recent data lake backup", "Cleared: No recent data lake backup",
+    ]  # fmt: skip
 
 
 # ---- making up a night the machine was off ----

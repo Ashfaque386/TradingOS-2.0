@@ -15,6 +15,7 @@ from src.orchestration import engine_alerts
 from src.orchestration.engine_alerts import (
     AlertCandidate,
     clear_conditions,
+    engine_alert_channels,
     open_or_refresh,
     record_event,
     record_event_safely,
@@ -673,3 +674,53 @@ async def test_a_message_sent_in_the_background_says_the_same_as_one_sent_in_lin
 
     assert sent == [(AlertLevel.ENGINE, "TCS stopped", "Sold 10", {"severity": "warning"})]
     assert not module._announcing  # finished messages are not kept
+
+
+def test_the_channels_for_engine_alerts_are_those_set_to_receive_them(monkeypatch, tmp_path):
+    from cryptography.fernet import Fernet
+
+    from src.core.config import get_settings
+    from src.notifications.channel_store import (
+        NotificationChannelConfig,
+        get_notification_channel_store,
+    )
+    from src.notifications.types import NotificationChannel
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "notification_channel_store_path", str(tmp_path / "ch.enc"))
+    monkeypatch.setattr(settings, "secrets_encryption_key", Fernet.generate_key().decode())
+    get_notification_channel_store.cache_clear()
+    store = get_notification_channel_store()
+    assert engine_alert_channels() == []  # nothing set up
+    store.set_config(
+        NotificationChannel.TELEGRAM,
+        NotificationChannelConfig(alert_levels=[AlertLevel.ENGINE.value, AlertLevel.TRADE.value]),
+    )
+    store.set_config(  # set up, but not for engine alerts
+        NotificationChannel.DISCORD,
+        NotificationChannelConfig(alert_levels=[AlertLevel.TRADE.value]),
+    )
+    store.set_config(  # turned off
+        NotificationChannel.SLACK,
+        NotificationChannelConfig(enabled=False, alert_levels=[AlertLevel.ENGINE.value]),
+    )
+    assert engine_alert_channels() == ["telegram"]
+    store.set_config(
+        NotificationChannel.SLACK, NotificationChannelConfig(alert_levels=[AlertLevel.ENGINE.value])
+    )
+    assert engine_alert_channels() == ["telegram", "slack"]  # in the channels' own order
+
+
+def test_no_channels_for_engine_alerts_when_the_store_cannot_be_read(monkeypatch, tmp_path):
+    from src.core.config import get_settings
+    from src.notifications.channel_store import get_notification_channel_store
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "notification_channel_store_path", str(tmp_path / "ch.enc"))
+    monkeypatch.setattr(settings, "secrets_encryption_key", "not a key")
+    get_notification_channel_store.cache_clear()
+    assert engine_alert_channels() == []
+
+
+def test_the_test_alert_has_its_own_name():
+    assert engine_alerts.TEST_ALERT_NAME == "TradingOSTestAlert"

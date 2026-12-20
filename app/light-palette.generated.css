@@ -644,9 +644,6 @@
     [data-palette='light'] .vix-gauge-note strong {
         color: #53585f
     }
-    [data-palette='light'] .sector-tile span {
-        color: #505963
-    }
     [data-palette='light'] .global-chip {
         border: 1px solid rgba(37, 49, 66, 0.196);
         background: rgba(234, 239, 248, 0.4);

@@ -4,19 +4,23 @@
 subscriptions; those went with that pipeline.)
 """
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from src.brokers import feed_health
+from src.core.config import get_settings
 from src.models.engine_alert_event import EngineAlertEvent
+from src.observability import dispatch_latency
 from src.observability.metrics import engine_alert_watch_last_success_timestamp_seconds
 from src.observability.metrics import engine_alerts_open as open_gauge
 from src.orchestration import engine_alerts
 from src.orchestration.engine_alert_watcher import (
     broker_rejection_candidates,
     run_engine_alert_watch,
+    slow_dispatch_candidates,
 )
 
 # Monday 2 Nov 2026, 09:30 IST: the market is open. A Sunday is shut.
@@ -116,6 +120,39 @@ def test_brokers_are_listed_in_name_order():
         "broker:upstox:rejected",
         "broker:zerodha:rejected",
     ]
+
+
+def test_orders_slower_than_the_budget_are_one_warning_per_broker(monkeypatch):
+    monkeypatch.setattr(get_settings(), "order_dispatch_latency_budget_ms", 1500.0)
+    dispatch_latency.record("zerodha", 2.0, over_budget=True)
+    dispatch_latency.record("zerodha", 3.0, over_budget=True)
+    dispatch_latency.record("upstox", 1.8, over_budget=True)
+    dispatch_latency.record("dhan", 0.2, over_budget=False)  # inside the budget: no alert
+
+    upstox, zerodha = slow_dispatch_candidates()
+
+    assert (zerodha.key, zerodha.kind, zerodha.severity, zerodha.title) == (
+        "dispatch:zerodha:slow", "order_dispatch_slow", "warning", "Orders to zerodha are slow",
+    )  # fmt: skip
+    assert zerodha.detail == (
+        "2 orders in the last 10 minutes took longer than 1500 ms to reach zerodha. A stop or an "
+        "exit may fill later than planned."
+    )
+    assert upstox.key == "dispatch:upstox:slow" and upstox.detail.startswith("1 order in the last")
+
+
+def test_slow_orders_older_than_ten_minutes_raise_nothing():
+    dispatch_latency.record("zerodha", 2.0, over_budget=True, now=time.monotonic() - 601)
+    assert slow_dispatch_candidates() == []
+
+
+async def test_the_watch_raises_slow_orders_while_the_market_is_open(db_session_factory, sent):
+    dispatch_latency.record("zerodha", 2.0, over_budget=True)
+
+    await _watch(db_session_factory, OPEN)
+
+    (row,) = await _rows(db_session_factory)
+    assert (row.key, row.severity, row.resolved_at) == ("dispatch:zerodha:slow", "warning", None)
 
 
 async def test_a_look_reports_the_open_count_and_proves_it_ran(db_session_factory, sent):

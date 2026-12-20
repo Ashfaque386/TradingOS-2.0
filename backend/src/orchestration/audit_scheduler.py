@@ -92,9 +92,11 @@ def _sweep_failed(exc: Exception) -> AlertCandidate:
     )
 
 
+# The check that could not run and the check that found a difference are two alerts under one job:
+# one key would keep the first one's words open when the second came.
 def _check_failed(exc: Exception) -> AlertCandidate:
     return AlertCandidate(
-        key=f"{AUDIT_ALERT_PREFIX}divergence",
+        key=f"{AUDIT_ALERT_PREFIX}divergence:check",
         kind="audit_archive_check_failing",
         severity="critical",
         title="The audit archive could not be checked",
@@ -104,7 +106,7 @@ def _check_failed(exc: Exception) -> AlertCandidate:
 
 def _diverged() -> AlertCandidate:
     return AlertCandidate(
-        key=f"{AUDIT_ALERT_PREFIX}divergence",
+        key=f"{AUDIT_ALERT_PREFIX}divergence:diverged",
         kind="audit_archive_diverged",
         severity="critical",
         title="The audit log and its archive disagree",

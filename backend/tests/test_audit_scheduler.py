@@ -100,3 +100,69 @@ async def test_the_divergence_check_sets_the_gauge_when_it_finds_a_difference_or
     with pytest.raises(ValueError):
         await run_divergence_check_job(db_session_factory, tmp_path)
     assert _failing("divergence") == 1
+
+
+async def _open_alerts(db_session_factory) -> list[tuple[str, str, str]]:
+    from src.models.engine_alert_event import EngineAlertEvent
+
+    async with db_session_factory() as db:
+        rows = (
+            await db.execute(
+                select(EngineAlertEvent)
+                .where(EngineAlertEvent.resolved_at.is_(None))
+                .order_by(EngineAlertEvent.key)
+            )
+        ).scalars()
+        return [(r.key, r.kind, r.severity) for r in rows]
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    from src.orchestration import engine_alerts
+
+    titles: list[str] = []
+
+    async def fake_notify(level, *, title, body, details=None):
+        titles.append(title)
+        return []
+
+    monkeypatch.setattr(engine_alerts, "notify", fake_notify)
+    return titles
+
+
+async def test_each_failing_archive_job_is_an_alert_until_it_runs_clean(
+    db_session_factory, tmp_path, sent
+):
+    from src.orchestration.engine_alerts import wait_for_announcements
+
+    path = await _one_entry_archived(db_session_factory, tmp_path)
+    original = path.read_bytes()
+    path.write_bytes(original + b"not an entry\n")
+    with pytest.raises(ValueError):
+        await run_archival_sweep_job(db_session_factory, tmp_path)
+    with pytest.raises(ValueError):
+        await run_divergence_check_job(db_session_factory, tmp_path)
+    assert await _open_alerts(db_session_factory) == [
+        ("audit_archive:divergence:check", "audit_archive_check_failing", "critical"),
+        ("audit_archive:sweep", "audit_archive_sweep_failing", "warning"),
+    ]
+
+    path.write_bytes(original.replace(b'"actor": "alice"', b'"actor": "mallory"'))
+    await run_archival_sweep_job(db_session_factory, tmp_path)
+    await run_divergence_check_job(db_session_factory, tmp_path)
+    assert await _open_alerts(db_session_factory) == [
+        ("audit_archive:divergence:diverged", "audit_archive_diverged", "critical"),
+    ]
+
+    path.write_bytes(original)
+    await run_divergence_check_job(db_session_factory, tmp_path)
+    await wait_for_announcements()
+    assert await _open_alerts(db_session_factory) == []
+    assert sent == [
+        "The audit log is not being archived",
+        "The audit archive could not be checked",
+        "Cleared: The audit log is not being archived",
+        "The audit log and its archive disagree",  # announced, then the old one cleared
+        "Cleared: The audit archive could not be checked",
+        "Cleared: The audit log and its archive disagree",
+    ]

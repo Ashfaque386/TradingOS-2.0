@@ -43,6 +43,10 @@ def clean_db():
     assert "test" in get_settings().database_url, "refusing to wipe a non-test database"
 
     async def _reset() -> None:
+        # A test that ran earlier on this worker may have left pooled connections bound to its own
+        # event loop; using one here fails ("attached to a different loop"). Drop them unclosed:
+        # their loop is gone, so closing them would fail the same way.
+        await engine.dispose(close=False)
         try:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.drop_all)

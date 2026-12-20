@@ -1,20 +1,17 @@
-"""ApprovalRequest lifecycle (Build Spec §7.3). Modeled generically in this
-phase: `subject_type`/`subject_id`/`transition_type` are free-form strings a
-caller defines — the concrete Backtesting→PaperTrading transition is wired
-in Phase 4, which will pass its own subject_type ("strategy") and
-transition_type rather than this phase inventing one.
+"""ApprovalRequest lifecycle (Build Spec §7.3): a sign-off a person asks for and another decides.
+`subject_type`/`subject_id`/`transition_type` are free-form strings the caller defines; today the
+one caller is the orchestrator's go-live sign-off (src.orchestrator.go_live), which also judges
+whether a decided request still allows live mode (the latest one only, not approved by the person
+who asked, not too old).
 
-The unbypassability guarantee lives in src/orchestration/transitions.py's
-conditional_transition(): it calls is_transition_approved() (below) itself,
-before performing the actual UPDATE, whenever a caller passes an
-ApprovalGate. That is the *only* place the check happens — there is no
-per-route or per-caller duplicate check to accidentally omit.
+Until December 2026 this module also answered "was this transition ever approved?" for the older
+pipeline's strategy promotions (src.orchestration.transitions); that pipeline was retired, and an
+any-approval-ever check would be the wrong rule for the go-live sign-off, so it went with it.
 """
 
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
@@ -57,19 +54,6 @@ async def create_approval_request(
     )
 
     return request
-
-
-async def is_transition_approved(
-    db: AsyncSession, *, subject_type: str, subject_id: str, transition_type: str
-) -> bool:
-    stmt = select(ApprovalRequest.id).where(
-        ApprovalRequest.subject_type == subject_type,
-        ApprovalRequest.subject_id == subject_id,
-        ApprovalRequest.transition_type == transition_type,
-        ApprovalRequest.status == ApprovalStatus.APPROVED,
-    )
-    result = await db.execute(stmt)
-    return result.scalar_one_or_none() is not None
 
 
 async def decide_approval_request(
