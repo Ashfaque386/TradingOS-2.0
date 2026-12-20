@@ -42,7 +42,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     && pnpm build
 
 # ---- Qdrant: only its server binary is taken ----
-FROM qdrant/qdrant:v1.19.2 AS qdrant
+FROM qdrant/qdrant:v1.20.3 AS qdrant
 
 # ---- The image ----
 FROM python:3.12-slim
