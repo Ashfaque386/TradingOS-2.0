@@ -11,7 +11,9 @@ function istToday(): string {
   return new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
 }
 
-const SETTINGS = ['orchestrator_playbooks', 'orchestrator_mode', 'orchestrator_instrument', 'orchestrator_target_r', 'orchestrator_min_edge', 'orchestrator_stop_buffer_atr', 'orchestrator_allow_short', 'orchestrator_max_trades_per_day']
+const SETTINGS = ['orchestrator_playbooks', 'orchestrator_mode', 'orchestrator_instrument', 'orchestrator_target_r', 'orchestrator_min_edge', 'orchestrator_min_expected_r', 'orchestrator_max_cost_r', 'orchestrator_index_instrument', 'orchestrator_stop_buffer_atr', 'orchestrator_allow_short', 'orchestrator_max_trades_per_day']
+// the cost guards: unset is off, not unknown
+const GUARDS = ['orchestrator_min_expected_r', 'orchestrator_max_cost_r']
 const LIMITS = ['orchestrator_capital', 'orchestrator_max_loss_per_trade', 'orchestrator_max_daily_loss', 'orchestrator_max_position_pct']
 
 function Record({ trades }: { trades: OrchestratorTrade[] }) {
@@ -72,7 +74,7 @@ export function PlaybooksView() {
           <table className="journal-table">
             <tbody>
               {(values.data?.values ?? []).filter((v) => SETTINGS.includes(v.key)).map((v) => (
-                <tr key={v.key}><th scope="row">{v.label}</th><td>{valueWords(v.value, v.unit)}</td></tr>
+                <tr key={v.key}><th scope="row">{v.label}</th><td>{v.value === null && GUARDS.includes(v.key) ? 'off' : valueWords(v.value, v.unit)}</td></tr>
               ))}
               {(limits.data ?? []).filter((l) => LIMITS.includes(l.name)).map((l) => (
                 <tr key={l.name}><th scope="row">{l.label} <small>(two people change it)</small></th><td>{valueWords(l.effective, l.unit)}</td></tr>

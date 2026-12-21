@@ -53,11 +53,41 @@ def test_the_variants_change_one_setting_at_a_time():
         ("stop buffer 0.5 ATR", "stop_buffer_atr", 0.5),
         ("minimum edge -5", "min_edge", -5.0),
         ("minimum edge +5", "min_edge", 5.0),
+        ("least expected R +0", "min_expected_r", 0.0),
+        ("least expected R +0.1", "min_expected_r", 0.1),
+        ("costs at most 0.25R", "max_cost_r", 0.25),
+        ("costs at most 0.4R", "max_cost_r", 0.4),
     ]
     assert got[1].overrides == {"target_r": 1.5} and got[0].overrides == {}
     low = research.variants({"target_r": 1.2, "stop_buffer_atr": 0.4, "min_edge": 3.0})
     assert [v.value for v in low if v.key == "target_r"] == [1.7]  # never under 1R
     assert [v.value for v in low if v.key == "stop_buffer_atr"] == [1.0, 2.0]
+    on = research.variants(
+        {"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0, "min_expected_r": 0.1,
+         "max_cost_r": 0.5}
+    )  # fmt: skip
+    assert [v.value for v in on if v.key == "min_expected_r"] == [0.0, 0.2]  # a step each side
+    assert [v.value for v in on if v.key == "max_cost_r"] == [0.3, 0.75]
+
+
+def test_where_r_goes_is_in_the_score_and_the_report():
+    recs = [
+        {**rec(-60), "gross_pnl": -10.0, "costs": 50.0},
+        {**rec(140), "gross_pnl": 190.0, "costs": 50.0},
+    ]
+    s = research.score(recs)
+    assert (s["gross_r"], s["cost_r"], s["avg_r"]) == (0.9, 0.5, 0.4)
+    assert research.score([rec(50)])["gross_r"] is None  # an older record without them
+    study = {
+        "days": 4, "first_day": "2026-12-01", "last_day": "2026-12-04", "setups": 9,
+        "variants": ["current"], "overall": {"current": s}, "verdict": "No change.",
+        "walk_forward": {"picked_out_of_sample": s, "current_out_of_sample": s,
+                         "picks": {"current": 3}},
+    }  # fmt: skip
+    assert (
+        "Where R goes with the current settings: +0.90R a trade before costs, 0.50R of costs, "
+        "+0.40R after them." in research.report_words(study)
+    )
 
 
 def test_a_setup_is_re_stopped_for_another_buffer():

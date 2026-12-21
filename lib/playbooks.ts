@@ -26,8 +26,8 @@ export const PLAYBOOK_RULES: PlaybookRules[] = [
 
 export const STEPS = [
   'An exit plan: the stop above, a target at the set number of R, out by 3:10 PM.',
-  'The odds: the rest of the day replayed 10,000 times from the stock’s own recent sessions; a trade leaning toward its stop beyond the minimum edge is skipped.',
-  'The size: the most a trade may lose, costs included, decides it; the largest position caps it.',
+  'The odds: the rest of the day replayed 4,000 times from the stock’s own recent sessions; a trade leaning toward its stop beyond the minimum edge is skipped, and, when set, one whose average R after costs is under the least expected R.',
+  'The size: the most a trade may lose, costs included, decides it; the largest position caps it. When set, a trade whose round-trip costs take more of its risk than the most costs, in R, is skipped.',
   'The day’s risk budget: the day’s loss and trades, the entry window, shorts, NSE’s F&O ban list and results days.',
   'The risk gate: the kill switch first, compliance, the naked-options scan, and how closely the stock follows NIFTY.',
 ]

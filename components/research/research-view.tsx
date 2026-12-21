@@ -20,6 +20,13 @@ const SETTING_WORDS: Record<string, string> = {
   orchestrator_target_r: 'Target, in R',
   orchestrator_stop_buffer_atr: 'Stop buffer, in ATR',
   orchestrator_min_edge: 'Minimum edge, in points',
+  orchestrator_min_expected_r: 'Least expected R after costs',
+  orchestrator_max_cost_r: 'Most costs, in R',
+}
+
+/** A setting's value as a person reads it: an unset cost guard is off. */
+function shown(v: unknown): string {
+  return v === null || v === undefined ? 'off' : String(v)
 }
 
 function r(x: number | null | undefined): string {
@@ -88,12 +95,12 @@ export function ResearchView() {
           <ul className="research-proposals">
             {pending.map((p) => (
               <li key={p.id}>
-                <h3>{SETTING_WORDS[p.key] ?? p.key}: {String(p.current)} → <b>{String(p.proposed)}</b></h3>
+                <h3>{SETTING_WORDS[p.key] ?? p.key}: {shown(p.current)} → <b>{shown(p.proposed)}</b></h3>
                 <p>{p.reason}</p>
                 {mayDecide ? (
                   confirming?.id === p.id ? (
                     <div className="research-confirm" role="group" aria-label="Confirm the change">
-                      <span>This changes {SETTING_WORDS[p.key] ?? p.key} from {String(p.current)} to {String(p.proposed)} now, for the playbooks&apos; next trades.</span>
+                      <span>This changes {SETTING_WORDS[p.key] ?? p.key} from {shown(p.current)} to {shown(p.proposed)} now, for the playbooks&apos; next trades.</span>
                       <button type="button" className="today-button today-button-primary" disabled={busy !== null} onClick={() => void act(p.id, () => approveResearchProposal(p.id), 'Could not approve it.')}>Approve the change</button>
                       <button type="button" className="today-button" onClick={() => setConfirming(null)}>Cancel</button>
                     </div>

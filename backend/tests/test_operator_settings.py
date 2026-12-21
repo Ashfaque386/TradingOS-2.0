@@ -80,6 +80,10 @@ def test_every_default_the_code_ships_is_a_value_its_own_entry_accepts():
         ("paper_options_min_days_to_expiry", 5.0, 5),
         ("paper_options_min_days_to_expiry", "4", 4),
         ("orchestrator_instrument", "futures", "futures"),
+        ("orchestrator_min_expected_r", None, None),
+        ("orchestrator_min_expected_r", "0.1", 0.1),
+        ("orchestrator_max_cost_r", 0.25, 0.25),
+        ("orchestrator_index_instrument", "futures", "futures"),
         ("risk_free_rate", 0.065, 0.065),
         ("paper_quote_max_exchange_age_seconds", 0, 0.0),
     ],
@@ -101,6 +105,8 @@ def test_validate_takes_the_values_each_setting_allows(key: str, raw: Any, expec
         ("paper_quote_max_exchange_age_seconds", "soon", "must be a number"),
         ("paper_quote_max_exchange_age_seconds", float("nan"), "must be a number"),
         ("orchestrator_instrument", "nrml", "one of cash, futures, options"),
+        ("orchestrator_max_cost_r", 0, "from 0.01 to"),
+        ("orchestrator_index_instrument", "options", "one of skip, futures"),
     ],
 )
 def test_validate_refuses_other_values_in_words(key: str, raw: Any, words: str):

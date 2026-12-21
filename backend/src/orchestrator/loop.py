@@ -334,6 +334,8 @@ class Orchestrator:
             how = {"cash": "in cash", "futures": "with futures", "options": "with options"}[
                 lim.instrument
             ]
+            if lim.instrument == "cash" and lim.index_instrument == "futures":
+                how += " (NIFTY and BANKNIFTY as their futures)"
             trading = (
                 f"The playbooks trade on paper {how}: at most ₹{lim.max_loss_per_trade:,.0f} a "
                 f"trade, ₹{lim.max_daily_loss:,.0f} a day, {lim.max_trades_per_day} trades; no new "

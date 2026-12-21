@@ -47,7 +47,8 @@ class OperatingValue:
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[str, ...] = ()
-    # May be left unset (null). Only the live starting capital: unset means "not measured".
+    # May be left unset (null): the live starting capital (unset: "not measured"), and the
+    # orchestrator's cost guards (unset: not checked).
     nullable: bool = False
 
 
@@ -325,6 +326,32 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         maximum=50.0,
     ),
     OperatingValue(
+        "orchestrator_min_expected_r",
+        "orchestrator",
+        "Least expected R after costs",
+        "Skip a setup whose odds show an average R after costs below this (the costs at the size "
+        "the trade would take). Unset: not checked, only the minimum edge is. The research study "
+        "tries 0 and 0.1 and proposes one when it does better on days it never saw.",
+        "number",
+        unit="R",
+        minimum=-2.0,
+        maximum=2.0,
+        nullable=True,
+    ),
+    OperatingValue(
+        "orchestrator_max_cost_r",
+        "orchestrator",
+        "Most costs, in R",
+        "Skip a sized trade whose round-trip costs take more than this share of what it risks at "
+        "its stop: 0.25 means the costs may be at most a quarter of the risk. Unset: not checked. "
+        "The research study tries 0.25 and 0.4.",
+        "number",
+        unit="R",
+        minimum=0.01,
+        maximum=5.0,
+        nullable=True,
+    ),
+    OperatingValue(
         "orchestrator_instrument",
         "orchestrator",
         "Trade the setups with",
@@ -333,6 +360,16 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "stop and target on the underlying; NIFTY and BANKNIFTY need futures or options.",
         "choice",
         choices=("cash", "futures", "options"),
+    ),
+    OperatingValue(
+        "orchestrator_index_instrument",
+        "orchestrator",
+        "Index setups, with cash",
+        "When the setups trade in cash: skip NIFTY's and BANKNIFTY's setups, or trade them as the "
+        "near-month index future, on paper only (live trades stocks only). A lot still has to fit "
+        "the position cap and the most a trade may lose.",
+        "choice",
+        choices=("skip", "futures"),
     ),
     OperatingValue(
         "orchestrator_option_structure",

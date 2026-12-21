@@ -582,6 +582,96 @@ async def test_a_short_sized_at_the_position_cap_is_not_held_at_its_stop(
     assert (row.status, row.exit_price) == ("closed", 1005.0)
 
 
+# ---------------------------------------------------------------- costs, the cost guards, indices
+
+
+async def test_the_costs_are_priced_at_the_size_the_trade_takes(db_session_factory, lenient):
+    """Found on 2026-12-21: the odds and the size priced the costs at what the most a trade may
+    lose alone allows (500 UPCO at a 5-rupee stop), while the 10% position cap takes 50. The
+    brokerage is a flat 20 rupees an order only above 66,667 of turnover, so costs a unit read
+    far cheaper at 500 than at the 50 really traded."""
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    size = next(d for d in out if d.step == "size")
+    assert size.details["quantity"] == 50 and size.details["bound_by"] == "position cap"
+    at_size = round_trip_costs(1000.0, 50, "buy") / 50
+    assert size.details["cost_r"] == round(at_size / 5.0, 3)
+    assert round_trip_costs(1000.0, 500, "buy") / 500 < at_size * 0.6  # what was used before
+
+
+async def test_the_least_expected_r_guard_is_off_until_set(
+    db_session_factory, lenient, monkeypatch
+):
+    monkeypatch.setattr(lenient, "orchestrator_min_expected_r", 5.0)
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert [d.step for d in out] == ["signal", "exit_plan", "odds"]
+    assert out[-1].verdict == "skipped" and out[-1].details["guard"] == "min_expected_r"
+    assert "Under the +5R least average R after costs: skipped." in out[-1].reason
+    monkeypatch.setattr(lenient, "orchestrator_min_expected_r", -5.0)
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert (out[-1].step, out[-1].verdict) == ("order", "filled")
+
+
+async def test_the_most_costs_guard_skips_a_stop_too_close_for_its_costs(
+    db_session_factory, lenient, monkeypatch
+):
+    monkeypatch.setattr(lenient, "orchestrator_max_cost_r", 0.1)  # the costs here are ~0.21R
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert (out[-1].step, out[-1].verdict) == ("size", "skipped")
+    assert out[-1].details["guard"] == "max_cost_r" and out[-1].details["quantity"] == 50
+    assert "over the 0.1R most" in out[-1].reason and "at 50 its round trip costs" in out[-1].reason
+    monkeypatch.setattr(lenient, "orchestrator_max_cost_r", 0.5)
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert (out[-1].step, out[-1].verdict) == ("order", "filled")
+
+
+async def index_opened(trader: Trader, lots: dict[str, int]) -> list:
+    closes = [1000.0] * 45 + [1001.0] * 30
+    source = Source({"NIFTY": today_bars(closes)}, {"NIFTY": history(1000.0)})
+    signal = a_signal(symbol="NIFTY")
+    trader.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()}, lots)
+    await trader.load_history(source, ["NIFTY"])
+    st = state_at(signal.at, regular_session(DAY))
+    return await trader.consider(signal, source.minute_bars(DAY, "NIFTY", signal.at), st)
+
+
+async def test_index_setups_trade_as_futures_on_paper_when_set(
+    db_session_factory, lenient, monkeypatch
+):
+    out = await index_opened(Trader(db_session_factory, mode="replay", run_id=None), {"NIFTY": 10})
+    assert (out[-1].step, out[-1].verdict) == ("instrument", "skipped")
+    assert "or set Index setups to futures" in out[-1].reason
+    monkeypatch.setattr(lenient, "orchestrator_index_instrument", "futures")
+    out = await index_opened(Trader(db_session_factory, mode="replay", run_id=None), {"NIFTY": 10})
+    chosen = next(d for d in out if d.step == "instrument")
+    assert chosen.verdict == "chosen" and chosen.details["kind"] == "future"
+    assert chosen.details["lot_size"] == 10 and "NIFTY" in chosen.details["contract"]
+    assert (out[-1].step, out[-1].verdict) == ("order", "filled")
+    # live, or a dry run of it, trades stocks only
+    dry = await index_opened(Trader(db_session_factory, mode="dry_run", run_id=None), {"NIFTY": 10})
+    assert (dry[-1].step, dry[-1].verdict) == ("instrument", "skipped")
+    assert "futures on paper only" in dry[-1].reason
+
+
 async def test_anything_open_after_the_session_is_closed_at_its_last_price(
     db_session_factory, lenient
 ):

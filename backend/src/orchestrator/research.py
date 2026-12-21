@@ -56,8 +56,16 @@ SETTING_OF = {
     "target_r": "orchestrator_target_r",
     "stop_buffer_atr": "orchestrator_stop_buffer_atr",
     "min_edge": "orchestrator_min_edge",
+    "min_expected_r": "orchestrator_min_expected_r",
+    "max_cost_r": "orchestrator_max_cost_r",
 }
-WORDS = {"target_r": "target", "stop_buffer_atr": "stop buffer", "min_edge": "minimum edge"}
+WORDS = {
+    "target_r": "target",
+    "stop_buffer_atr": "stop buffer",
+    "min_edge": "minimum edge",
+    "min_expected_r": "least expected R after costs",
+    "max_cost_r": "most costs, in R",
+}
 _lock = asyncio.Lock()
 
 
@@ -77,9 +85,15 @@ class Variant:
         return out
 
 
-def variants(current: Mapping[str, float]) -> list[Variant]:
-    """The current settings, and one setting changed at a time."""
-    r, buffer, edge = current["target_r"], current["stop_buffer_atr"], current["min_edge"]
+def variants(current: Mapping[str, float | None]) -> list[Variant]:
+    """The current settings, and one setting changed at a time. The two cost guards (off until a
+    study proposes them) are tried at 0 and 0.1R expected after costs, and at costs of at most
+    0.25R and 0.4R; once on, a step either side of where they are."""
+    r, buffer, edge = (
+        float(current["target_r"] or 0.0),
+        float(current["stop_buffer_atr"] or 0.0),
+        float(current["min_edge"] or 0.0),
+    )
     out = [Variant("current")]
     for value in (r - 0.5, r + 0.5):
         if value >= 1.0:
@@ -88,6 +102,13 @@ def variants(current: Mapping[str, float]) -> list[Variant]:
         out.append(Variant(f"stop buffer {value:g} ATR", "stop_buffer_atr", round(value, 2)))
     for value in (edge - 5, edge + 5):
         out.append(Variant(f"minimum edge {value:+g}", "min_edge", round(value, 1)))
+    least = current.get("min_expected_r")
+    for value in (0.0, 0.1) if least is None else (least - 0.1, least + 0.1):
+        out.append(Variant(f"least expected R {value:+.2g}", "min_expected_r", round(value, 2)))
+    most = current.get("max_cost_r")
+    for value in (0.25, 0.4) if most is None else (most * 0.6, most * 1.5):
+        if value > 0:
+            out.append(Variant(f"costs at most {value:.2g}R", "max_cost_r", round(value, 2)))
     return out
 
 
@@ -187,6 +208,17 @@ def r_of(record: Mapping[str, Any]) -> float | None:
     return None if record.get("net_pnl") is None or risk <= 0 else float(record["net_pnl"]) / risk
 
 
+def _avg_of(records: Sequence[Mapping[str, Any]], key: str) -> float | None:
+    """The average of `key` over what each trade could lose at its stop (gross P&L or costs),
+    in R."""
+    rs = [
+        float(rec[key]) / float(rec["max_loss"])
+        for rec in records
+        if rec.get(key) is not None and float(rec.get("max_loss") or 0.0) > 0
+    ]
+    return round(sum(rs) / len(rs), 3) if rs else None
+
+
 def score(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     rs = [r for rec in records if (r := r_of(rec)) is not None]
     nets = [float(rec.get("net_pnl") or 0.0) for rec in records]
@@ -195,6 +227,8 @@ def score(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "won": sum(1 for n in nets if n > 0),
         "net": round(sum(nets), 2),
         "avg_r": round(sum(rs) / len(rs), 3) if rs else None,
+        "gross_r": _avg_of(records, "gross_pnl"),
+        "cost_r": _avg_of(records, "costs"),
         "by_playbook": dict(Counter(str(rec.get("playbook")) for rec in records)),
     }
 
@@ -289,6 +323,12 @@ def report_words(study: Mapping[str, Any]) -> str:
         lines.append(
             f"{name}: {s['trades']} trades, {s['won']} won, {r} on average, ₹{s['net']:,.0f}."
         )
+    now = study["overall"].get("current") or {}
+    if all(now.get(k) is not None for k in ("gross_r", "cost_r", "avg_r")):
+        lines.append(
+            f"Where R goes with the current settings: {now['gross_r']:+.2f}R a trade before "
+            f"costs, {now['cost_r']:.2f}R of costs, {now['avg_r']:+.2f}R after them."
+        )
     wf = study["walk_forward"]
     p, c = wf["picked_out_of_sample"], wf["current_out_of_sample"]
     pr = "—" if p["avg_r"] is None else f"{p['avg_r']:+.2f}R"
@@ -322,12 +362,15 @@ def study_days(today: date, days: int) -> list[tuple[date, Any]]:
     return [(d, store) for d in chosen if (store := store_for(d)) is not None]
 
 
-def current_values() -> dict[str, float]:
+def current_values() -> dict[str, float | None]:
     s = get_settings()
+    least, most = s.orchestrator_min_expected_r, s.orchestrator_max_cost_r
     return {
         "target_r": float(s.orchestrator_target_r),
         "stop_buffer_atr": float(s.orchestrator_stop_buffer_atr),
         "min_edge": float(s.orchestrator_min_edge),
+        "min_expected_r": None if least is None else float(least),
+        "max_cost_r": None if most is None else float(most),
     }
 
 
@@ -388,9 +431,11 @@ async def run_study(
                 )
             else:
                 assert winner.key is not None
+                was = current[winner.key]
                 verdict = (
-                    f"Proposed: the {WORDS[winner.key]} from {current[winner.key]:g} to "
-                    f"{winner.value:g}, for a person to approve or reject."
+                    f"Proposed: the {WORDS[winner.key]} from "
+                    f"{'off' if was is None else f'{was:g}'} to {winner.value:g}, for a person to "
+                    "approve or reject."
                 )
             summary = {
                 "days": len(days_list),

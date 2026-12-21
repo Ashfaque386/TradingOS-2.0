@@ -102,6 +102,9 @@ class Limits:
     min_days_to_expiry: int
     rate: float
     stop_buffer_atr: float = 0.1
+    min_expected_r: float | None = None  # the cost guards: None is not checked
+    max_cost_r: float | None = None
+    index_instrument: str = "skip"
 
     @classmethod
     def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
@@ -122,6 +125,9 @@ class Limits:
             "min_days_to_expiry": s.paper_options_min_days_to_expiry,
             "rate": s.risk_free_rate,
             "stop_buffer_atr": s.orchestrator_stop_buffer_atr,
+            "min_expected_r": s.orchestrator_min_expected_r,
+            "max_cost_r": s.orchestrator_max_cost_r,
+            "index_instrument": s.orchestrator_index_instrument,
         }
         names = {f.name for f in fields(cls)}
         values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
@@ -425,12 +431,19 @@ class Trader:
         kind = ins.KINDS[lim.instrument]
         symbol = signal.symbol
         if kind == "equity":
-            if symbol in dv.INDICES:
+            if symbol not in dv.INDICES:
+                return ins.equity(symbol)
+            if lim.index_instrument != "futures":
                 raise ins.Unavailable(
                     f"{symbol} is an index and cannot be bought for cash: trade the setups with "
-                    "futures or options"
+                    "futures or options, or set Index setups to futures"
                 )
-            return ins.equity(symbol)
+            if self.broker_path:
+                raise ins.Unavailable(
+                    f"{symbol} is an index: its setups trade as futures on paper only, and live "
+                    "trades stocks only"
+                )
+            kind = "future"  # an index setup, with cash: its near-month future
         direction: dv.Direction = "up" if signal.side == "buy" else "down"
         realised = dv.realised_vol(daily_closes(book.history.get(symbol, []))[-31:])
         if self.mode == "replay":
@@ -565,17 +578,18 @@ class Trader:
             )
 
         # 4. the odds (the underlying's); R after costs where the costs are in the underlying's
-        # terms (cash and futures; an option's costs are in its P&L)
+        # terms (cash and futures; an option's costs are in its P&L), priced at the size the
+        # trade will take: the brokerage is a flat ₹20 an order over ₹66,667, so costs a unit at
+        # what the most-a-trade-may-lose alone allows read far cheaper than at a position cap's
+        # few shares
+        committed = sum(o.capital for o in book.open.values())
+        cash = lim.capital + book.realized_net - committed
         q0 = max(1, int(lim.max_loss_per_trade // max(plan.risk, TICK)))
-        if position.kind == "equity":
-            cost_per_unit = round_trip_costs(plan.entry, q0, signal.side) / q0
-        elif position.kind == "future":
-            cost_per_unit = (
-                position.costs(plan.entry, now, q0, opening=True, side=signal.side)
-                + position.costs(plan.entry, now, q0, opening=False, side=signal.side)
-            ) / q0
-        else:
-            cost_per_unit = 0.0
+        cost_per_unit = self._unit_costs(signal, plan, position, now, q0)
+        if position.kind != "option":
+            preview = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
+            if not isinstance(preview, str) and preview[0] > 0:
+                cost_per_unit = self._unit_costs(signal, plan, position, now, preview[0])
         tm_plan = timemachine.TradePlan(
             signal.symbol,
             signal.side,
@@ -631,16 +645,41 @@ class Trader:
                 **odds,
             )
             return out
+        least_r = lim.min_expected_r
+        if least_r is not None and mc["avg_R_after_costs"] < least_r:
+            say(
+                "odds",
+                "skipped",
+                f"{words} Under the {least_r:+g}R least average R after costs: skipped.",
+                "backtesting-agent",
+                guard="min_expected_r",
+                **odds,
+            )
+            return out
         say("odds", "pass", words, "backtesting-agent", **odds)
 
         # 5. the size
-        committed = sum(o.capital for o in book.open.values())
-        cash = lim.capital + book.realized_net - committed
         sized = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
         if isinstance(sized, str):
             say("size", "skipped", f"Not sized: {sized}", "portfolio-manager-agent")
             return out
         quantity, max_loss, capital_unit, size_words, bound_by = sized
+        # what the round trip costs, as a share of what the trade risks at its stop (cash and
+        # futures: an option's costs are in its P&L, its risk is all it paid)
+        cost_r = cost_per_unit / plan.risk if position.kind != "option" and plan.risk > 0 else None
+        if lim.max_cost_r is not None and cost_r is not None and cost_r > lim.max_cost_r:
+            say(
+                "size",
+                "skipped",
+                f"Not traded: at {quantity} its round trip costs {_rs(cost_per_unit * quantity)}, "
+                f"{cost_r:.2f}R of the {_rs(plan.risk * quantity)} it risks at its stop, over the "
+                f"{lim.max_cost_r:g}R most. A stop this close leaves the costs too big a share.",
+                "portfolio-manager-agent",
+                guard="max_cost_r",
+                quantity=quantity,
+                cost_r=round(cost_r, 3),
+            )
+            return out
         say(
             "size",
             "pass",
@@ -651,6 +690,7 @@ class Trader:
             value=round(capital_unit * quantity, 2),
             max_loss=round(max_loss, 2),
             bound_by=bound_by,
+            cost_r=round(cost_r, 3) if cost_r is not None else None,
         )
 
         # 6. the day-trading risk budget
@@ -856,6 +896,26 @@ class Trader:
             unit_value=round(value0, 2),
         )
         return out
+
+    @staticmethod
+    def _unit_costs(
+        signal: Signal,
+        plan: exit_plan.ExitPlan,
+        position: ins.Position,
+        now: datetime,
+        quantity: int,
+    ) -> float:
+        """The round trip's costs a unit at `quantity` (cash and futures; an option's costs are
+        in its P&L, so none here)."""
+        quantity = max(1, quantity)
+        if position.kind == "equity":
+            return round_trip_costs(plan.entry, quantity, signal.side) / quantity
+        if position.kind == "future":
+            return (
+                position.costs(plan.entry, now, quantity, opening=True, side=signal.side)
+                + position.costs(plan.entry, now, quantity, opening=False, side=signal.side)
+            ) / quantity
+        return 0.0
 
     def _size(
         self,

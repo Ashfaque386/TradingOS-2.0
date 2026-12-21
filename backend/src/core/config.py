@@ -222,10 +222,16 @@ class Settings(BaseSettings):
     # How far the Time Machine's target-first share must sit above break-even, in percentage
     # points (0: at least break-even; negative lets a slightly stop-leaning trade through).
     orchestrator_min_edge: float = 0.0
+    # Two cost guards, off (None) until a research study shows they help: the least average R
+    # after costs the odds may show, and the most of a trade's risk its round-trip costs may take.
+    orchestrator_min_expected_r: float | None = None
+    orchestrator_max_cost_r: float | None = None
     orchestrator_allow_short: Literal["on", "off"] = "on"
     # Phase 4: what a setup is traded with, and the F&O rules. An index setup needs futures or
     # options (an index cannot be bought for cash).
     orchestrator_instrument: Literal["cash", "futures", "options"] = "cash"
+    # With cash: NIFTY and BANKNIFTY setups skipped, or traded as their near-month future (paper).
+    orchestrator_index_instrument: Literal["skip", "futures"] = "skip"
     orchestrator_option_structure: Literal["auto", "long", "debit_spread", "credit_spread"] = "auto"
     orchestrator_max_iv: float = 60.0  # % a year: no bought option dearer than this
     orchestrator_max_position_pct: float = 10.0  # of the playbooks' capital, cash or margin
