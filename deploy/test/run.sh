@@ -77,7 +77,7 @@ case "$cmd" in
         cd /work
         PORT=3010 NEXT_PUBLIC_API_URL=http://localhost:8000 nohup pnpm dev > /tmp/frontend.log 2>&1 &
         for _ in $(seq 1 120); do curl -sf http://localhost:3010 >/dev/null && break; sleep 1; done
-        export PLAYWRIGHT_CHROMIUM_PATH="$(node -e "console.log(require('playwright-core').chromium.executablePath())")"
+        export PLAYWRIGHT_CHROMIUM_PATH="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"
         E2E_BASE_URL=http://localhost:3010 pnpm exec playwright test "$@"
         ;;
     shell)

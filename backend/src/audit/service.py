@@ -1,8 +1,8 @@
 """The single choke point for writing an audit log row (Build Spec §19) --
 the same "one function, everyone calls it, nothing else may construct the
 row" pattern this codebase already uses for RBAC (`src.core.rbac.
-require_role`) and approvals (`src.orchestration.transitions.
-conditional_transition`). `AuditLog` rows are never constructed directly
+require_role`) and the order risk gate (`src.orchestration.risk_gate.
+create_order_intent`). `AuditLog` rows are never constructed directly
 anywhere else in this codebase; every prior phase's ad hoc `AuditLog(...)`
 call site (Phase 1's Agent Gateway apply/reject, Phase 8's Shadow Mode,
 Phase 9's live trading) has been migrated to call `write_audit_entry`

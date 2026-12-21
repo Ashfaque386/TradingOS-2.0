@@ -8,7 +8,7 @@ them (see that module's docstring).
 lives: it compares `confirmed_by` against the stored `staged_by` itself,
 so it can't be bypassed by calling some other function -- the same "check
 inside the one primitive, not duplicated per caller" posture as
-src.orchestration.transitions.conditional_transition.
+src.orchestration.risk_gate.create_order_intent.
 """
 
 import uuid
