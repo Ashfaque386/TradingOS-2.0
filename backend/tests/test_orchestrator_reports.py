@@ -1,6 +1,6 @@
 """Phase 5: the orchestrator's alerts, NSE's announcements and the daily and weekly reports."""
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -12,8 +12,9 @@ from src.core.roles import Role
 from src.data import nse_lists
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_report import OrchestratorReport
+from src.models.orchestrator_trade import OrchestratorTrade
 from src.notifications.types import AlertLevel
-from src.orchestrator import alerts, news, reports
+from src.orchestrator import agents, alerts, news, reports
 from src.orchestrator import scheduler as scheduler_module
 from src.orchestrator.loop import Decision, Orchestrator, regular_session
 from src.orchestrator.states import DayState, state_at
@@ -534,3 +535,64 @@ async def test_trades_reports_and_pnl_by_mode_over_the_api(
     )
     default = (await client.get(f"{base}/pnl", headers=auditor)).json()
     assert default["mode"] == "paper"
+
+
+# ---------------------------------------------------------------- the day's mistakes
+
+
+def a_trade(**changes) -> OrchestratorTrade:
+    """A closed UPCO buy, stopped 10 minutes in: risk 250, costs 53 (0.21R), odds +0.2R."""
+    values = dict(
+        day=DAY, mode="paper", playbook="orb", symbol="UPCO", side="buy", quantity=50,
+        entry_at=datetime(2026, 12, 14, 4, 30, tzinfo=UTC), entry_price=1000.0, stop=995.0,
+        target=1010.0, flat_by="15:10", status="closed",
+        exit_at=datetime(2026, 12, 14, 4, 40, tzinfo=UTC), exit_price=995.0, exit_reason="stop",
+        gross_pnl=-250.0, costs=53.0, net_pnl=-303.0, odds={"avg_R_after_costs": 0.2},
+        details={"max_loss": 303.0}, instrument="equity",
+    )  # fmt: skip
+    values.update(changes)
+    return OrchestratorTrade(**values)
+
+
+def test_each_closed_trade_is_checked_for_the_days_mistakes():
+    later = datetime(2026, 12, 14, 4, 50, tzinfo=UTC)
+    assert reports.mistakes(a_trade()) == ["fast_stop"]
+    assert reports.mistakes(a_trade(exit_at=later)) == []
+    # costs of 120 on a risk of 100: over half of it
+    assert reports.mistakes(a_trade(exit_at=later, costs=120.0, details={"max_loss": 220.0})) == [
+        "cost_heavy"
+    ]
+    stuck = a_trade(
+        odds={"avg_R_after_costs": -0.1},
+        exit_reason="session_end",
+        exit_at=datetime(2026, 12, 14, 10, 0, tzinfo=UTC),
+    )
+    assert reports.mistakes(stuck) == ["negative_odds", "held_to_close"]
+    assert reports.mistakes(a_trade(status="open")) == []
+
+
+def test_the_reports_count_and_name_the_mistakes():
+    won = a_trade(
+        symbol="WINCO", exit_reason="target", exit_at=datetime(2026, 12, 14, 5, 30, tzinfo=UTC),
+        net_pnl=447.0, gross_pnl=500.0,
+    )  # fmt: skip
+    n = reports.summarise([a_trade(), won], [])
+    assert n["mistakes"] == {"fast_stop": 1}
+    assert n["mistaken_trades"] == [
+        {"symbol": "UPCO", "playbook": "orb", "day": "2026-12-14", "net": -303.0,
+         "tags": ["fast_stop"]}
+    ]  # fmt: skip
+    _, daily = reports.words("daily", DAY, DAY, n)
+    assert "Mistakes, by rule: 1 stopped within 15 minutes." in daily
+    assert "- UPCO (opening-range breakout, -₹303): stopped within 15 minutes." in daily
+    _, weekly = reports.words("weekly", DAY, DAY, n)
+    assert "What the research tries against them: stopped within 15 minutes, the most-costs" in (
+        weekly
+    )
+    assert reports.summarise([won], [])["mistakes"] == {}
+
+
+def test_the_evaluator_is_given_the_mistakes_and_proposes_nothing():
+    task = agents.review_task("6 trades.", {"fast_stop": 4, "cost_heavy": 2})
+    assert "fast_stop 4, cost_heavy 2" in task and "propose no setting yourself" in task
+    assert "tagged by rule" not in agents.review_task("6 trades.")

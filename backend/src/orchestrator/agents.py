@@ -77,9 +77,17 @@ def plan_task(plan: str) -> str:
     )
 
 
-def review_task(report: str) -> str:
+def review_task(report: str, mistakes: dict[str, int] | None = None) -> str:
+    tagged = ""
+    if mistakes:
+        counts = ", ".join(f"{k} {n}" for k, n in mistakes.items())
+        tagged = (
+            f"\nThe trades' mistakes, tagged by rule (not by you): {counts}. Say which pattern "
+            "cost the most, and that the off-day research tests a guard against it; propose no "
+            "setting yourself."
+        )
     return (
-        f"{RULES}\nThe playbooks' report:\n{report}\n"
+        f"{RULES}\nThe playbooks' report:\n{report}{tagged}\n"
         "Review it: what stands out, and what would be worth checking in the research?"
     )
 

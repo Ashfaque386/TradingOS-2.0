@@ -6,6 +6,12 @@ its stop), the best and the worst, each playbook and instrument, and what was we
 was not traded (no odds, odds under the minimum, not sized, blocked by the risk budget or the risk
 gate). Kept in `orchestrator_reports`, sent at the `report` level, shown on the Trades screen.
 
+Each closed trade is also checked for the day's mistakes, by rule, never by a model: stopped
+within 15 minutes, costs over half of what it risked, taken on odds whose average R after costs was
+below zero, or held to the session's end. The daily report counts and names them, the Evaluator's
+review is given them, and the weekly report names the research variant that tests each pattern:
+the loop is a mistake, a study, a proposal and a person's yes. Nothing here changes a setting.
+
 The daily report at 15:45 on a trading day, the weekly on Saturday at 09:00 for the week before.
 A report of a day with no trades says so: nothing happened is a result too. Replays are never in
 a report.
@@ -39,6 +45,51 @@ SKIP_WORDS = {
     ("instrument", "skipped"): "with no instrument to trade them",
     ("signal", "stale"): "seen too late to trade",
 }
+
+
+FAST_STOP_MINUTES = 15
+COST_HEAVY_R = 0.5
+# what each mistake is, and what the off-day research tries against it
+MISTAKES: dict[str, tuple[str, str]] = {
+    "fast_stop": (
+        f"stopped within {FAST_STOP_MINUTES} minutes",
+        "the most-costs guard, which skips stops this close, and the stop buffer",
+    ),
+    "cost_heavy": (
+        f"costs over {COST_HEAVY_R:g}R of what it risked",
+        "the most-costs guard (Most costs, in R)",
+    ),
+    "negative_odds": (
+        "taken on odds with a negative average R after costs",
+        "the least-expected-R guard (Least expected R after costs)",
+    ),
+    "held_to_close": (
+        "held to the session's end",
+        "the exits: neither its stop nor its target nor the flat-by time closed it",
+    ),
+}
+
+
+def mistakes(trade: OrchestratorTrade) -> list[str]:
+    """The rules a closed trade broke, in `MISTAKES`' order."""
+    if trade.status != "closed":
+        return []
+    out = []
+    if (
+        trade.exit_reason == "stop"
+        and trade.exit_at is not None
+        and trade.exit_at - trade.entry_at <= timedelta(minutes=FAST_STOP_MINUTES)
+    ):
+        out.append("fast_stop")
+    risk = float((trade.details or {}).get("max_loss") or 0.0) - float(trade.costs or 0.0)
+    if risk > 0 and float(trade.costs or 0.0) > COST_HEAVY_R * risk:
+        out.append("cost_heavy")
+    expected = (trade.odds or {}).get("avg_R_after_costs")
+    if isinstance(expected, int | float) and expected < 0:
+        out.append("negative_odds")
+    if trade.exit_reason == "session_end":
+        out.append("held_to_close")
+    return out
 
 
 def _rs(x: float) -> str:
@@ -88,6 +139,8 @@ def summarise(
         last = [(d.step, d.verdict) for d in ds if (d.step, d.verdict) in SKIP_WORDS]
         if last:
             skipped[last[-1]] += 1
+    tagged = {t: mistakes(t) for t in closed}
+    mistake_counts = Counter(tag for tags in tagged.values() for tag in tags)
     best = max(closed, key=lambda t: t.net_pnl or 0.0, default=None)
     worst = min(closed, key=lambda t: t.net_pnl or 0.0, default=None)
     return {
@@ -105,6 +158,18 @@ def summarise(
         "weighed": weighed,
         "skipped": {f"{s}/{v}": n for (s, v), n in skipped.items()},
         "days": sorted({t.day.isoformat() for t in closed}),
+        "mistakes": {k: mistake_counts[k] for k in MISTAKES if mistake_counts[k]},
+        "mistaken_trades": [
+            {
+                "symbol": t.symbol,
+                "playbook": t.playbook,
+                "day": t.day.isoformat(),
+                "net": round(t.net_pnl or 0.0, 2),
+                "tags": tags,
+            }
+            for t, tags in sorted(tagged.items(), key=lambda kv: kv[0].entry_at)
+            if tags
+        ],
     }
 
 
@@ -142,6 +207,23 @@ def words(
             lines.append(
                 f"{LABELS.get(playbook, playbook).capitalize()}: {int(b['trades'])} trade"
                 f"{'s' if b['trades'] != 1 else ''}, {int(b['won'])} won, {_rs(b['net'])}."
+            )
+    counts = n.get("mistakes") or {}
+    if counts:
+        listed = ", ".join(f"{c} {MISTAKES[k][0]}" for k, c in counts.items())
+        lines.append(f"Mistakes, by rule: {listed}.")
+        if kind == "daily":
+            for m in n.get("mistaken_trades") or []:
+                lines.append(
+                    f"- {m['symbol']} ({LABELS.get(m['playbook'], m['playbook'])}, "
+                    f"{_rs(m['net'])}): {'; '.join(MISTAKES[t][0] for t in m['tags'])}."
+                )
+        else:
+            top = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+            lines.append(
+                "What the research tries against them: "
+                + "; ".join(f"{MISTAKES[k][0]}, {MISTAKES[k][1]}" for k, _ in top)
+                + "."
             )
     if n["weighed"]:
         parts = [f"{count} {SKIP_WORDS[_pair(k)]}" for k, count in n["skipped"].items()]
@@ -195,7 +277,7 @@ async def build(
     if review and (numbers["trades"] or numbers["open"] or numbers["weighed"]):
         from src.orchestrator import agents
 
-        said = await agents.write("evaluator", agents.review_task(body))
+        said = await agents.write("evaluator", agents.review_task(body, numbers.get("mistakes")))
         if said:
             numbers["review"] = said
             body = f"{body}\n\nReview (Evaluator): {said}"

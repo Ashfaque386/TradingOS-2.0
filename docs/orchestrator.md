@@ -46,12 +46,23 @@ A setup then goes through day-trader-skill's steps, each one a decision with its
 
 1. the exit plan: the playbook's stop, a target at the operator's R, out by 15:10 (market-analyst);
 2. the odds: the Time Machine replays the rest of the day 4,000 times from the stock's own last 30
-   kept sessions, seed 19, after costs; under the minimum edge it is skipped (backtesting-agent);
+   kept sessions, seed 19, after costs; under the minimum edge it is skipped (backtesting-agent),
+   and, once "Least expected R after costs" is set, so is one whose average R after costs is under
+   it;
 3. the size: the most a trade may lose, costs included, and 10% of the account (portfolio-manager);
+   once "Most costs, in R" is set, a trade whose round trip costs more than that share of what it
+   risks at its stop is skipped;
 4. the day-trading risk budget: the day's loss at every entry's stop, trades a day, the entry window
    (09:30 to 14:45), shorts, the F&O ban list and the results calendar (risk-manager);
 5. on a real day, the risk gate: the paper kill switch first, then compliance (risk-manager);
 6. the paper fill at the setup's close, with India's intraday costs (execution-agent).
+
+The costs in the odds and the size are priced at the quantity the trade will take. Until 2026-12-22
+they were priced at what the most a trade may lose alone allows (500 shares at a 5-rupee stop), while
+the 10% position cap took about 50: the brokerage is a flat ₹20 an order only above ₹66,667, so the
+costs read two to three times cheaper than they were. The two cost guards (`orchestrator_min_expected_r`,
+`orchestrator_max_cost_r`) ship unset, which is off: the off-day research tries them and proposes one
+only when it does better on days it never saw.
 
 Each minute an open trade is checked on the minute's bar: the stop first (a bar through both is the
 stop, a gap through it fills at the open), then the target, else out at 15:10. An exit is never held
@@ -82,7 +93,10 @@ the underlying's, and the instrument is valued off the underlying's price
 - **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
   BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
 - **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not
-  traded. The minute Screener keeps the indices' bars from Phase 4 on, in `index_sessions/` beside
+  traded, unless "Index setups, with cash" (`orchestrator_index_instrument`) is futures: then they
+  trade as their near-month future on paper (live trades stocks only). A lot still has to fit the
+  position cap, which counts its whole contract value: one NIFTY lot is about ₹16 lakh, so with
+  ₹5 lakh of capital and a 10% cap it is refused, and the size step says so. The minute Screener keeps the indices' bars from Phase 4 on, in `index_sessions/` beside
   its sessions (never on its boards), and backfills its last 21; `python -m
   scripts.backfill_index_bars` fills a store's older days from the broker (by default the
   validation download's).
@@ -124,6 +138,12 @@ setups were weighed and why the rest were not traded. On the Trades screen (Trad
 beside the journal: totals for a period, the P&L calendar, the equity curve, each playbook and
 instrument, and each trade with its chart, its odds and the decisions behind it.
 
+Each closed trade is checked for the day's mistakes, by rule (`reports.mistakes`): stopped within 15
+minutes, costs over half an R, taken on odds with a negative average R after costs, held to the
+session's end. The daily report counts them and lists the trades; the Evaluator's review is given the
+counts; the weekly report names, for each, what the off-day research tries against it. The loop is a
+mistake, a study, a proposal, and a person's yes: no agent changes a setting.
+
 ## Off-day research (Phase 6)
 
 On a day without a session, or after 19:00 on one, once a day while "Off-day research" is on
@@ -134,7 +154,10 @@ On a day without a session, or after 19:00 on one, once a day while "Off-day res
    notes them;
 2. those setups go through the real trade pipeline with the current settings and with one setting
    changed at a time: the target half an R either side, a wider stop buffer (2.5 and 5 times,
-   `orchestrator_stop_buffer_atr`), the minimum edge five points either side. Trades stay in
+   `orchestrator_stop_buffer_atr`), the minimum edge five points either side, and the two cost
+   guards (a least expected R of 0 and 0.1, costs of at most 0.25R and 0.4R; once set, a step
+   either side). The report also says where R goes with the current settings: before costs, the
+   costs, after them. Trades stay in
    memory: a study writes no trades and no decisions. The odds use 1,000 replays (seed 19);
 3. walk-forward: the days are split in time order into four parts; for each of the last three, the
    variant with the best average R (after costs) on the parts before it, with at least 8 trades, is
