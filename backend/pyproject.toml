@@ -10,7 +10,7 @@ dependencies = [
     # docs/phase20-old-vs-new-comparison.md item 28, by bumping FastAPI to
     # the version whose own pin resolves a fixed starlette.
     "fastapi>=0.141,<0.169",
-    "uvicorn[standard]>=0.32,<0.57",
+    "uvicorn[standard]>=0.32,<0.59",
     # [asyncio] is the extra that installs greenlet, which the async engine needs. SQLAlchemy 2.0
     # brought it unasked; 2.1 does not, so a bump to 2.1 failed every import of the async engine.
     "sqlalchemy[asyncio]>=2.0.36,<2.2",
@@ -69,7 +69,7 @@ dependencies = [
     # so no separate pyarrow dependency is needed just for storage.
     "duckdb>=1.1,<2.0",
     # Phase 11 (Build Spec §19): Prometheus metrics (src/observability/metrics.py).
-    "prometheus-client>=0.20,<0.27",
+    "prometheus-client>=0.20,<0.28",
     # Phase 17 real-world testing pass: real host CPU/memory gauges for
     # GET /api/v1/system/vitals (src/observability/vitals.py) -- read
     # directly from the API process's own OS view, not derived from any
