@@ -33,6 +33,10 @@ VALID_CONFIG_JSON5 = """
 }}
 """
 
+# The watcher notices a write within a second or two, but a CI runner busy with
+# every core (-n auto) has missed 5 seconds; the polls return as soon as it lands.
+WATCH_TIMEOUT_SECONDS = 15.0
+
 
 @pytest_asyncio.fixture
 async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
@@ -48,7 +52,7 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
 
 
 async def _poll_until(
-    predicate, *, timeout_seconds: float = 5.0, interval_seconds: float = 0.1
+    predicate, *, timeout_seconds: float = WATCH_TIMEOUT_SECONDS, interval_seconds: float = 0.1
 ) -> bool:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
@@ -96,7 +100,7 @@ async def test_hot_reload_applies_valid_change_and_rejects_invalid_keeping_last_
                 )
                 return result.scalars().first() is not None
 
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + WATCH_TIMEOUT_SECONDS
         rejected_seen = False
         while time.monotonic() < deadline:
             if await _rejected_row_exists():
