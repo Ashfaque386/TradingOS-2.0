@@ -1110,6 +1110,12 @@
         border-color: rgba(5, 97, 107, 0.4);
         color: #166068
     }
+    [data-palette='light'] .set-versions-help {
+        color: #4c596c
+    }
+    [data-palette='light'] .set-versions-note {
+        color: #176449
+    }
     [data-palette='light'] .set-skill-card {
         border: 1px solid rgba(37, 49, 66, 0.196);
         background: linear-gradient(145deg,rgba(221, 229, 241, 0.7),rgba(232, 237, 245, 0.75))

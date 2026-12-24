@@ -812,6 +812,8 @@ export type ConfigVersionSummary = {
   source: string
   created_at: string
   validation_errors: unknown
+  // The version it repeats word for word (the first of its run), or null
+  same_as: number | null
 }
 
 export const getGatewayConfig = () => apiGet<GatewayConfigResponse>('/api/v1/gateway/config')
@@ -826,6 +828,11 @@ export const listGatewayConfigVersions = () =>
   apiGet<ConfigVersionSummary[]>('/api/v1/gateway/config/versions')
 export const rollbackGatewayConfig = (versionId: number) =>
   apiPost<ApplyResult>(`/api/v1/gateway/config/versions/${versionId}/rollback`)
+// Deletes every version that repeats the one before it; the version in force always stays
+export const removeRepeatedConfigVersions = () =>
+  apiPost<{ removed: number }>('/api/v1/gateway/config/versions/remove-repeats')
+export const deleteConfigVersion = (versionId: number) =>
+  apiDelete<{ removed: number }>(`/api/v1/gateway/config/versions/${versionId}`)
 
 // ---- Broker credentials (write-only) ----
 export type BrokerTokenStatus = 'valid' | 'expired' | 'never-connected'

@@ -9,6 +9,7 @@ import {
   savedWords,
   skillTags,
   skillsAfter,
+  versionSourceWords,
 } from '../lib/gateway-edit'
 
 // What the pages that edit the agent gateway config decide, with no browser and no backend: each case
@@ -105,5 +106,16 @@ test.describe('the narration', () => {
   test('leaves out a heading with nothing under it, and says what is missing under its own', () => {
     expect(narrationGroups([])).toEqual([])
     expect(narrationGroups([{ kind: 'gap', text: 'No data source.' }])).toEqual([{ kind: 'gap', label: 'What is missing', lines: ['No data source.'] }])
+  })
+})
+
+test.describe('who wrote a config version, in words', () => {
+  test('names the app start, a file edit, a console save and a rollback; leaves any other label as it is', () => {
+    expect(versionSourceWords('startup')).toBe('app start')
+    expect(versionSourceWords('hot-reload')).toBe('file edited')
+    expect(versionSourceWords('api:ada@example.com')).toBe('saved by ada@example.com')
+    expect(versionSourceWords('rollback:ada@example.com')).toBe('rolled back by ada@example.com')
+    expect(versionSourceWords('cli')).toBe('cli')
+    expect(versionSourceWords('smoke')).toBe('smoke')
   })
 })

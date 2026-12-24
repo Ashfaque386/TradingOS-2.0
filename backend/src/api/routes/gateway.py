@@ -33,6 +33,7 @@ from src.core.config import get_settings
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.gateway.edits import EditRefused
+from src.gateway.history import VersionInForce, VersionNotFound, delete_version, remove_repeats
 from src.gateway.loader import ConfigLoadError, parse_config_text, validate_config_dict
 from src.gateway.service import (
     ServiceError,
@@ -55,6 +56,8 @@ register_policy("PUT", "/api/v1/gateway/llm-provider-order", roles=_WRITE_ROLES)
 register_policy("POST", "/api/v1/gateway/config/validate", roles=_WRITE_ROLES)
 register_policy("GET", "/api/v1/gateway/config/versions", roles=list(Role))
 register_policy("POST", "/api/v1/gateway/config/versions/{version_id}/rollback", roles=_WRITE_ROLES)
+register_policy("POST", "/api/v1/gateway/config/versions/remove-repeats", roles=_WRITE_ROLES)
+register_policy("DELETE", "/api/v1/gateway/config/versions/{version_id}", roles=_WRITE_ROLES)
 
 
 def _config_path() -> Path:
@@ -92,6 +95,13 @@ class ConfigVersionSummaryResponse(BaseModel):
     source: str
     created_at: str
     validation_errors: list[Any] | None
+    # The version this one repeats word for word (the first of its run), or None: a repeat can be
+    # removed with no loss (POST .../remove-repeats).
+    same_as: int | None = None
+
+
+class RemovedVersionsResponse(BaseModel):
+    removed: int
 
 
 @router.get("/config")
@@ -193,30 +203,67 @@ async def validate_gateway_config_endpoint(
     return ValidateGatewayConfigResponse(ok=True, errors=[])
 
 
+# Enough for any history this app keeps: 215 versions after three months, most of them repeats.
+VERSIONS_LISTED = 500
+
+
 @router.get("/config/versions")
 async def list_gateway_config_versions_endpoint(
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> list[ConfigVersionSummaryResponse]:
+    """The versions, newest first, each with the version it repeats word for word, if any."""
     rows = (
-        (
-            await db.execute(
-                select(AgentConfigVersion).order_by(AgentConfigVersion.id.desc()).limit(100)
-            )
-        )
+        (await db.execute(select(AgentConfigVersion).order_by(AgentConfigVersion.id)))
         .scalars()
         .all()
     )
-    return [
-        ConfigVersionSummaryResponse(
-            id=row.id,
-            status=row.status.value,
-            source=row.source,
-            created_at=row.created_at.isoformat(),
-            validation_errors=row.validation_errors,
+    out: list[ConfigVersionSummaryResponse] = []
+    previous: str | None = None
+    run_start: int | None = None
+    for row in rows:
+        same = row.raw_content == previous
+        if not same:
+            run_start = row.id
+        previous = row.raw_content
+        out.append(
+            ConfigVersionSummaryResponse(
+                id=row.id,
+                status=row.status.value,
+                source=row.source,
+                created_at=row.created_at.isoformat(),
+                validation_errors=row.validation_errors,
+                same_as=run_start if same else None,
+            )
         )
-        for row in rows
-    ]
+    return list(reversed(out))[:VERSIONS_LISTED]
+
+
+@router.post("/config/versions/remove-repeats")
+async def remove_repeated_versions_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role),
+) -> RemovedVersionsResponse:
+    """Deletes every version that repeats the one before it word for word. The first of each run
+    stays, and so does the version in force; the answer says how many went."""
+    result = await remove_repeats(db, actor=current_user.email[:64])
+    return RemovedVersionsResponse(removed=len(result.ids))
+
+
+@router.delete("/config/versions/{version_id}")
+async def delete_gateway_config_version_endpoint(
+    version_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role),
+) -> RemovedVersionsResponse:
+    """Deletes one old version. The one in force is refused (409), one not there is a 404."""
+    try:
+        await delete_version(db, version_id, actor=current_user.email[:64])
+    except VersionNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except VersionInForce as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return RemovedVersionsResponse(removed=1)
 
 
 @router.post("/config/versions/{version_id}/rollback")

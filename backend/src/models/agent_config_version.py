@@ -17,7 +17,10 @@ class AgentConfigVersion(Base):
     """Version history of config/tradingos.config.json (Build Spec §5.1/§6.2).
     Write-once: a row is never updated after insert, only ever superseded
     by a new one — `id` doubles as the version number CLI/API rollback
-    refers to (`tradingos-cli config rollback --to-version <id>`).
+    refers to (`tradingos-cli config rollback --to-version <id>`). An
+    administrator may remove old ones (the repeats of the version before
+    them, or one at a time; src.gateway.history), never the one in force;
+    the audit trail keeps its record of every apply either way.
     """
 
     __tablename__ = "agent_config_versions"

@@ -138,6 +138,14 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         N,
         "re-applies a version, recorded as a new applied version",
     ),
+    ("POST", "/gateway/config/versions/remove-repeats"): (
+        R,
+        "reports how many repeated versions it removed (0 when there were none)",
+    ),
+    ("DELETE", "/gateway/config/versions/{version_id}"): (
+        X,
+        "tests/test_gateway_history.py::test_deleting_a_version_twice_is_a_404_the_second_time",
+    ),
     ("POST", "/investor-reports/generate"): (N, "generates a report"),
     ("POST", "/kill-switch/{mode}/check"): (
         N,

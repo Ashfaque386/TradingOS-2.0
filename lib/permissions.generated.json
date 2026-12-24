@@ -8,6 +8,9 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/gateway/config/versions/{version_id}": [
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/memory/settings": [
     "SystemAdministrator"
   ],
@@ -610,6 +613,9 @@
     "SystemAdministrator"
   ],
   "POST /api/v1/gateway/config/validate": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/gateway/config/versions/remove-repeats": [
     "SystemAdministrator"
   ],
   "POST /api/v1/gateway/config/versions/{version_id}/rollback": [

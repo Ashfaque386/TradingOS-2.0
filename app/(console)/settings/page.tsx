@@ -35,6 +35,7 @@ import {
   Layers,
   Sparkles,
   Timer,
+  Trash2,
   Wand2,
   Webhook,
   X,
@@ -53,7 +54,7 @@ import { OperatingValuesSection } from '@/components/settings/operating-values-s
 import { SignInPolicyCard } from '@/components/settings/sign-in-policy'
 import { UsersSection } from '@/components/settings/users-section'
 import { describeQuoteRefusals } from '@/lib/broker-quotes'
-import { editFailure, skillTags, skillsAfter } from '@/lib/gateway-edit'
+import { editFailure, skillTags, skillsAfter, versionSourceWords } from '@/lib/gateway-edit'
 import { indiaStamp } from '@/lib/time'
 import { InboundSettings } from '@/components/settings/inbound-settings'
 import { RiskLimitsSection } from '@/components/settings/risk-limits-section'
@@ -97,6 +98,8 @@ import {
   putGatewayConfig,
   putLlmProviderOrder,
   rollbackGatewayConfig,
+  removeRepeatedConfigVersions,
+  deleteConfigVersion,
   testLlmProvider,
   testNotificationChannel,
   validateGatewayConfig,
@@ -247,6 +250,9 @@ function GatewaySection() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rollingBack, setRollingBack] = useState<ConfigVersionSummary | null>(null)
+  const [deleting, setDeleting] = useState<ConfigVersionSummary | null>(null)
+  const [removingRepeats, setRemovingRepeats] = useState(false)
+  const [historyNote, setHistoryNote] = useState<string | null>(null)
 
   const reload = useCallback(
     () =>
@@ -298,6 +304,20 @@ function GatewaySection() {
     await rollbackGatewayConfig(versionId)
     await reload()
   }
+
+  async function handleRemoveRepeats() {
+    const { removed } = await removeRepeatedConfigVersions()
+    await reload()
+    setHistoryNote(`Removed ${removed} repeated cop${removed === 1 ? 'y' : 'ies'}.`)
+  }
+
+  async function handleDelete(versionId: number) {
+    await deleteConfigVersion(versionId)
+    await reload()
+    setHistoryNote(`Deleted v${versionId}.`)
+  }
+
+  const repeats = versions.filter((v) => v.same_as !== null).length
 
   const parsed = config?.parsed as GatewaySummary | undefined
 
@@ -360,23 +380,50 @@ function GatewaySection() {
       )}
 
       <div className="set-versions">
-        <p className="set-versions-title"><History className="size-3.5" /> Config version history</p>
-        <ul>
+        <div className="set-versions-head">
+          <p className="set-versions-title"><History className="size-3.5" /> Config version history ({versions.length})</p>
+          {canEdit && repeats > 0 && <button className="set-btn set-btn-secondary" disabled={busy} onClick={() => setRemovingRepeats(true)}><Trash2 className="size-3.5" /> Remove repeated copies ({repeats})</button>}
+        </div>
+        <p className="set-versions-help">Each save, agent edit, file edit and rollback is kept here, so an earlier configuration can be restored. Rollback applies an older one again as a new version.</p>
+        {historyNote && <p role="status" className="set-versions-note">{historyNote}</p>}
+        <ul className="set-versions-list">
           {versions.map((cv) => (
-            <li key={cv.id}>
+            <li key={cv.id} className={cv.same_as !== null ? 'set-version-repeat' : undefined}>
               <span className="set-version-tag mono">v{cv.id}</span>
               <span className="set-version-when mono">{indiaStamp(cv.created_at)}</span>
-              <span className="set-version-author">{cv.source}</span>
-              {/* Every applied version is stored as "active" for good, so the word said nothing; only a rejected one is worth saying. */}<span className="set-version-note">{cv.status === 'rejected' ? 'rejected' : ''}</span>
-              {cv.id === config?.version_id ? <span className="set-version-current">Current</span> : canEdit ? <button className="set-rollback" disabled={busy} onClick={() => setRollingBack(cv)}><RotateCcw className="size-3" /> Rollback</button> : null}
+              <span className="set-version-author">{versionSourceWords(cv.source)}</span>
+              <span className="set-version-note">{cv.status === 'rejected' ? 'rejected' : cv.same_as !== null ? `same as v${cv.same_as}` : ''}</span>
+              {cv.id === config?.version_id ? <span className="set-version-current">Current</span> : canEdit ? <span className="set-version-actions">{cv.status !== 'rejected' && <button className="set-rollback" disabled={busy} onClick={() => setRollingBack(cv)}><RotateCcw className="size-3" /> Rollback</button>}<button className="set-rollback" disabled={busy} aria-label={`Delete v${cv.id}`} title={`Delete v${cv.id}`} onClick={() => setDeleting(cv)}><Trash2 className="size-3" /></button></span> : null}
             </li>
           ))}
         </ul>
       </div>
+      {removingRepeats && (
+        <ConfirmDialog
+          title={`Remove ${repeats} repeated cop${repeats === 1 ? 'y' : 'ies'}?`}
+          description={`Each of these is word for word the same as the version before it, so nothing is lost: the first of each run, every different version and the one in force stay, and can still be rolled back to. The audit log keeps its record of every change.`}
+          confirmLabel={`Remove ${repeats}`}
+          busyLabel="Removing…"
+          tone="danger"
+          onConfirm={handleRemoveRepeats}
+          onClose={() => setRemovingRepeats(false)}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete v${deleting.id}?`}
+          description={`v${deleting.id} (${versionSourceWords(deleting.source)}, ${indiaStamp(deleting.created_at)} India time) is removed from the history and can no longer be rolled back to.${deleting.same_as !== null ? ` It is the same as v${deleting.same_as}, which stays.` : ''} The audit log keeps its record of it.`}
+          confirmLabel={`Delete v${deleting.id}`}
+          busyLabel="Deleting…"
+          tone="danger"
+          onConfirm={() => handleDelete(deleting.id)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {rollingBack && (
         <ConfirmDialog
           title={`Roll back to v${rollingBack.id}?`}
-          description={`The configuration written as v${rollingBack.id} (${rollingBack.source}, ${indiaStamp(rollingBack.created_at)} India time) is applied again as a new version, in place of the one running now. Every agent, binding and provider order in it takes effect.`}
+          description={`The configuration written as v${rollingBack.id} (${versionSourceWords(rollingBack.source)}, ${indiaStamp(rollingBack.created_at)} India time) is applied again as a new version, in place of the one running now. Every agent, binding and provider order in it takes effect.`}
           confirmLabel={`Roll back to v${rollingBack.id}`}
           busyLabel="Rolling back…"
           onConfirm={() => handleRollback(rollingBack.id)}

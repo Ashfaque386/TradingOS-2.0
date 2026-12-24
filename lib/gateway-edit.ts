@@ -72,3 +72,18 @@ export function narrationGroups(lines: NarrationLine[]): NarrationGroup[] {
     (group) => group.lines.length > 0,
   )
 }
+
+// Who or what wrote a gateway config version, in words: the stored label is `startup`, `hot-reload`,
+// `api:<email>` (a console save or agent edit), `rollback:<email>`, or a tool's own (`cli`, `smoke`).
+export function versionSourceWords(source: string): string {
+  if (source === 'startup') return 'app start'
+  if (source === 'hot-reload') return 'file edited'
+  const at = source.indexOf(':')
+  if (at > 0) {
+    const kind = source.slice(0, at)
+    const who = source.slice(at + 1)
+    if (kind === 'api') return `saved by ${who}`
+    if (kind === 'rollback') return `rolled back by ${who}`
+  }
+  return source
+}
