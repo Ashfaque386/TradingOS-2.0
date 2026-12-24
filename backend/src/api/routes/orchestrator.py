@@ -428,14 +428,21 @@ def _live_order(t: object) -> LiveOrderResponse:
 async def list_live_orders(
     day: date | None = Query(default=None),
     _user: User = Depends(require_role),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> list[LiveOrderResponse]:
     """A day's live order tickets (today by default), oldest first."""
-    rows = await live.tickets_for(get_session_factory(), day or _now().date())
+    rows = await live.tickets_for(session_factory, day or _now().date())
     return [_live_order(t) for t in rows]
 
 
-async def _decide(ticket_id: uuid.UUID, user: User, *, approve: bool, words: str) -> object:
-    factory = get_session_factory()
+async def _decide(
+    factory: async_sessionmaker[AsyncSession],
+    ticket_id: uuid.UUID,
+    user: User,
+    *,
+    approve: bool,
+    words: str,
+) -> object:
     try:
         async with factory() as db:
             ticket = await live.decide(
@@ -453,19 +460,23 @@ async def approve_live_order(
     ticket_id: uuid.UUID,
     body: LiveOrderDecisionRequest,
     user: User = Depends(require_role),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> LiveOrderResponse:
     """A yes to a waiting live entry, naming it: its exact words. Sent to the broker at once; the
     answer says whether it went (`submitted`) or why not (`failed`, with its reason)."""
-    return _live_order(await _decide(ticket_id, user, approve=True, words=body.words))
+    return _live_order(
+        await _decide(session_factory, ticket_id, user, approve=True, words=body.words)
+    )
 
 
 @router.post("/live-orders/{ticket_id}/decline")
 async def decline_live_order(
     ticket_id: uuid.UUID,
     user: User = Depends(require_role),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> LiveOrderResponse:
     """A no to a waiting live entry: it is never sent."""
-    return _live_order(await _decide(ticket_id, user, approve=False, words=""))
+    return _live_order(await _decide(session_factory, ticket_id, user, approve=False, words=""))
 
 
 # ---- the go-live gate (one pipeline, stage B)

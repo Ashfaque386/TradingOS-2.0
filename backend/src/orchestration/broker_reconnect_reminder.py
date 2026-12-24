@@ -22,6 +22,7 @@ The message carries broker names, times and a link only -- never a token, key or
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import structlog
 from apscheduler.triggers.cron import CronTrigger
@@ -136,7 +137,9 @@ def _settings_url() -> str | None:
     return f"{base.rstrip('/')}/settings" if base else None
 
 
-async def run_broker_reconnect_reminder_job(now: datetime | None = None) -> list[ReconnectNeed]:
+async def run_broker_reconnect_reminder_job(
+    now: datetime | None = None, session_factory: Any = None
+) -> list[ReconnectNeed]:
     """One check; sends the message only if some broker needs a login. Returns what it found."""
     now = now or datetime.now(UTC)
     global _last_sent
@@ -172,6 +175,13 @@ async def run_broker_reconnect_reminder_job(now: datetime | None = None) -> list
         channels_ok=sum(1 for r in results if r.ok),
         channels_failed=sum(1 for r in results if not r.ok),
     )
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "notification-agent", "notify", "sent",
+        "Asked for a broker sign-in before the session: "
+        + "; ".join(f"{n.broker.capitalize()}, {n.reason}" for n in needs) + ".",
+    )  # fmt: skip
     return needs
 
 

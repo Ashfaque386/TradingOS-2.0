@@ -252,6 +252,7 @@ class Orchestrator:
                 )
             )  # fmt: skip
             out.append(plan)
+            out += await self._context(now, st, [*stocks, *indices])
         if w.chosen and self.playbooks() and not self._trading_today(w.day):
             await self._start_trading(w.day, w.symbols)  # the playbooks switched on mid-day
         trading = self._trading_today(w.day)
@@ -362,6 +363,67 @@ class Orchestrator:
             now, st.state, "plan", "day", reason, agent="ceo-agent",
             details={"watched": watched, "playbooks": self.playbooks()},
         )  # fmt: skip
+
+    async def _context(self, now: datetime, st: StateAt, watched: Sequence[str]) -> list[Decision]:
+        """Beside the plan, in words only: a macro event on today's date (the macro agent) and the
+        watched stocks that filed results since the last session (the fundamentals agent). They
+        decide nothing; a guard on either would come from the research."""
+        from sqlalchemy import select
+
+        from src.data.nse_calendar import previous_nse_trading_day
+        from src.models.company_fundamentals import CompanyFundamentals
+        from src.models.macro import MacroEvent
+
+        day = now.date()
+        since = datetime.combine(previous_nse_trading_day(day), time(15, 30), tzinfo=IST)
+        try:
+            async with self.session_factory() as db:
+                events = list(
+                    (await db.execute(select(MacroEvent).where(MacroEvent.day == day))).scalars()
+                )
+                filed = sorted(
+                    {
+                        str(sym)
+                        for sym in (
+                            await db.execute(
+                                select(CompanyFundamentals.symbol).where(
+                                    CompanyFundamentals.symbol.in_(list(watched)),
+                                    CompanyFundamentals.filed_at >= since,
+                                )
+                            )
+                        ).scalars()
+                    }
+                )
+        except Exception:  # noqa: BLE001 - the plan stands without its notes
+            logger.warning("orchestrator.plan_context_unavailable")
+            return []
+        if events:
+            macro = Decision(
+                now, st.state, "macro", "event",
+                "Today: " + "; ".join(e.title for e in events) + ". A day the market can move on "
+                "the news; the playbooks trade as usual.",
+                agent="macro-agent", details={"events": [e.kind for e in events]},
+            )  # fmt: skip
+        else:
+            macro = Decision(
+                now, st.state, "macro", "quiet",
+                "No macro event is on file for today (Settings > Macro calendar).",
+                agent="macro-agent",
+            )  # fmt: skip
+        if filed:
+            results = Decision(
+                now, st.state, "results", "filed",
+                f"{', '.join(filed)} filed results since the last session: their first minutes "
+                "can gap on them.",
+                agent="fundamentals-agent", details={"symbols": filed},
+            )  # fmt: skip
+        else:
+            results = Decision(
+                now, st.state, "results", "none",
+                "None of the watched stocks filed results since the last session.",
+                agent="fundamentals-agent",
+            )  # fmt: skip
+        return [macro, results]
 
     def _flat_by_reminder(self, now: datetime, st: StateAt) -> list[Decision]:
         """Five minutes before the flat-by time, the trades it will close (once a day)."""

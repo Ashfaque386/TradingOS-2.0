@@ -121,6 +121,12 @@ async def run_incremental_daily_job(
             db, provider=provider, root=root, symbols=symbols, as_of=as_of
         )
     logger.info("market_data.incremental_daily_job_ran", status=result.status, symbols=len(symbols))
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "data-ingestion-agent", "data", str(result.status),
+        f"Today's daily bars for {len(symbols)} traded symbol(s): {result.status}.",
+    )  # fmt: skip
 
 
 class HistoryRepairFailed(RuntimeError):
@@ -190,6 +196,15 @@ async def _repair_once(
         )
     failed = [r for r in results if r.status == "failed"]
     logger.info("market_data.history_gap_repair_job_ran", symbols=len(symbols), failed=len(failed))
+    from src.orchestrator import agent_work
+
+    fetched = len(results) - len(failed)
+    await agent_work.record(
+        session_factory, "data-ingestion-agent", "data", "repaired" if fetched else "failed",
+        f"Checked the price history of {len(results)} symbol(s) before the session (the last "
+        f"{market_data_orch.REPAIR_WINDOW_DAYS} days read again): {fetched} fetched"
+        + (f", {len(failed)} failed." if failed else "."),
+    )  # fmt: skip
     if len(failed) < len(results):
         state.done = True
     else:

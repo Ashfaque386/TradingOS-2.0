@@ -463,6 +463,14 @@ async def run_study(
                 "replays": STUDY_REPLAYS,
             }
             await db.commit()
+        from src.orchestrator import agent_work
+
+        await agent_work.record(
+            session_factory, "optimization-agent", "research", "started",
+            f"Started a research study: the current settings and {len(trying) - 1} variants, "
+            f"each played over the last {days} recorded days.",
+            details={"study": str(sid)},
+        )  # fmt: skip
         try:
             chosen = study_days(today, days)
             if len(chosen) < FOLDS:
@@ -539,6 +547,12 @@ async def run_study(
                 await db.commit()
                 await db.refresh(row)
             logger.info("orchestrator.research_done", study=str(sid), days=len(days_list))
+            await agent_work.record(
+                session_factory, "optimization-agent", "research",
+                "proposed" if winner is not None else "done",
+                f"Finished the research study over {len(days_list)} days. {verdict}",
+                details={"study": str(sid)},
+            )  # fmt: skip
             return row
         except Exception as exc:  # noqa: BLE001 - kept on the row; the next study runs as usual
             logger.exception("orchestrator.research_failed", study=str(sid))
@@ -549,6 +563,11 @@ async def run_study(
                 row.error = str(exc)[:500]
                 await db.commit()
                 await db.refresh(row)
+            await agent_work.record(
+                session_factory, "optimization-agent", "research", "failed",
+                f"The research study could not finish: {str(exc)[:300]}",
+                details={"study": str(sid)},
+            )  # fmt: skip
             return row
 
 

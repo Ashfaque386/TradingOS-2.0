@@ -21,7 +21,7 @@ have added to never waits on them.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import structlog
 from sqlalchemy import select
@@ -77,11 +77,19 @@ def plan_task(plan: str) -> str:
     )
 
 
-def review_task(report: str, mistakes: dict[str, int] | None = None) -> str:
+def review_task(
+    report: str, mistakes: dict[str, int] | None = None, lessons: list[str] | None = None
+) -> str:
     tagged = ""
+    if lessons:
+        tagged += (
+            "\nThe last days' lessons, kept by the memory agent: "
+            + " ".join(lessons)
+            + "\nSay whether today repeats one of them."
+        )
     if mistakes:
         counts = ", ".join(f"{k} {n}" for k, n in mistakes.items())
-        tagged = (
+        tagged += (
             f"\nThe trades' mistakes, tagged by rule (not by you): {counts}. Say which pattern "
             "cost the most, and that the off-day research tests a guard against it; propose no "
             "setting yourself."
@@ -149,6 +157,10 @@ async def desk_context(db: AsyncSession, *, now: datetime | None = None) -> str:
     ).scalar_one_or_none()
     if report is not None:
         lines.append(f"Latest report, {report.title}: {report.body[:400]}")
+    from src.orchestrator.reports import recent_lessons
+
+    if lessons := await recent_lessons(db, day + timedelta(days=1)):
+        lines.append("Lessons from recent days (the memory agent's): " + " ".join(lessons))
     study = (
         await db.execute(
             select(ResearchStudy)

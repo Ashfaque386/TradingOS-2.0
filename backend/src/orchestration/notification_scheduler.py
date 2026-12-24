@@ -83,6 +83,11 @@ async def run_daily_summary_job(session_factory: async_sessionmaker[AsyncSession
         pending_approvals=pending_approvals,
         pending_intents=pending_intents,
     )
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "notification-agent", "notify", "sent", f"Sent the daily summary: {body}"
+    )
 
 
 def start_notification_scheduler(
@@ -102,6 +107,7 @@ def start_notification_scheduler(
         scheduler.add_job(
             with_job_correlation_id(job_id, run_broker_reconnect_reminder_job),
             trigger,
+            kwargs={"session_factory": session_factory},
             id=job_id,
             replace_existing=True,
             **late_grace(job_id),

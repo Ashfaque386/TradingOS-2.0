@@ -44,6 +44,7 @@ SKIP_WORDS = {
     ("exit_plan", "skipped"): "with no workable stop",
     ("instrument", "skipped"): "with no instrument to trade them",
     ("signal", "stale"): "seen too late to trade",
+    ("signal", "skipped"): "from the playbook left out",
 }
 
 
@@ -53,11 +54,12 @@ COST_HEAVY_R = 0.5
 MISTAKES: dict[str, tuple[str, str]] = {
     "fast_stop": (
         f"stopped within {FAST_STOP_MINUTES} minutes",
-        "the most-costs guard, which skips stops this close, and the stop buffer",
+        "the most-costs guard, which skips stops this close, the stop buffer and the least stop "
+        "distance",
     ),
     "cost_heavy": (
         f"costs over {COST_HEAVY_R:g}R of what it risked",
-        "the most-costs guard (Most costs, in R)",
+        "the most-costs guard (Most costs, in R) and the least stop distance",
     ),
     "negative_odds": (
         "taken on odds with a negative average R after costs",
@@ -277,7 +279,10 @@ async def build(
     if review and (numbers["trades"] or numbers["open"] or numbers["weighed"]):
         from src.orchestrator import agents
 
-        said = await agents.write("evaluator", agents.review_task(body, numbers.get("mistakes")))
+        lessons = await recent_lessons(db, start, mode) if kind == "daily" else []
+        said = await agents.write(
+            "evaluator", agents.review_task(body, numbers.get("mistakes"), lessons)
+        )
         if said:
             numbers["review"] = said
             body = f"{body}\n\nReview (Evaluator): {said}"
@@ -305,6 +310,93 @@ async def build(
         )
     ).scalar_one()
     return row
+
+
+LESSON_DAYS = 3
+
+
+def lesson(report: OrchestratorReport) -> str:
+    """A day's report as one remembered line: what happened, the mistakes, the review."""
+    n = report.numbers or {}
+    head = f"{report.period_start:%d %b}: {n.get('trades', 0)} trade(s)"
+    parts = [f"{head}, net ₹{n.get('net', 0):,.0f}"]
+    if m := n.get("mistakes"):
+        parts.append("mistakes " + ", ".join(f"{MISTAKES[k][0]} ×{c}" for k, c in m.items()
+                                             if k in MISTAKES))  # fmt: skip
+    if n.get("weighed"):
+        parts.append(f"{n['weighed']} setups weighed")
+    if review := n.get("review"):
+        parts.append(f"review: {str(review)[:240]}")
+    return "; ".join(parts) + "."
+
+
+async def recent_lessons(
+    db: AsyncSession, before: date, mode: str = "paper", days: int = LESSON_DAYS
+) -> list[str]:
+    """The last `days` daily reports before `before`, as lessons (the memory agent's)."""
+    rows = (
+        await db.execute(
+            select(OrchestratorReport)
+            .where(
+                OrchestratorReport.kind == "daily",
+                OrchestratorReport.mode == mode,
+                OrchestratorReport.period_start < before,
+            )
+            .order_by(OrchestratorReport.period_start.desc())
+            .limit(days)
+        )
+    ).scalars()
+    return [lesson(r) for r in reversed(list(rows))]
+
+
+async def credit_daily(
+    session_factory: async_sessionmaker[AsyncSession], report: OrchestratorReport
+) -> None:
+    """The day's report, credited to the agents who did its parts (src.orchestrator.agent_work):
+    the mistakes, the Evaluator's review, and the lesson kept. Never raises."""
+    from src.orchestrator import agent_work
+
+    n = report.numbers or {}
+    m = n.get("mistakes") or {}
+    if n.get("trades"):
+        found = ", ".join(f"{c} {MISTAKES[k][0]}" for k, c in m.items() if k in MISTAKES)
+        await agent_work.record(
+            session_factory, "post-trade-review-agent", "review", "mistakes" if m else "clean",
+            f"Checked the day's {n['trades']} closed trade(s) for mistakes, by rule: "
+            f"{found or 'none broke one'}.",
+            details={"mistakes": m},
+        )  # fmt: skip
+    if review := n.get("review"):
+        await agent_work.record(
+            session_factory, "evaluator", "review", "written",
+            f"Wrote the day's review: {str(review)[:300]}",
+        )  # fmt: skip
+    text = lesson(report)
+    where = await keep_lesson(text, report)
+    await agent_work.record(
+        session_factory, "memory-agent", "memory", "kept",
+        f"Kept the day's lesson for the next reviews and the CEO chat{where}: {text[:300]}",
+    )  # fmt: skip
+
+
+async def keep_lesson(text: str, report: OrchestratorReport) -> str:
+    """The lesson in the memory store too, when one is set up; words saying where it went."""
+    from src.core.config import get_settings
+
+    if not get_settings().qdrant_url:  # no store configured: nothing to ask it
+        return " (the memory store is not set up, so with the reports only)"
+    try:
+        from src.memory.service import get_memory_service
+
+        await get_memory_service().remember(
+            "organization",
+            f"Trading desk lesson, {text}",
+            {"source": "daily-report", "day": report.period_start.isoformat(), "mode": report.mode},
+        )
+    except Exception as exc:  # noqa: BLE001 - kept with the reports either way
+        logger.info("orchestrator.lesson_not_in_memory", reason=str(exc)[:200])
+        return " (the memory store is not set up, so with the reports only)"
+    return " and in the memory store"
 
 
 async def modes_in(db: AsyncSession, start: date, end: date) -> list[str]:
@@ -342,6 +434,8 @@ async def run_daily_report_job(
             for mode in await modes_in(db, day, day):
                 report = await build(db, "daily", day, day, mode, review=True)
                 await notify(AlertLevel.REPORT, title=report.title, body=report.body)
+                if mode == "paper":
+                    await credit_daily(session_factory, report)
         return report
     except Exception:  # noqa: BLE001 - tomorrow's runs as usual
         logger.exception("orchestrator.daily_report_failed")

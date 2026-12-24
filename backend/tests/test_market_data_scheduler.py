@@ -289,7 +289,19 @@ async def test_a_repair_with_some_symbols_fetched_is_done_and_names_the_rest(rep
     assert state["runs"] == 1 and len(sent) == 1 and "B: no data" in sent[0]
 
 
-async def test_the_repair_retries_every_five_minutes_beside_the_0730_run(tmp_path: Path):
+@pytest.fixture
+def paused(monkeypatch: pytest.MonkeyPatch):
+    """The scheduler starts paused: its start-up jobs (the holiday reminder runs at once) must not
+    run here with no session factory and reach the app's own database engine."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    start = AsyncIOScheduler.start
+    monkeypatch.setattr(
+        AsyncIOScheduler, "start", lambda self, paused=False: start(self, paused=True)
+    )
+
+
+async def test_the_repair_retries_every_five_minutes_beside_the_0730_run(tmp_path: Path, paused):
     scheduler = scheduler_module.start_market_data_scheduler(
         None,  # type: ignore[arg-type]
         provider=FakeMarketDataProvider(),
@@ -305,7 +317,7 @@ async def test_the_repair_retries_every_five_minutes_beside_the_0730_run(tmp_pat
 
 
 async def test_a_sign_in_brings_the_next_try_forward(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, paused
 ):
     from src.observability import scheduler_registry
 
