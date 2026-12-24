@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.data_sources import agents_without_data
 from src.agents.narration import DecisionFact, HeartbeatFact, NarrationFacts, narrate
-from src.agents.roster import capabilities_for
+from src.agents.roster import DAILY_TASKS, capabilities_for
 from src.agents.skill_catalog import build_catalog
 from src.agents.tools.registry import SKILLS
 from src.api.gateway_http import api_source, config_version_from_if_match, gateway_edit_error
@@ -105,12 +105,34 @@ def _prompt_version_response(row: PromptVersion) -> PromptVersionResponse:
     )
 
 
+async def _worked_today(db: AsyncSession) -> dict[str, int]:
+    """Each agent's lines in today's (IST) decision log, replays left out."""
+    from datetime import datetime
+
+    from sqlalchemy import func, select
+
+    from src.engine.paper_trading.market_hours import IST
+    from src.models.orchestrator_decision import OrchestratorDecision
+
+    rows = await db.execute(
+        select(OrchestratorDecision.agent, func.count())
+        .where(
+            OrchestratorDecision.day == datetime.now(IST).date(),
+            OrchestratorDecision.mode != "replay",
+            OrchestratorDecision.agent.is_not(None),
+        )
+        .group_by(OrchestratorDecision.agent)
+    )
+    return {str(agent): int(n) for agent, n in rows.all()}
+
+
 @router.get("")
 async def list_agents_endpoint(
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role),
 ) -> list[AgentSummaryResponse]:
     without_data = await agents_without_data(db)
+    worked = await _worked_today(db)
     effective_by_id = get_state().get_all_effective_agents()
     version_id = get_state().get_version_id()
     result = []
@@ -132,6 +154,8 @@ async def list_agents_endpoint(
                 theme=effective.theme if effective else None,
                 voice=effective.voice if effective else None,
                 has_data_source=agent.agent_id not in without_data,
+                daily_task=DAILY_TASKS.get(agent.agent_id),
+                worked_today=worked.get(agent.agent_id, 0),
                 config_version_id=version_id,
             )
         )

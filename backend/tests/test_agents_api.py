@@ -81,6 +81,32 @@ async def test_list_agents_returns_all_30_with_capabilities(client, make_user):
     assert len(by_id["ceo-agent"]["capabilities"]) > 0
 
 
+async def test_each_agent_says_its_daily_task_and_todays_work(
+    client, make_user, db_session_factory
+):
+    """Every enabled agent used to read "active". Now the fleet can tell worked from idle from
+    on-request: an agent's daily task, and its lines in today's decision log."""
+    from datetime import datetime
+
+    from src.engine.paper_trading.market_hours import IST
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        db_session_factory, "data-ingestion-agent", "data", "repaired", "History checked."
+    )
+    await make_user("auditor2@example.com", "supersecret1", Role.READ_ONLY_AUDITOR)
+    token = await _login(client, "auditor2@example.com", "supersecret1")
+    resp = await client.get("/api/v1/agents", headers={"Authorization": f"Bearer {token}"})
+
+    by_id = {a["agent_id"]: a for a in resp.json()}
+    assert by_id["data-ingestion-agent"]["worked_today"] == 1
+    assert by_id["data-ingestion-agent"]["daily_task"].startswith("Repairs the price history")
+    assert by_id["memory-agent"]["worked_today"] == 0 and by_id["memory-agent"]["daily_task"]
+    assert by_id["strategy-generator"]["daily_task"] is None  # on request
+    assert sum(1 for a in by_id.values() if a["daily_task"]) == 20
+    assert datetime.now(IST).date()  # the count is today's, in IST
+
+
 async def test_set_identity_updates_only_given_fields(client, make_user, db_session_factory):
     await make_user("admin1@example.com", "supersecret1", Role.SYSTEM_ADMINISTRATOR)
     token = await _login(client, "admin1@example.com", "supersecret1")

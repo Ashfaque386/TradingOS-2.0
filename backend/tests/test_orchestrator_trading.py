@@ -644,6 +644,49 @@ async def test_the_most_costs_guard_skips_a_stop_too_close_for_its_costs(
     assert (out[-1].step, out[-1].verdict) == ("order", "filled")
 
 
+async def test_a_stop_closer_than_the_least_distance_is_widened(
+    db_session_factory, lenient, monkeypatch
+):
+    """Dec 2026: stops 0.37% from the entry on average made the costs 0.55R a trade. The least
+    stop distance (off until a study proposes it) moves a tight stop out; a wide one stays."""
+    from src.orchestrator.trading import widened_stop
+
+    assert widened_stop(1000.0, "buy", 998.0, None) == (998.0, None)
+    assert widened_stop(1000.0, "buy", 990.0, 0.5) == (990.0, None)
+    wider, words = widened_stop(1000.0, "sell", 1001.0, 0.5)
+    assert wider == 1005.0 and "widened from ₹1,001.00 to the least 0.5% distance" in words
+
+    monkeypatch.setattr(lenient, "orchestrator_min_stop_pct", 1.0)  # the signal's stop is 0.5%
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    plan = next(d for d in out if d.step == "exit_plan")
+    assert plan.details["stop"] == 990.0 and plan.details["target"] == 1020.0
+    assert "widened from ₹995.00 to the least 1% distance" in plan.reason
+
+
+async def test_the_playbook_left_out_is_noted_and_not_traded(
+    db_session_factory, lenient, monkeypatch
+):
+    monkeypatch.setattr(lenient, "orchestrator_skip_playbook", "orb")
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert [(d.step, d.verdict) for d in out] == [("signal", "seen"), ("signal", "skipped")]
+    assert "the opening-range breakout is the playbook left out" in out[-1].reason
+    monkeypatch.setattr(lenient, "orchestrator_skip_playbook", "ob_retest")
+    out = await opened(
+        Trader(db_session_factory, mode="replay", run_id=None),
+        upco_source([1001.0] * 30),
+        a_signal(),
+    )
+    assert (out[-1].step, out[-1].verdict) == ("order", "filled")
+
+
 async def index_opened(trader: Trader, lots: dict[str, int]) -> list:
     closes = [1000.0] * 45 + [1001.0] * 30
     source = Source({"NIFTY": today_bars(closes)}, {"NIFTY": history(1000.0)})

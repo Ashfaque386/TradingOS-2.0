@@ -6,7 +6,8 @@ the restart apply the same ones. No database here: reading and saving the stored
 `src.orchestration.job_schedule_store`.
 """
 
-from collections.abc import Mapping
+import asyncio
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -33,6 +34,28 @@ RUN_LATE_IF_MISSED: dict[str, int | bool] = {
     "misfire_grace_time": RUN_LATE_GRACE_SECONDS,
     "coalesce": True,
 }
+
+
+# A scheduler whose jobs are all daily sleeps on one long event-loop timer, and that timer runs on
+# the Docker VM's monotonic clock, which stands still while the Windows host sleeps. On 24 Dec 2026
+# the notification scheduler, asleep since 09:00 the day before, woke at 11:39 and dropped its
+# 08:30 and 09:00 reminders as missed. A wake-up every minute makes each scheduler look at the wall
+# clock again, so a resumed host runs what is due within a minute. `wakeup` adds no job, so the
+# jobs page and the run history stay as they are.
+SCHEDULER_WAKE_SECONDS = 60
+
+
+async def keep_schedulers_awake(
+    schedulers: Callable[[], Mapping[str, AsyncIOScheduler]],
+    *,
+    interval_seconds: float = SCHEDULER_WAKE_SECONDS,
+) -> None:
+    """Wakes every running scheduler every `interval_seconds`, until cancelled."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        for scheduler in schedulers().values():
+            if scheduler.running:
+                scheduler.wakeup()
 
 
 class ScheduleRefused(ValueError):

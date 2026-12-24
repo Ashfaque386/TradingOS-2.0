@@ -21,7 +21,9 @@ Catalog refresh and backup run later still, after the day's writes are
 done.
 """
 
-from datetime import UTC, datetime, timedelta
+import asyncio
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import structlog
@@ -84,6 +86,14 @@ BROKER_RECORDING_TIMES_IST = ((10, 30), (15, 50))
 CORPORATE_ACTIONS_LOOKBACK_DAYS = 400
 
 HISTORY_GAP_REPAIR_JOB_ID = "market_data_history_gap_repair"
+# The 07:30 repair needs a broker, and a Zerodha token dies at 06:00: on 21, 22 and 23 Dec 2026
+# every symbol failed with "no broker is connected" because the operator signs in later. So from
+# 07:30 to the close the repair is tried every few minutes (and at once after a sign-in) until it
+# has fetched for the day; it waits quietly while no broker is connected.
+HISTORY_GAP_RETRY_JOB_ID = "market_data_history_gap_repair_retry"
+HISTORY_GAP_RETRY_SECONDS = 300
+HISTORY_GAP_WINDOW_IST = (time(7, 30), time(15, 30))
+HISTORY_GAP_MAX_FAILED_TRIES = 3  # a broker that is connected but refuses: stop for the day
 INCREMENTAL_DAILY_JOB_ID = "market_data_incremental_daily"
 CORPORATE_ACTIONS_JOB_ID = "market_data_corporate_actions"
 INSTRUMENT_MASTER_JOB_ID = "market_data_instrument_master"
@@ -111,19 +121,74 @@ async def run_incremental_daily_job(
             db, provider=provider, root=root, symbols=symbols, as_of=as_of
         )
     logger.info("market_data.incremental_daily_job_ran", status=result.status, symbols=len(symbols))
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "data-ingestion-agent", "data", str(result.status),
+        f"Today's daily bars for {len(symbols)} traded symbol(s): {result.status}.",
+    )  # fmt: skip
+
+
+class HistoryRepairFailed(RuntimeError):
+    """Every symbol failed with a broker connected: the run is recorded as failed, not done."""
+
+
+@dataclass
+class _RepairDay:
+    day: date | None = None
+    done: bool = False
+    failed_tries: int = 0
+    notified: bool = False
+
+
+_repair_day = _RepairDay()
+_repair_lock = asyncio.Lock()  # the 07:30 run and a retry never fetch at the same time
+
+
+def broker_ready() -> bool:
+    """Whether a broker can serve history now: stored, with a token that has not expired
+    (src.data.market_data_factory.connected_adapters). The synthetic stack always can."""
+    if get_settings().paper_trading_synthetic:
+        return True
+    from src.data.market_data_factory import connected_adapters
+
+    return bool(connected_adapters())
 
 
 async def run_history_gap_repair_job(
     session_factory: async_sessionmaker[AsyncSession], provider: AnyMarketDataProvider, root: Path
 ) -> None:
-    """07:30 IST on a trading day: every active symbol has enough real history and yesterday's bar.
-    A symbol that could not be fetched is reported through the notification channels -- its
-    subscription will otherwise just sit at `awaiting_history`."""
-    today = datetime.now(IST).date()
+    """From 07:30 IST on a trading day, until it has fetched: every active symbol has enough real
+    history and yesterday's bar. It waits while no broker is connected; once one is, it runs. A
+    symbol that could not be fetched is reported once a day through the notification channels; a
+    run where every symbol failed is raised as a failure so the jobs page shows it."""
+    if _repair_lock.locked():
+        return
+    async with _repair_lock:
+        await _repair_once(session_factory, provider, root)
+
+
+async def _repair_once(
+    session_factory: async_sessionmaker[AsyncSession], provider: AnyMarketDataProvider, root: Path
+) -> None:
+    now = datetime.now(IST)
+    today = now.date()
     if not is_nse_trading_day(today):
+        return
+    opens, closes = HISTORY_GAP_WINDOW_IST
+    if not opens <= now.time() <= closes:
+        return
+    state = _repair_day
+    if state.day != today:
+        state.day, state.done, state.failed_tries, state.notified = today, False, 0, False
+    if state.done or state.failed_tries >= HISTORY_GAP_MAX_FAILED_TRIES:
+        return
+    if not broker_ready():
+        logger.info("market_data.history_gap_repair_waiting_for_a_broker")
         return
     symbols = await _active_symbols(session_factory)
     if not symbols:
+        state.done = True
         return
     async with session_factory() as db:
         results = await market_data_orch.run_history_gap_repair(
@@ -131,7 +196,21 @@ async def run_history_gap_repair_job(
         )
     failed = [r for r in results if r.status == "failed"]
     logger.info("market_data.history_gap_repair_job_ran", symbols=len(symbols), failed=len(failed))
-    if failed:
+    from src.orchestrator import agent_work
+
+    fetched = len(results) - len(failed)
+    await agent_work.record(
+        session_factory, "data-ingestion-agent", "data", "repaired" if fetched else "failed",
+        f"Checked the price history of {len(results)} symbol(s) before the session (the last "
+        f"{market_data_orch.REPAIR_WINDOW_DAYS} days read again): {fetched} fetched"
+        + (f", {len(failed)} failed." if failed else "."),
+    )  # fmt: skip
+    if len(failed) < len(results):
+        state.done = True
+    else:
+        state.failed_tries += 1
+    if failed and not state.notified:
+        state.notified = True
         lines = [f"{(r.details or {}).get('symbol', '?')}: {r.error_message}" for r in failed]
         await notify(
             AlertLevel.DAILY,
@@ -140,6 +219,20 @@ async def run_history_gap_repair_job(
                 :900
             ],
         )
+    if results and len(failed) == len(results):
+        raise HistoryRepairFailed(
+            f"all {len(failed)} symbols failed, the first with: {failed[0].error_message}"
+        )
+
+
+def wake_history_repair() -> None:
+    """Runs the repair's next try now (after a broker sign-in); nothing if it is not scheduled."""
+    from src.observability.scheduler_registry import get_all_schedulers
+
+    for scheduler in get_all_schedulers().values():
+        job = scheduler.get_job(HISTORY_GAP_RETRY_JOB_ID)
+        if job is not None:
+            job.modify(next_run_time=datetime.now(UTC))
 
 
 async def run_corporate_actions_job(
@@ -230,6 +323,16 @@ def start_market_data_scheduler(
         args=[session_factory, provider, root],
         id=HISTORY_GAP_REPAIR_JOB_ID,
         replace_existing=True,
+    )
+    scheduler.add_job(
+        with_job_correlation_id(HISTORY_GAP_RETRY_JOB_ID, run_history_gap_repair_job),
+        "interval",
+        seconds=HISTORY_GAP_RETRY_SECONDS,
+        args=[session_factory, provider, root],
+        id=HISTORY_GAP_RETRY_JOB_ID,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
     )
     scheduler.add_job(
         with_job_correlation_id(INCREMENTAL_DAILY_JOB_ID, run_incremental_daily_job),

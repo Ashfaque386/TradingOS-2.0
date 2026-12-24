@@ -74,6 +74,29 @@ async def run_divergence_check_job(
         await _sync_alert(session_factory, "divergence", _check_failed(exc))
         raise
     await _sync_alert(session_factory, "divergence", _diverged() if diverged else None)
+    await _credit_check(session_factory, diverged)
+
+
+_checked_on: list[object] = [None]  # the IST day the audit agent last said the chain was checked
+
+
+async def _credit_check(session_factory: async_sessionmaker[AsyncSession], diverged: bool) -> None:
+    """The audit agent's line: once a day that the chain held, and every time it did not."""
+    from datetime import datetime
+
+    from src.engine.paper_trading.market_hours import IST
+    from src.orchestrator import agent_work
+
+    today = datetime.now(IST).date()
+    if not diverged and _checked_on[0] == today:
+        return
+    _checked_on[0] = today
+    await agent_work.record(
+        session_factory, "audit-agent", "audit", "diverged" if diverged else "intact",
+        "Checked the audit log against its archive: "
+        + ("an entry no longer matches its archived copy (an engine alert is open)."
+           if diverged else "every archived entry still matches."),
+    )  # fmt: skip
 
 
 AUDIT_ALERT_PREFIX = "audit_archive:"

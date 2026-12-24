@@ -226,6 +226,7 @@ def sent(monkeypatch):
     monkeypatch.setattr(rr, "notify", fake_notify)
     monkeypatch.setattr(rr, "is_nse_trading_day", lambda day: True)
     monkeypatch.setattr(rr, "_settings_url", lambda: "http://localhost:3000/settings")
+    monkeypatch.setattr(rr, "_last_sent", None)
     return calls
 
 
@@ -294,6 +295,32 @@ async def test_a_recorded_rejection_is_picked_up_by_the_job(monkeypatch, sent):
     needs = await run_broker_reconnect_reminder_job(NOW)
 
     assert needs == [ReconnectNeed("zerodha", "the broker rejected the stored token (HTTP 401)")]
+
+
+async def test_a_late_first_reminder_keeps_the_second_quiet(monkeypatch, sent):
+    """24 Dec 2026: a laptop asleep at 08:30 lost the reminder. The first may now run late; the
+    second, coming within 25 minutes of it, does not repeat it."""
+    _store(monkeypatch, {"zerodha": _creds(NOW.replace(hour=6, minute=0))})
+
+    await run_broker_reconnect_reminder_job(NOW)
+    assert await run_broker_reconnect_reminder_job(NOW + timedelta(minutes=10)) == []
+    assert len(sent) == 1
+    assert await run_broker_reconnect_reminder_job(NOW + timedelta(minutes=30)) != []
+    assert len(sent) == 2
+
+
+async def test_a_reminder_after_the_close_sends_nothing(monkeypatch, sent):
+    _store(monkeypatch, {"zerodha": _creds(NOW.replace(hour=6, minute=0))})
+    evening = datetime(2026, 10, 16, 16, 0, tzinfo=IST)
+
+    assert await run_broker_reconnect_reminder_job(evening) == []
+    assert sent == []
+
+
+def test_only_the_first_reminder_may_run_late_and_only_until_the_close():
+    first = rr.late_grace("notifications_broker_reconnect_0830")
+    assert first == {"misfire_grace_time": 7 * 3600, "coalesce": True}
+    assert rr.late_grace("notifications_broker_reconnect_0900") == {}
 
 
 # ---- the schedule ----

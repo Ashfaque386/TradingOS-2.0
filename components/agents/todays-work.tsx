@@ -8,6 +8,9 @@ const NAMES: Record<string, string> = {
   'market-analyst': 'Market analyst', 'backtesting-agent': 'Backtesting', 'portfolio-manager-agent': 'Portfolio manager',
   'risk-manager': 'Risk manager', 'execution-agent': 'Execution', 'news-agent': 'News agent', 'evaluator': 'Evaluator',
   'screener-agent': 'Screener', 'scheduler-agent': 'Scheduler', 'ceo-agent': 'CEO',
+  'options-strategy-agent': 'Options strategy', 'data-ingestion-agent': 'Data ingestion', 'notification-agent': 'Notifications',
+  'macro-agent': 'Macro calendar', 'fundamentals-agent': 'Fundamentals', 'post-trade-review-agent': 'Post-trade review',
+  'memory-agent': 'Memory', 'optimization-agent': 'Optimization (research)', 'audit-agent': 'Audit', 'investor-reporting-agent': 'Investor reporting',
 }
 
 // What each agent did for the orchestrator today, from the decision log: how many decisions, which

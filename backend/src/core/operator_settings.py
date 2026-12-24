@@ -352,6 +352,28 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
+        "orchestrator_min_stop_pct",
+        "orchestrator",
+        "Least stop distance",
+        "Widen a stop that sits closer to the entry than this share of the price, so the "
+        "round-trip costs are a smaller part of what the trade risks; the target moves with it. "
+        "Unset: the playbook's own stop. The research study tries 0.3% and 0.5%.",
+        "number",
+        unit="%",
+        minimum=0.05,
+        maximum=3.0,
+        nullable=True,
+    ),
+    OperatingValue(
+        "orchestrator_skip_playbook",
+        "orchestrator",
+        "Playbook left out",
+        "Leave one playbook's setups out: they are noted and not traded. None: all three trade. "
+        "The research study tries each one left out.",
+        "choice",
+        choices=("none", "orb", "ob_retest", "sweep_reversal"),
+    ),
+    OperatingValue(
         "orchestrator_instrument",
         "orchestrator",
         "Trade the setups with",

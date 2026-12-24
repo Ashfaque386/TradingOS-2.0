@@ -105,6 +105,8 @@ class Limits:
     min_expected_r: float | None = None  # the cost guards: None is not checked
     max_cost_r: float | None = None
     index_instrument: str = "skip"
+    min_stop_pct: float | None = None  # the research's levers: None / "none" is today's way
+    skip_playbook: str = "none"
 
     @classmethod
     def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
@@ -128,6 +130,8 @@ class Limits:
             "min_expected_r": s.orchestrator_min_expected_r,
             "max_cost_r": s.orchestrator_max_cost_r,
             "index_instrument": s.orchestrator_index_instrument,
+            "min_stop_pct": s.orchestrator_min_stop_pct,
+            "skip_playbook": s.orchestrator_skip_playbook,
         }
         names = {f.name for f in fields(cls)}
         values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
@@ -220,6 +224,20 @@ def round_trip_costs(price: float, quantity: int, side: str) -> float:
     return entry.total + exit_.total
 
 
+def widened_stop(
+    price: float, side: str, stop: float, min_stop_pct: float | None
+) -> tuple[float, str | None]:
+    """(the stop to plan with, words when it was widened). A stop closer to `price` than
+    `min_stop_pct` % of it moves out to that distance, on the same side; otherwise it stays."""
+    if not min_stop_pct or price <= 0:
+        return stop, None
+    least = price * min_stop_pct / 100
+    if abs(price - stop) >= least:
+        return stop, None
+    wider = price - least if side == "buy" else price + least
+    return wider, f"widened from {_rs(stop)} to the least {min_stop_pct:g}% distance"
+
+
 def entry_slot(at: datetime) -> int:
     """The last complete 5-minute bar at `at`: the Time Machine's entry bar."""
     minutes = (at.hour * 60 + at.minute) - (NSE.opens.hour * 60 + NSE.opens.minute)
@@ -278,6 +296,11 @@ class Trader:
         self.run_id = run_id
         self.overrides = dict(overrides or {})
         self.reader = reader
+        # A reader handed in (a test's, the research's) is kept; one built here is rebuilt once
+        # the stored broker credentials change, so a morning's new login replaces yesterday's
+        # expired token instead of the desk asking the broker with it all day.
+        self._reader_given = reader is not None
+        self._reader_fingerprint: Any = None
         self.book: Book | None = None
         self._history_source: Any = None
         self._history_tried: dict[str, datetime] = {}
@@ -417,10 +440,14 @@ class Trader:
                 by_id[t.trade_id].exiting = t.id
 
     def _derivatives_reader(self) -> ins.DerivativesReader | None:
-        if self.reader is None:
-            from src.brokers.factory import build_configured_adapter
+        if self._reader_given:
+            return self.reader
+        from src.brokers.factory import build_configured_adapter, configured_broker_fingerprint
 
-            self.reader = build_configured_adapter()
+        fingerprint = configured_broker_fingerprint()
+        if self.reader is None or fingerprint != self._reader_fingerprint:
+            self._reader_fingerprint = fingerprint
+            self.reader = build_configured_adapter() if fingerprint else None
         return self.reader
 
     async def _position(
@@ -520,14 +547,25 @@ class Trader:
             **signal.details,
         )
 
-        # 2. the exit plan, on the underlying
+        if signal.playbook == lim.skip_playbook:
+            say(
+                "signal",
+                "skipped",
+                f"Not traded: the {label} is the playbook left out (Settings > Operating values).",
+                SIGNAL_AGENT[signal.playbook],
+            )
+            return out
+
+        # 2. the exit plan, on the underlying; a stop closer than the least distance is widened
+        stop, stop_label = widened_stop(signal.price, signal.side, signal.stop, lim.min_stop_pct)
+        stop_label = stop_label or signal.stop_label
         try:
             plan = exit_plan.plan_exit(
                 signal.price,
                 side=signal.side,
                 tick=TICK,
                 stop_rule="price",
-                stop_param=signal.stop,
+                stop_param=stop,
                 target_param=lim.target_r,
                 entry_time=now.time(),
                 flat_by=NSE_FLAT_BY,
@@ -538,7 +576,7 @@ class Trader:
         say(
             "exit_plan",
             "set",
-            f"Stop {_rs(plan.stop)} ({signal.stop_label}), target {_rs(plan.target)} "
+            f"Stop {_rs(plan.stop)} ({stop_label}), target {_rs(plan.target)} "
             f"({plan.target_r:g}R), out by {clock12(NSE_FLAT_BY)} either way.",
             "market-analyst",
             entry=plan.entry,
@@ -599,7 +637,8 @@ class Trader:
             plan.target,
             entry_slot=entry_slot(now),
             setup=signal.playbook,
-            stop_rule="or_mid" if signal.playbook == "orb" else "pct",
+            # a widened stop is a distance, not the opening range's middle, on every past day too
+            stop_rule="or_mid" if signal.playbook == "orb" and stop == signal.stop else "pct",
         )
         try:
             doc = await asyncio.to_thread(

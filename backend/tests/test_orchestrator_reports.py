@@ -412,6 +412,53 @@ async def test_the_report_jobs_send_and_keep_their_reports(db_session_factory, l
     assert midweek.period_end == date(2026, 12, 16)
 
 
+async def test_the_days_report_is_credited_to_its_agents_and_kept_as_a_lesson(
+    db_session_factory, lenient, sent, monkeypatch
+):
+    """The mistakes (post-trade review), the review (evaluator) and the lesson (memory agent) are
+    each a line under their agent; the next day's review is given the lessons."""
+    await traded_day(db_session_factory, lenient)
+
+    async def review(agent_id, task, **_):
+        return "Two stops in a row on breakouts."
+
+    monkeypatch.setattr(agents, "write", review)
+    report = await reports.run_daily_report_job(db_session_factory, today=DAY)
+    assert report is not None
+    async with db_session_factory() as db:
+        lines = {
+            d.agent: d
+            for d in (
+                await db.execute(
+                    select(OrchestratorDecision).where(
+                        OrchestratorDecision.agent.in_(
+                            ["post-trade-review-agent", "evaluator", "memory-agent"]
+                        )
+                    )
+                )
+            ).scalars()
+        }
+    assert set(lines) == {"post-trade-review-agent", "evaluator", "memory-agent"}
+    assert lines["post-trade-review-agent"].step == "review"
+    assert "Two stops in a row" in lines["evaluator"].reason
+    assert "memory store is not set up" in lines["memory-agent"].reason  # none in the tests
+    assert lines["memory-agent"].symbol is None  # never counted as a setup
+
+    asked: list[str] = []
+
+    async def remembering(agent_id, task, **_):
+        asked.append(task)
+        return None
+
+    monkeypatch.setattr(agents, "write", remembering)
+    async with db_session_factory() as db:
+        lessons = await reports.recent_lessons(db, DAY + timedelta(days=1))
+        assert len(lessons) == 1 and lessons[0].startswith("14 Dec: 2 trade(s)")
+        assert "review: Two stops in a row" in lessons[0]
+    task = agents.review_task("A report.", None, lessons)
+    assert "kept by the memory agent" in task and "14 Dec: 2 trade(s)" in task
+
+
 async def test_a_failing_report_job_is_logged_not_raised(monkeypatch):
     def broken():
         raise RuntimeError("no database")

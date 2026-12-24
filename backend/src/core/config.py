@@ -226,6 +226,11 @@ class Settings(BaseSettings):
     # after costs the odds may show, and the most of a trade's risk its round-trip costs may take.
     orchestrator_min_expected_r: float | None = None
     orchestrator_max_cost_r: float | None = None
+    # Two levers the research tries, off until a study shows they help: the least distance a stop
+    # may sit from the entry, in % of the price (a tight stop makes the costs a large share of R),
+    # and one playbook left out.
+    orchestrator_min_stop_pct: float | None = None
+    orchestrator_skip_playbook: Literal["none", "orb", "ob_retest", "sweep_reversal"] = "none"
     orchestrator_allow_short: Literal["on", "off"] = "on"
     # Phase 4: what a setup is traded with, and the F&O rules. An index setup needs futures or
     # options (an index cannot be bought for cash).

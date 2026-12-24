@@ -44,6 +44,12 @@ async def run_investor_report_job(session_factory: async_sessionmaker[AsyncSessi
             db, period_start=period_start, period_end=period_end, cadence="weekly"
         )
     logger.info("investor_reporting.weekly_run_complete", report_id=str(report.id))
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "investor-reporting-agent", "report", "written",
+        f"Wrote the weekly investor report for {period_start:%d %b} to {period_end:%d %b}.",
+    )  # fmt: skip
 
 
 # A Monday the process was not running at 07:00 IST makes no report, and APScheduler does not run a

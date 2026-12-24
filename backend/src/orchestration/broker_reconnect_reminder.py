@@ -21,7 +21,8 @@ The message carries broker names, times and a link only -- never a token, key or
 """
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import structlog
 from apscheduler.triggers.cron import CronTrigger
@@ -42,6 +43,12 @@ logger = structlog.get_logger(__name__)
 # before the open, only if still needed.
 REMINDER_TIMES_IST = ((8, 30), (9, 0))
 REMINDER_JOB_ID_PREFIX = "notifications_broker_reconnect"
+# A laptop asleep at 08:30 used to lose the reminder (APScheduler drops a run missed by more than a
+# second). The first one may now run late, until the close, still only if a login is needed; the
+# second stays quiet if one went out in the last 25 minutes, so a late first is not sent twice.
+FIRST_REMINDER_LATE_GRACE_SECONDS = 7 * 3600  # 08:30 to the 15:30 close
+QUIET_AFTER_SENT = timedelta(minutes=25)
+_last_sent: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,11 +137,19 @@ def _settings_url() -> str | None:
     return f"{base.rstrip('/')}/settings" if base else None
 
 
-async def run_broker_reconnect_reminder_job(now: datetime | None = None) -> list[ReconnectNeed]:
+async def run_broker_reconnect_reminder_job(
+    now: datetime | None = None, session_factory: Any = None
+) -> list[ReconnectNeed]:
     """One check; sends the message only if some broker needs a login. Returns what it found."""
     now = now or datetime.now(UTC)
+    global _last_sent
     today: date = now.astimezone(IST).date()
     if not is_nse_trading_day(today):
+        return []
+    if now.astimezone(IST).time() > MARKET_CLOSE_IST:
+        return []  # a late run after the close: nothing left to sign in for today
+    if _last_sent is not None and timedelta(0) <= now - _last_sent < QUIET_AFTER_SENT:
+        logger.info("notifications.broker_reconnect_reminder_just_sent")
         return []
     try:
         store = get_secrets_store()
@@ -147,6 +162,7 @@ async def run_broker_reconnect_reminder_job(now: datetime | None = None) -> list
         logger.info("notifications.broker_reconnect_reminder_nothing_needed")
         return []
     title, body = build_message(needs, now, settings_url=_settings_url())
+    _last_sent = now
     results = await notify(
         AlertLevel.DAILY,
         title=title,
@@ -159,7 +175,22 @@ async def run_broker_reconnect_reminder_job(now: datetime | None = None) -> list
         channels_ok=sum(1 for r in results if r.ok),
         channels_failed=sum(1 for r in results if not r.ok),
     )
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory, "notification-agent", "notify", "sent",
+        "Asked for a broker sign-in before the session: "
+        + "; ".join(f"{n.broker.capitalize()}, {n.reason}" for n in needs) + ".",
+    )  # fmt: skip
     return needs
+
+
+def late_grace(job_id: str) -> dict[str, int | bool]:
+    """APScheduler options for a reminder job: the first may run late, until the close."""
+    first = f"{REMINDER_JOB_ID_PREFIX}_{REMINDER_TIMES_IST[0][0]:02d}{REMINDER_TIMES_IST[0][1]:02d}"
+    if job_id != first:
+        return {}
+    return {"misfire_grace_time": FIRST_REMINDER_LATE_GRACE_SECONDS, "coalesce": True}
 
 
 def reminder_triggers() -> list[tuple[str, CronTrigger]]:
