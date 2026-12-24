@@ -476,6 +476,40 @@ async def test_what_cannot_be_traded_says_why(db_session_factory, lenient):
     assert "no broker is connected" in out[-1].reason
 
 
+async def test_the_desk_builds_a_new_broker_reader_once_the_login_changes(
+    db_session_factory, monkeypatch
+):
+    """A morning's new login must replace the reader built on yesterday's token (24 Dec: every
+    index setup failed with "Incorrect api_key or access_token" after a 07:56 login)."""
+    from src.brokers import factory
+
+    login = {"token": "monday"}
+    built: list[str] = []
+
+    def fingerprint():
+        return (("zerodha", login["token"]),) if login["token"] else None
+
+    def build():
+        built.append(login["token"])
+        return object()
+
+    monkeypatch.setattr(factory, "configured_broker_fingerprint", fingerprint)
+    monkeypatch.setattr(factory, "build_configured_adapter", build)
+    trader = Trader(db_session_factory, mode="paper", run_id=None)
+    first = trader._derivatives_reader()
+    assert trader._derivatives_reader() is first and built == ["monday"]  # same login: kept
+    login["token"] = "tuesday"
+    second = trader._derivatives_reader()
+    assert second is not first and built == ["monday", "tuesday"]
+    login["token"] = None
+    assert trader._derivatives_reader() is None  # signed out: no reader
+
+    given = object()
+    kept = Trader(db_session_factory, mode="paper", run_id=None, reader=given)  # type: ignore[arg-type]
+    login["token"] = "wednesday"
+    assert kept._derivatives_reader() is given and built == ["monday", "tuesday"]
+
+
 async def test_an_index_is_traded_with_options_on_its_weekly_expiry(db_session_factory, lenient):
     nifty = Source(
         {"NIFTY": today_bars([26_000.0] * 45 + [26_010.0] * 30)}, {"NIFTY": history(26_000.0)}

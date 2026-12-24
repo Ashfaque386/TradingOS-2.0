@@ -278,6 +278,11 @@ class Trader:
         self.run_id = run_id
         self.overrides = dict(overrides or {})
         self.reader = reader
+        # A reader handed in (a test's, the research's) is kept; one built here is rebuilt once
+        # the stored broker credentials change, so a morning's new login replaces yesterday's
+        # expired token instead of the desk asking the broker with it all day.
+        self._reader_given = reader is not None
+        self._reader_fingerprint: Any = None
         self.book: Book | None = None
         self._history_source: Any = None
         self._history_tried: dict[str, datetime] = {}
@@ -417,10 +422,14 @@ class Trader:
                 by_id[t.trade_id].exiting = t.id
 
     def _derivatives_reader(self) -> ins.DerivativesReader | None:
-        if self.reader is None:
-            from src.brokers.factory import build_configured_adapter
+        if self._reader_given:
+            return self.reader
+        from src.brokers.factory import build_configured_adapter, configured_broker_fingerprint
 
-            self.reader = build_configured_adapter()
+        fingerprint = configured_broker_fingerprint()
+        if self.reader is None or fingerprint != self._reader_fingerprint:
+            self._reader_fingerprint = fingerprint
+            self.reader = build_configured_adapter() if fingerprint else None
         return self.reader
 
     async def _position(
