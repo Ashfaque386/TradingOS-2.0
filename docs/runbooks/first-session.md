@@ -2,7 +2,7 @@
 
 Everything the code can do without a broker has been built and tested. What is left needs you at a keyboard with
 real accounts, during an NSE session. This runbook is that pass: in order, with what to look at, what a good result
-is, and what to write down. It closes gap G10 and the operator items in `docs/gap-analysis-2026-10-30.md` section 3.
+is, and what to write down. It closes gap G10 and the operator items in section 3 of the gap analysis (kept with the operator's own notes, not in this repository).
 
 Nothing here is automated, and nothing here places a real order. Paper trading is the only thing that runs on
 the real quotes. **Do not switch on any strategy's "Live Autonomous Trading" master switch during this pass.**
@@ -299,7 +299,7 @@ It was run on the live data on 2026-12-05 (to 15:50 IST, 20 s, every check passi
    - set `PAPER_TICK_MAX_AGE_SECONDS` and `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` defaults if the numbers say so;
    - read the Upstox exchange stamp from the two recordings;
    - settle the INFY pin from your comparison;
-   - strike G10 and G17 in the gap analysis and update the Phase 17 table in `docs/phase17-realworld-testing.md`.
+   - strike G10 and G17 in the gap analysis and update the Phase 17 table (both are in the operator's own notes).
 3. Next trading morning: reconnect both brokers again (Part 1, step 1). Tokens end around 06:00 IST; a desk with an
    expired token reads `credentials rejected` and the feed is down until you do.
 

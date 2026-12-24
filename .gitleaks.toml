@@ -6,8 +6,7 @@ title = "TradingOS 2.0 gitleaks config"
 useDefault = true
 
 [allowlist]
-# A real gitleaks run (Phase 26, docs/phase20-old-vs-new-comparison.md item
-# 32) against this repo found exactly one false positive: a Docker volume
+# A real gitleaks run against this repo found exactly one false positive: a Docker volume
 # *name* (not a value, not a secret), matched only because its high entropy
 # looks credential-shaped to the generic-api-key heuristic. Scoped to this
 # one fingerprint, not a broad path/rule exclusion, so a real secret

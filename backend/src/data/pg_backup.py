@@ -11,7 +11,7 @@ to a `.partial` name and renamed when pg_dump has finished, and the manifest is 
 dump, so a dump with no manifest is a backup that did not finish and is reported as incomplete,
 never as a backup. Both files are readable by their owner only: **a dump contains the JWT signing
 keys in plaintext and every user's password hash -- treat it as a secret**
-(docs/runbooks/backup-restore.md).
+(docs/runbooks/postgres-restore.md).
 
 **What the manifest holds, and why it can be trusted.** The SHA-256 and size of the dump, the
 Alembic revision, the audit log's tip (its sequence and hash), the row count of every table, and

@@ -1,5 +1,4 @@
-# Local pre-commit hooks (Phase 26, docs/phase20-old-vs-new-comparison.md
-# item 32): the same real checks CI runs (gitleaks, ruff), catching a
+# Local pre-commit hooks: the same real checks CI runs (gitleaks, ruff), catching a
 # problem before a commit is even made rather than only at push time.
 # Install once with `pip install pre-commit && pre-commit install`, then
 # every hook here runs automatically on `git commit`.

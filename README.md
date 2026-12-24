@@ -8,8 +8,8 @@ naked-options scan, correlation constraint, per-strategy caps) can stop an order
 self-hosted, single-operator system, not a multi-tenant product.
 
 > **Status.** Everything below is built, tested and running, but it has not yet been through a full
-> live trading session with real brokers. Read [`docs/gap-analysis-2026-10-30.md`](docs/gap-analysis-2026-10-30.md)
-> before connecting real capital: it lists what is still missing, ranked, with the file that shows each gap.
+> live trading session with real brokers. Follow [the first-session runbook](docs/runbooks/first-session.md)
+> before connecting real capital.
 
 ## What is in it
 
@@ -19,7 +19,7 @@ self-hosted, single-operator system, not a multi-tenant product.
 | **Strategies and backtests** | Objective → generated strategy → AST ban-list and lint → process-isolated sandbox → backtest with the Indian cost model, walk-forward, Monte Carlo, Optuna sweeps. |
 | **Paper trading** | Runs on **real broker quotes and 5-level depth only**; with no real feed a subscription halts and says why, it never trades generated prices. Equities, monthly futures (lots, margin estimate, roll) and defined-risk option spreads (per-leg positions, expiry square-off), charged brokerage, STT, exchange fees, SEBI fee, stamp duty and GST per fill. |
 | **The Paper Desk** (`/paper-trading`) | Today's result as *price result − costs = net*, what needs attention, one lane per subscription (legs, payoff at expiry, costs and fills, settings), add / switch off / close / edit dialogs with live previews and typed confirmation. |
-| **Screener** (`/screener`) | Analytics, not advice. Each minute of the session it ranks the F&O stocks (from NSE's own list, sectors from NSE Indices) on order blocks, structure breaks, liquidity, support and resistance and a 0–100 strength score, built from the broker's quotes every 5 s within the broker's published rate limits. Off until switched on in Settings > Operating values (`screener_minute`); with no broker, an expired token or the market closed it says so and computes nothing. Every formula: [`docs/screener-method.md`](docs/screener-method.md). Five views: the Liquidity Board (bullish and bearish boards, each stock's score components, why a stock is on neither), the Order Block Chart (one stock's minute candles with its blocks, liquidity, support and resistance; Watch a stock), the Market Overview (move against strength, breadth, sectors), the Journal (trades you write down, each with where the stock stood on the board at entry, and a gross P&L calendar) and the Method. Screener alerts (analytics: a stock entering a board's top N, a watched stock reaching an order block; per-stock dedupe and an hourly cap) go to the channels that tick them in Settings > Notification channels. Optionally (`screener_handoff`, off by default) the final board's top setups are handed to the strategy agents as objectives, once per stock a day; they are generated and tested like any strategy and need the usual approvals and gates before paper or live trading. A past session's board is labelled not live. Design: [`docs/orderblock-analysis.md`](docs/orderblock-analysis.md). |
+| **Screener** (`/screener`) | Analytics, not advice. Each minute of the session it ranks the F&O stocks (from NSE's own list, sectors from NSE Indices) on order blocks, structure breaks, liquidity, support and resistance and a 0–100 strength score, built from the broker's quotes every 5 s within the broker's published rate limits. Off until switched on in Settings > Operating values (`screener_minute`); with no broker, an expired token or the market closed it says so and computes nothing. Every formula: [`docs/screener/screener-method.md`](docs/screener/screener-method.md). Five views: the Liquidity Board (bullish and bearish boards, each stock's score components, why a stock is on neither), the Order Block Chart (one stock's minute candles with its blocks, liquidity, support and resistance; Watch a stock), the Market Overview (move against strength, breadth, sectors), the Journal (trades you write down, each with where the stock stood on the board at entry, and a gross P&L calendar) and the Method. Screener alerts (analytics: a stock entering a board's top N, a watched stock reaching an order block; per-stock dedupe and an hourly cap) go to the channels that tick them in Settings > Notification channels. Optionally (`screener_handoff`, off by default) the final board's top setups are handed to the strategy agents as objectives, once per stock a day; they are generated and tested like any strategy and need the usual approvals and gates before paper or live trading. A past session's board is labelled not live. Design: [`docs/screener/orderblock-analysis.md`](docs/screener/orderblock-analysis.md). |
 | **Live trading** | Order-intent pipeline with the safety layer in front of the broker, per-strategy autonomy switch, standing rate and notional caps, Zerodha Kite and Upstox adapters. |
 | **Safety and audit** | Kill switch, compliance checker, naked-options scanner, correlation constraint, dual-control risk limits, a hash-chained append-only audit log with a WORM archive. |
 | **Operations** | One container (web app, API, Postgres, Redis, Qdrant, nginx), System vitals (host load, LLM use, order-dispatch latency), notifications to Telegram / Discord / Slack, **engine alerts** (a position nobody is watching, a stopped price feed, a stop-loss exit, a roll or square-off that could not be done, a broker refusing its credentials; listed on the Paper Desk, counted in the top bar), scheduled market-data ingestion into a DuckDB/Parquet lake, nightly lake backup. |
@@ -37,7 +37,7 @@ node scripts/docker-up.js -d   # or scripts\docker-up.cmd; plain `docker compose
 
 Ports (bound to `127.0.0.1` unless you set `BIND_HOST`): the web app **3000** and the API **8000**
 (`docker-up` moves either to the next free port if it is taken). Postgres is published only with
-`docker-compose.postgres-port.yml`, HTTPS only with `docker-compose.proxy.yml`. Open <http://localhost:3000> and register: **the first user to
+`deploy/docker-compose.postgres-port.yml`, HTTPS only with `deploy/docker-compose.proxy.yml`. Open <http://localhost:3000> and register: **the first user to
 register becomes the SystemAdministrator**, so do that before exposing the port to anyone else. Registration is closed from then on; the administrator makes other accounts under Settings > Users.
 
 **First-time setup — Settings UI (Broker Config, LLM Providers, Notification Channels):** these three
@@ -61,12 +61,11 @@ wait.
 
 **Stale quotes.** A broker answers a quote request even when the exchange is shut, with the last price it has and the exchange's own timestamp for it. A quote stamped on an earlier day is refused (it is counted, shown on the lane and in Settings, and nothing trades on it); `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` can also refuse a quote older than that many seconds, and is off until you have seen a real session's lag. Orders are checked against the exchange's own circuit limits when the broker's quote carries them, and otherwise against a reference-table band, which the order's reason says. A stop-loss exit is not held to the circuit band.
 
-**Tuning.** Every `PAPER_*` setting (tick and order-book age limits, futures margin and roll, option
-expiry rules, cost overrides) is in `.env.example`, forwarded by `docker-compose.yml`, and explained in
-`backend/src/core/config.py`.
+**Tuning.** What an operator changes is in the app, under Settings. What the container needs before the
+app is up is in `.env.example`; every setting is explained in `backend/src/core/config.py`.
 
-If port 8000 or 3000 is taken, use `pnpm docker:up` instead of `docker compose up`: it walks forward to
-the next free port for whichever one is busy and passes extra flags through (`pnpm docker:up -d`).
+If port 8000 or 3000 is taken, use `node scripts/docker-up.js -d` instead of `docker compose up`: it walks
+forward to the next free port for whichever one is busy and passes extra flags through.
 Without Node installed, `.\scripts\docker-up.cmd -d --build` does the same on Windows. Both recognise Docker's
 "port is already allocated" and Docker Desktop's "ports are not available" for a busy port. Norton has quarantined
 `docker-up.cmd` once (it starts PowerShell with `-ExecutionPolicy Bypass`): restore it from Norton, or use
@@ -111,11 +110,11 @@ for d in data_lake data_lake_backups audit_archive; do docker cp ./$d.keep/. Tra
 ## Developing and testing
 
 ```bash
-pnpm install && pnpm dev                      # the console, on :3000, against a backend on :8000
-pnpm exec tsc --noEmit                        # type-check (next build does not: ignoreBuildErrors)
+cd frontend && pnpm install && pnpm dev       # the web app, on :3000, against a backend on :8000
+cd frontend && pnpm typecheck && pnpm lint && pnpm test:logic
 cd backend && pytest -q                       # ~2,300 tests; needs Postgres and Redis (see CI for the env)
 cd backend && ruff check src tests && ruff format --check src tests && mypy src && bandit -c pyproject.toml -r src
-pnpm test:e2e                                 # Playwright against a real backend; see e2e/README.md
+cd frontend && pnpm test:e2e                  # Playwright against a real backend; see frontend/e2e/README.md
 ```
 
 CI (`.github/workflows/ci.yml`) runs only what a change can affect: a secrets scan, ruff, bandit,
@@ -129,17 +128,20 @@ inject a clock.
 
 ## Where things are written down
 
-- [`docs/CLAUDE.md`](docs/CLAUDE.md): the project memory: rules that never bend, decisions, and a dated
-  entry for every phase and follow-up, with what was verified live and what was not. **Start here.**
-- [`docs/gap-analysis-2026-10-30.md`](docs/gap-analysis-2026-10-30.md): what is still pending and where the gaps are.
+- [`docs/CLAUDE.md`](docs/CLAUDE.md): the rules that never bend, the decisions and the conventions. **Start here.**
+- [`docs/README.md`](docs/README.md): every document, and where the older ones went.
+- [`docs/architecture/orchestrator.md`](docs/architecture/orchestrator.md): how the trading day runs.
 - [`docs/runbooks/first-session.md`](docs/runbooks/first-session.md): the first session on real data (brokers, the paper-trading numbers to read, the open data questions); [`docs/runbooks/postgres-restore.md`](docs/runbooks/postgres-restore.md): backups and restore.
-- `docs/TradingOS_2.0_Build_Specification.md`, `…_Blueprint.md`, `…_Build_Prompt_Pack.md`: the design and build plan.
-- `docs/phase16-wiring-audit.md`, `phase19-audit.md`, `phase20-*.md`: the audits and the old-app comparison backlog.
-- [`e2e/README.md`](e2e/README.md): the end-to-end suite and how to run it.
+- `docs/architecture/TradingOS_2.0_Build_Specification.md` and `…_Blueprint.md`: the original design.
+- [`frontend/e2e/README.md`](frontend/e2e/README.md): the end-to-end suite and how to run it.
 
-## The frontend
+## How the repository is laid out
 
-The console is a Next.js app at the repository root (`app/`, `components/`, `lib/`) that was started
-in [v0](https://v0.app) and is now wired to the real backend; it is edited in this repository.
-Design tokens and the shared glass-panel styles are in `app/globals.css`; `lib/api.ts` is the one
-place that talks to the backend, and `lib/paper-trading.ts` holds the Paper Desk's pure logic.
+| Folder | What is in it |
+|---|---|
+| `frontend/` | The web app (Next.js). `app/` holds the routes, `features/` the screens by area, `components/` the shared parts, `lib/` the logic, `styles/` the colours, `e2e/` the browser tests. `lib/api` is the one place that talks to the backend |
+| `backend/` | The API, the trading loop, the agents, the migrations and their tests |
+| `config/` | The agent config and the holiday file, which the running app reads and writes |
+| `deploy/` | What the container runs, the optional compose add-ons and the test image |
+| `docs/` | Rules, architecture, the Screener's method, runbooks |
+| `scripts/` | Starting the app, and the checks to run before a push |
