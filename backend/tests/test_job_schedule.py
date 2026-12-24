@@ -391,3 +391,26 @@ async def test_only_an_administrator_may_restore_and_an_unknown_job_is_a_404(
     finally:
         scheduler.shutdown(wait=False)
         unregister_all()
+
+
+async def test_every_running_scheduler_is_woken_each_interval():
+    """A scheduler asleep on a long timer looks at the wall clock again (24 Dec 2026: a host that
+    slept made the notification scheduler wake hours late and drop its morning reminders)."""
+    import asyncio
+
+    from src.orchestration.job_schedule import keep_schedulers_awake
+
+    class _Scheduler:
+        def __init__(self, running):
+            self.running, self.woken = running, 0
+
+        def wakeup(self):
+            self.woken += 1
+
+    on, off = _Scheduler(True), _Scheduler(False)
+    task = asyncio.create_task(
+        keep_schedulers_awake(lambda: {"on": on, "off": off}, interval_seconds=0.01)
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert on.woken >= 2 and off.woken == 0

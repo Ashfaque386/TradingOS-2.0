@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -46,6 +47,7 @@ from src.orchestration.investor_reporting_scheduler import (
     investor_report_catch_up,
     start_investor_reporting_scheduler,
 )
+from src.orchestration.job_schedule import keep_schedulers_awake
 from src.orchestration.job_schedule_store import apply_stored_overrides
 from src.orchestration.market_data_scheduler import start_market_data_scheduler
 from src.orchestration.notification_scheduler import start_notification_scheduler
@@ -201,6 +203,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # itself keeps none once a firing completes.
         attach_run_history_listener(scheduler, name, AsyncSessionLocal)
 
+    # Every scheduler looks at the wall clock again each minute, so a host that slept runs what is
+    # due on waking instead of hours later (src.orchestration.job_schedule).
+    scheduler_wake_task = asyncio.create_task(keep_schedulers_awake(get_all_schedulers))
+
     # A schedule an administrator chose in the console is kept, and applied here on top of the
     # code's own (which is remembered first, so "restore the default" has something to restore). It
     # must never stop the app starting: the jobs then run on the code's schedule, and the log says
@@ -217,6 +223,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     heartbeat_task.cancel()
     trading_holiday_task.cancel()
     backup_gauge_task.cancel()
+    scheduler_wake_task.cancel()
     backup_catch_up_task.cancel()
     investor_report_catch_up_task.cancel()
     market_data_scheduler.shutdown(wait=False)

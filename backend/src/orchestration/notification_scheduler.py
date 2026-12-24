@@ -26,6 +26,7 @@ from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration.broker_reconnect_reminder import (
+    late_grace,
     reminder_triggers,
     run_broker_reconnect_reminder_job,
 )
@@ -103,6 +104,7 @@ def start_notification_scheduler(
             trigger,
             id=job_id,
             replace_existing=True,
+            **late_grace(job_id),
         )
     scheduler.start()
     return scheduler

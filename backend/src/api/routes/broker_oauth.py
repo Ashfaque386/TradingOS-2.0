@@ -214,7 +214,18 @@ async def zerodha_callback_endpoint(
     await db.commit()
     feed_health.clear("zerodha")  # a fresh token: forget the old rejection
     logger.info("broker_oauth.zerodha_connected", token_expires_at=token_expires_at)
+    _after_sign_in()
     return _settings_redirect(request, broker="zerodha", result="success")
+
+
+def _after_sign_in() -> None:
+    """A fresh token: the morning's history repair, waiting for a broker, runs now."""
+    from src.orchestration.market_data_scheduler import wake_history_repair
+
+    try:
+        wake_history_repair()
+    except Exception:  # noqa: BLE001 - the sign-in stands; the repair tries again in 5 minutes
+        logger.exception("broker_oauth.history_repair_wake_failed")
 
 
 # ---- Upstox -------------------------------------------------------------
@@ -341,4 +352,5 @@ async def upstox_callback_endpoint(
     await db.commit()
     feed_health.clear("upstox")  # a fresh token: forget the old rejection
     logger.info("broker_oauth.upstox_connected", token_expires_at=token_expires_at)
+    _after_sign_in()
     return _settings_redirect(request, broker="upstox", result="success")

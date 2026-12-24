@@ -186,3 +186,140 @@ async def test_daily_job_skips_nse_holiday_via_real_calendar(
     )
 
     assert lake.all_parquet_files(root) == []
+
+
+# ---- the morning history repair: waits for a broker, runs once it can, until it has fetched ----
+
+
+class _Provenance:
+    def __init__(self, symbol: str, status: str, error: str | None = None):
+        self.status, self.error_message, self.details = status, error, {"symbol": symbol}
+
+
+@pytest.fixture
+def repair(monkeypatch: pytest.MonkeyPatch, db_session_factory):
+    """The repair job with its clock at 08:00 IST on a trading day, its broker, results and
+    messages under the test's control."""
+
+    class _At:
+        hour, minute = 8, 0
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            d = _TRADING_DAY
+            return datetime(d.year, d.month, d.day, _At.hour, _At.minute, tzinfo=tz)
+
+    monkeypatch.setattr(scheduler_module, "datetime", _FrozenDatetime)
+    monkeypatch.setattr(scheduler_module, "_repair_day", scheduler_module._RepairDay())
+    state = {"ready": False, "results": [_Provenance("DEMOSTOCK", "success")], "runs": 0}
+    sent: list[str] = []
+
+    async def fake_repair(db, *, provider, root, symbols, as_of):
+        state["runs"] += 1
+        return state["results"]
+
+    async def fake_notify(level, *, title, body, details=None):
+        sent.append(body)
+        return []
+
+    async def symbols(_factory):
+        return ["DEMOSTOCK"]
+
+    monkeypatch.setattr(scheduler_module, "broker_ready", lambda: state["ready"])
+    monkeypatch.setattr(scheduler_module.market_data_orch, "run_history_gap_repair", fake_repair)
+    monkeypatch.setattr(scheduler_module, "notify", fake_notify)
+    monkeypatch.setattr(scheduler_module, "_active_symbols", symbols)
+
+    async def run():
+        await scheduler_module.run_history_gap_repair_job(
+            db_session_factory, FakeMarketDataProvider(), Path("lake")
+        )
+
+    return state, sent, run, _At
+
+
+async def test_the_repair_waits_quietly_until_a_broker_is_connected(repair):
+    """21-23 Dec 2026: the 07:30 run found no broker (the token died at 06:00) and every symbol
+    failed. Now it waits, says nothing, and runs at the first try after the sign-in."""
+    state, sent, run, _ = repair
+    await run()
+    assert state["runs"] == 0 and sent == []
+    state["ready"] = True
+    await run()
+    assert state["runs"] == 1
+
+
+async def test_the_repair_runs_once_a_day_after_it_has_fetched(repair):
+    state, _, run, _ = repair
+    state["ready"] = True
+    await run()
+    await run()
+    assert state["runs"] == 1
+
+
+async def test_the_repair_stays_inside_its_morning_to_close_window(repair):
+    state, _, run, at = repair
+    state["ready"] = True
+    at.hour, at.minute = 7, 0
+    await run()
+    at.hour, at.minute = 15, 45
+    await run()
+    assert state["runs"] == 0
+
+
+async def test_a_repair_where_every_symbol_failed_is_a_failure_and_says_so_once(repair):
+    state, sent, run, _ = repair
+    state["ready"] = True
+    state["results"] = [_Provenance("DEMOSTOCK", "failed", "HTTP 500")]
+    for _ in range(scheduler_module.HISTORY_GAP_MAX_FAILED_TRIES):
+        with pytest.raises(scheduler_module.HistoryRepairFailed, match="HTTP 500"):
+            await run()
+    await run()  # a broker that keeps refusing: left alone for the rest of the day
+    assert state["runs"] == scheduler_module.HISTORY_GAP_MAX_FAILED_TRIES
+    assert len(sent) == 1 and "DEMOSTOCK: HTTP 500" in sent[0]
+
+
+async def test_a_repair_with_some_symbols_fetched_is_done_and_names_the_rest(repair):
+    state, sent, run, _ = repair
+    state["ready"] = True
+    state["results"] = [_Provenance("A", "success"), _Provenance("B", "failed", "no data")]
+    await run()
+    await run()
+    assert state["runs"] == 1 and len(sent) == 1 and "B: no data" in sent[0]
+
+
+async def test_the_repair_retries_every_five_minutes_beside_the_0730_run(tmp_path: Path):
+    scheduler = scheduler_module.start_market_data_scheduler(
+        None,  # type: ignore[arg-type]
+        provider=FakeMarketDataProvider(),
+        root=tmp_path,
+        backup_root=tmp_path,
+    )
+    try:
+        retry = scheduler.get_job(scheduler_module.HISTORY_GAP_RETRY_JOB_ID)
+        assert retry is not None and retry.trigger.interval.total_seconds() == 300
+        assert scheduler.get_job(scheduler_module.HISTORY_GAP_REPAIR_JOB_ID) is not None
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+async def test_a_sign_in_brings_the_next_try_forward(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from src.observability import scheduler_registry
+
+    scheduler = scheduler_module.start_market_data_scheduler(
+        None,  # type: ignore[arg-type]
+        provider=FakeMarketDataProvider(),
+        root=tmp_path,
+        backup_root=tmp_path,
+    )
+    monkeypatch.setattr(scheduler_registry, "_SCHEDULERS", {"market_data": scheduler})
+    try:
+        before = scheduler.get_job(scheduler_module.HISTORY_GAP_RETRY_JOB_ID).next_run_time
+        scheduler_module.wake_history_repair()
+        after = scheduler.get_job(scheduler_module.HISTORY_GAP_RETRY_JOB_ID).next_run_time
+        assert after < before
+    finally:
+        scheduler.shutdown(wait=False)
