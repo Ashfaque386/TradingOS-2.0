@@ -40,7 +40,7 @@ from src.core.config import get_settings
 from src.models.fo_underlying import FoUnderlying
 from src.models.research import ResearchProposal, ResearchStudy
 from src.orchestrator.loop import Orchestrator, recorded_day_sessions, regular_session
-from src.orchestrator.playbooks import Signal, with_buffer
+from src.orchestrator.playbooks import LABELS, PLAYBOOKS, Signal, with_buffer
 from src.orchestrator.states import state_at
 from src.orchestrator.trading import Trader
 
@@ -58,6 +58,8 @@ SETTING_OF = {
     "min_edge": "orchestrator_min_edge",
     "min_expected_r": "orchestrator_min_expected_r",
     "max_cost_r": "orchestrator_max_cost_r",
+    "min_stop_pct": "orchestrator_min_stop_pct",
+    "skip_playbook": "orchestrator_skip_playbook",
 }
 WORDS = {
     "target_r": "target",
@@ -65,7 +67,13 @@ WORDS = {
     "min_edge": "minimum edge",
     "min_expected_r": "least expected R after costs",
     "max_cost_r": "most costs, in R",
+    "min_stop_pct": "least stop distance",
+    "skip_playbook": "playbook left out",
+    "max_position_pct": "position cap",
 }
+# Tried for the report, never proposed: the position cap is a two-person risk limit
+# (src.orchestration.risk_limit_catalog), changed in Settings > Risk limits, not by one approval.
+INFO_ONLY_POSITION_PCT = 25.0
 _lock = asyncio.Lock()
 
 
@@ -73,9 +81,10 @@ _lock = asyncio.Lock()
 class Variant:
     name: str
     key: str | None = None  # the one setting it changes; None for the current settings
-    value: float | None = None
+    value: float | str | None = None
     # a backtest's chosen settings (src.orchestrator.backtest): several at once
     more: tuple[tuple[str, Any], ...] = ()
+    info_only: bool = False  # in the report, never picked by the walk-forward nor proposed
 
     @property
     def overrides(self) -> dict[str, Any]:
@@ -85,7 +94,7 @@ class Variant:
         return out
 
 
-def variants(current: Mapping[str, float | None]) -> list[Variant]:
+def variants(current: Mapping[str, Any]) -> list[Variant]:
     """The current settings, and one setting changed at a time. The two cost guards (off until a
     study proposes them) are tried at 0 and 0.1R expected after costs, and at costs of at most
     0.25R and 0.4R; once on, a step either side of where they are."""
@@ -109,7 +118,38 @@ def variants(current: Mapping[str, float | None]) -> list[Variant]:
     for value in (0.25, 0.4) if most is None else (most * 0.6, most * 1.5):
         if value > 0:
             out.append(Variant(f"costs at most {value:.2g}R", "max_cost_r", round(value, 2)))
+    # A tight stop makes the costs a large share of R (Dec 2026: stops 0.37% away on average,
+    # costs 0.55R a trade): the least stop distance, tried at 0.3% and 0.5%, or either side.
+    least_stop = current.get("min_stop_pct")
+    for value in (0.3, 0.5) if least_stop is None else (least_stop - 0.1, least_stop + 0.1):
+        if value > 0:
+            out.append(Variant(f"least stop {value:.2g}%", "min_stop_pct", round(value, 2)))
+    skipped = current.get("skip_playbook") or "none"
+    for pb in PLAYBOOKS:
+        if pb != skipped:
+            out.append(Variant(f"without {LABELS[pb]}", "skip_playbook", pb))
+    if skipped != "none":
+        out.append(Variant("every playbook", "skip_playbook", "none"))
+    out.append(
+        Variant(
+            f"position cap {INFO_ONLY_POSITION_PCT:g}%",
+            "max_position_pct",
+            INFO_ONLY_POSITION_PCT,
+            info_only=True,
+        )
+    )
     return out
+
+
+def value_words(key: str, value: Any) -> str:
+    """A setting's value as the report says it."""
+    if value is None:
+        return "off"
+    if key == "skip_playbook":
+        return "none" if value == "none" else str(LABELS.get(value, value))
+    if key == "min_stop_pct":
+        return f"{value:g}%"
+    return f"{value:g}"
 
 
 # ---------------------------------------------------------------- a day's setups, once
@@ -311,6 +351,22 @@ def proposal(wf: Mapping[str, Any], by_name: Mapping[str, Variant]) -> Variant |
     return None
 
 
+def info_only_words(overall: Mapping[str, Any], by_name: Mapping[str, Variant]) -> str:
+    """A sentence for each report-only variant that did better than the current settings."""
+    now = (overall.get("current") or {}).get("avg_r")
+    out = ""
+    for name, v in by_name.items():
+        mine = (overall.get(name) or {}).get("avg_r")
+        if not v.info_only or now is None or mine is None or mine < now + MIN_EDGE_R:
+            continue
+        out += (
+            f" The {name} did {mine:+.2f}R a trade against {now:+.2f}R: the "
+            f"{WORDS.get(v.key or '', v.key)} is a two-person risk limit, so it is not proposed "
+            "here; it can be asked for in Settings > Risk limits."
+        )
+    return out
+
+
 def report_words(study: Mapping[str, Any]) -> str:
     """The study in plain sentences."""
     lines = [
@@ -362,10 +418,13 @@ def study_days(today: date, days: int) -> list[tuple[date, Any]]:
     return [(d, store) for d in chosen if (store := store_for(d)) is not None]
 
 
-def current_values() -> dict[str, float | None]:
+def current_values() -> dict[str, Any]:
     s = get_settings()
     least, most = s.orchestrator_min_expected_r, s.orchestrator_max_cost_r
+    least_stop = s.orchestrator_min_stop_pct
     return {
+        "min_stop_pct": None if least_stop is None else float(least_stop),
+        "skip_playbook": s.orchestrator_skip_playbook,
         "target_r": float(s.orchestrator_target_r),
         "stop_buffer_atr": float(s.orchestrator_stop_buffer_atr),
         "min_edge": float(s.orchestrator_min_edge),
@@ -421,8 +480,10 @@ async def run_study(
                 name: score([rec for recs in by_day.values() for rec in recs])
                 for name, by_day in results.items()
             }
-            wf = walk_forward(results, days_list)
             by_name = {v.name: v for v in trying}
+            wf = walk_forward(
+                {n: r for n, r in results.items() if not by_name[n].info_only}, days_list
+            )
             winner = proposal(wf, by_name)
             if winner is None:
                 verdict = (
@@ -433,10 +494,10 @@ async def run_study(
                 assert winner.key is not None
                 was = current[winner.key]
                 verdict = (
-                    f"Proposed: the {WORDS[winner.key]} from "
-                    f"{'off' if was is None else f'{was:g}'} to {winner.value:g}, for a person to "
-                    "approve or reject."
+                    f"Proposed: the {WORDS[winner.key]} from {value_words(winner.key, was)} to "
+                    f"{value_words(winner.key, winner.value)}, for a person to approve or reject."
                 )
+            verdict += info_only_words(overall, by_name)
             summary = {
                 "days": len(days_list),
                 "first_day": days_list[0].isoformat(),

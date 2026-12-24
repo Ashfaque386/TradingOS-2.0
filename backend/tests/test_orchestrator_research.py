@@ -57,7 +57,14 @@ def test_the_variants_change_one_setting_at_a_time():
         ("least expected R +0.1", "min_expected_r", 0.1),
         ("costs at most 0.25R", "max_cost_r", 0.25),
         ("costs at most 0.4R", "max_cost_r", 0.4),
+        ("least stop 0.3%", "min_stop_pct", 0.3),
+        ("least stop 0.5%", "min_stop_pct", 0.5),
+        ("without opening-range breakout", "skip_playbook", "orb"),
+        ("without order-block retest", "skip_playbook", "ob_retest"),
+        ("without liquidity-sweep reversal", "skip_playbook", "sweep_reversal"),
+        ("position cap 25%", "max_position_pct", 25.0),
     ]
+    assert [v.name for v in got if v.info_only] == ["position cap 25%"]
     assert got[1].overrides == {"target_r": 1.5} and got[0].overrides == {}
     low = research.variants({"target_r": 1.2, "stop_buffer_atr": 0.4, "min_edge": 3.0})
     assert [v.value for v in low if v.key == "target_r"] == [1.7]  # never under 1R
@@ -68,6 +75,28 @@ def test_the_variants_change_one_setting_at_a_time():
     )  # fmt: skip
     assert [v.value for v in on if v.key == "min_expected_r"] == [0.0, 0.2]  # a step each side
     assert [v.value for v in on if v.key == "max_cost_r"] == [0.3, 0.75]
+    left_out = research.variants(
+        {"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0, "min_stop_pct": 0.3,
+         "skip_playbook": "ob_retest"}
+    )  # fmt: skip
+    assert [v.value for v in left_out if v.key == "min_stop_pct"] == [0.2, 0.4]
+    assert [v.value for v in left_out if v.key == "skip_playbook"] == [
+        "orb", "sweep_reversal", "none"
+    ]  # fmt: skip
+
+
+def test_the_position_cap_is_reported_but_never_picked_nor_proposed():
+    """A two-person risk limit: one approval must not change it, however well it does."""
+    by_name = {v.name: v for v in research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1,
+                                                      "min_edge": 0.0})}  # fmt: skip
+    overall = {"current": {"avg_r": 0.1}, "position cap 25%": {"avg_r": 0.4}}
+    words = research.info_only_words(overall, by_name)
+    assert "+0.40R a trade against +0.10R" in words and "Settings > Risk limits" in words
+    assert research.info_only_words({"current": {"avg_r": 0.4}, **{
+        "position cap 25%": {"avg_r": 0.41}}}, by_name) == ""  # fmt: skip
+    assert research.value_words("skip_playbook", "ob_retest") == "order-block retest"
+    assert research.value_words("min_stop_pct", 0.3) == "0.3%"
+    assert research.value_words("max_cost_r", None) == "off"
 
 
 def test_where_r_goes_is_in_the_score_and_the_report():
