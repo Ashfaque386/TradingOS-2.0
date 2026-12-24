@@ -317,7 +317,8 @@ function GatewaySection() {
     setHistoryNote(`Deleted v${versionId}.`)
   }
 
-  const repeats = versions.filter((v) => v.same_as !== null).length
+  // The version in force stays even when it repeats the one before it, so it is not counted.
+  const repeats = versions.filter((v) => v.same_as !== null && v.id !== config?.version_id).length
 
   const parsed = config?.parsed as GatewaySummary | undefined
 
