@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { PAGES, THEMES, themeOf, setTheme } from './pages'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
-// WCAG 2.1 AA non-text contrast (1.4.11) and visible focus (2.4.7) on what the pages draw, in both
-// modes. e2e/contrast.spec.ts measures text; this measures, at 3:1 against what is painted behind:
+// WCAG 2.1 AA non-text contrast (1.4.11) and visible focus (2.4.7) on what the pages draw, in all
+// four themes. e2e/contrast.spec.ts measures text; this measures, at 3:1 against what is painted behind:
 //
 // - chart marks: the stroke or solid fill of each shape in a chart (an SVG marked role="img", or a
 //   Recharts surface). Gridlines, axes, ticks and reference lines are decoration and left out, and so
@@ -12,7 +13,7 @@ import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 // - focus: the first tab stops of each page (12 at most) must show an outline or a ring, and it must
 //   reach 3:1 against what surrounds the control.
 //
-// A fresh test database draws few charts, so a second test per mode seeds data and visits each chart
+// A fresh test database draws few charts, so a second test per theme seeds data and visits each chart
 // the console has that seeded data draws (Market Analysis with every overlay, the Screener's
 // order-block chart), and requires each to have drawn something before judging it. The playbook
 // charts (Trades, Backtests, Today) are judged in tests of their own with stubbed answers.
@@ -21,26 +22,6 @@ import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 // named colours come back as sRGB; backgrounds are composited from the page up, gradients by their
 // lightest and darkest stop over what is below them.
 
-const PAGES = [
-  '/',
-  '/mission-control',
-  '/playbooks',
-  '/backtests',
-  '/portfolio',
-  '/agent-fleet',
-  '/analysis',
-  '/audit',
-  '/chat',
-  '/investor-reports',
-  '/settings',
-  '/settings?section=users',
-  '/settings?section=security',
-  '/screener',
-  '/screener/chart',
-  '/screener/overview',
-  '/screener/journal',
-  '/screener/method',
-]
 const TAB_STOPS = 12
 
 type Miss = { page: string; kind: string; ratio: number; fg: string; bg: string; where: string }
@@ -264,21 +245,21 @@ test.afterAll(() => {
   if (seeded) runSeedScript('seed_e2e_screener.py', ['--remove'], { TRADINGOS_E2E_SEED: '1' })
 })
 
-for (const mode of ['dark', 'light'] as const) {
-  test(`every chart, drawn with seeded data, meets WCAG AA 3:1 in ${mode} mode`, async ({ page }) => {
+for (const theme of THEMES) {
+  test(`every chart, drawn with seeded data, meets WCAG AA 3:1 in the ${theme} theme`, async ({ page }) => {
     test.setTimeout(600_000)
     seeded ??= await seedCharts()
     const s = seeded
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await login(page, E2E_USERS.admin)
-    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
+    await setTheme(page, theme)
 
     const stops: Array<{ label: string; open: () => Promise<void> }> = [
       {
         label: 'Market Analysis, every overlay',
         open: async () => {
-          await page.goto(`/analysis?tab=technical&symbol=${s.analysisSymbol}`)
+          await page.goto(`/markets/analysis?tab=technical&symbol=${s.analysisSymbol}`)
           await expect(page.getByRole('heading', { name: 'RSI(14)' })).toBeVisible({ timeout: 30_000 })
           const bollinger = page.getByRole('button', { name: 'Bollinger', exact: true })
           if ((await bollinger.getAttribute('aria-pressed')) !== 'true') await bollinger.click()
@@ -287,7 +268,7 @@ for (const mode of ['dark', 'light'] as const) {
       {
         label: 'Screener order-block chart',
         open: async () => {
-          await page.goto('/screener/chart?symbol=E2EUPA')
+          await page.goto('/markets/stock?symbol=E2EUPA')
           await expect(page.locator('svg.screener-svg')).toBeVisible({ timeout: 30_000 })
         },
       },
@@ -307,20 +288,18 @@ for (const mode of ['dark', 'light'] as const) {
     expect([...new Set(all.map((m) => `${m.page}: ${m.kind} ${m.ratio}:1 < 3 (${m.fg} on ${m.bg}) ${m.where}`))]).toEqual([])
   })
 
-  test(`charts, form controls and focus meet WCAG AA 3:1 in ${mode} mode`, async ({ page }) => {
+  test(`charts, form controls and focus meet WCAG AA 3:1 in the ${theme} theme`, async ({ page }) => {
     test.setTimeout(600_000)
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await login(page, E2E_USERS.admin)
-    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
+    await setTheme(page, theme)
     const all: Miss[] = []
     let checked = 0
     for (const path of PAGES) {
       await page.goto(path)
       await expect(page.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible({ timeout: 30_000 })
-      await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-palette'))).toBe(
-        mode === 'light' ? 'light' : 'nominal',
-      )
+      await expect.poll(() => themeOf(page)).toBe(theme)
       await page.waitForTimeout(2_000)
       await installProbe(page)
       const result = await graphicsAndControls(page, path)

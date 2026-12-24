@@ -1,0 +1,128 @@
+/* What every page starts from: the page, its type, focus, scrollbars and motion. */
+
+@layer base {
+  :root {
+    /* Only for code, keys and ids. Figures of equal width (font-variant-numeric) are for columns of
+       numbers: in a sentence they push commas and colons apart. */
+    --mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ink-3) 45%, transparent) transparent;
+  }
+
+  html {
+    background: var(--page);
+    scroll-behavior: smooth;
+    /* The top bar stays put, so a link to a part of the page stops below it. */
+    scroll-padding-top: 5rem;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-sans), system-ui, 'Segoe UI', sans-serif;
+    font-size: var(--t3);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1 {
+    font-size: var(--t6);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+
+  h2,
+  h3 {
+    font-weight: 650;
+  }
+
+  small {
+    font-size: var(--t1);
+  }
+
+  button,
+  [role='button'],
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+
+  ::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* A text box, list or date always shows where the keyboard is, whatever an older rule says. A date or
+     time box is focused part by part, so it keeps its outline through all of them. */
+  input:not([type='checkbox'], [type='radio'], [type='range']):focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  input[type='date']:focus-within,
+  input[type='time']:focus-within,
+  input[type='datetime-local']:focus-within {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 1px;
+  }
+
+  /* The box around a search field draws the outline for it. */
+  .search-field input:focus-visible {
+    outline: 0 !important;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='range'] {
+    accent-color: var(--accent);
+  }
+
+  kbd {
+    padding: 0.05rem 0.4rem;
+    border-radius: 0.3rem;
+    background: var(--raised);
+    color: var(--ink-2);
+    font: 500 var(--t1) / 1.5 inherit;
+    font-family: inherit;
+  }
+}
+
+/* Fewer animations: the operating system's setting, or the switch in the theme menu. Only motion that
+   says something (.motion-essential) stays. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.motion-essential, .motion-essential *) {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+:is([data-reduced-motion='true'], [data-power-save='true']) *:not(.motion-essential, .motion-essential *) {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

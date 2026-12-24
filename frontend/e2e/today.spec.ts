@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { openPage } from './pages'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
-// Today (Phase 2): the five sections, where the day stands, turning the orchestrator on and off and
+// Today (Phase 2): the menu's sections, where the day stands, turning the orchestrator on and off and
 // what that writes to the decision log, and what a role that may not do so is told.
 
 test.afterEach(async () => {
@@ -10,13 +11,13 @@ test.afterEach(async () => {
   await api(admin, '/api/v1/orchestrator/control', { method: 'PUT', body: { orchestrator: 'off' } })
 })
 
-test('Today is the first page: the five sections, the day, the floor and the safety strip', async ({ page }) => {
+test('Today is the first page: every section of the menu, the day, the floor and the safety strip', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
 
-  const sections = page.getByRole('navigation', { name: 'Primary' })
-  for (const name of ['Today', 'Trades', 'Research', 'Playbooks', 'System']) {
-    await expect(sections.getByRole('link', { name })).toBeVisible()
+  const sections = page.getByRole('navigation', { name: 'Main menu' })
+  for (const name of ['Today', 'Trades', 'Markets', 'Strategy', 'Agents', 'System', 'Settings']) {
+    await expect(sections.getByRole('link', { name, exact: true })).toBeVisible()
   }
   await expect(page.getByRole('region', { name: 'Where the day stands' }).getByRole('heading', { level: 1 })).toHaveText(
     /^(Pre-open|Open|Wind-down|After the close|Market shut)/,
@@ -66,9 +67,12 @@ test('on a phone the sections are the bottom tab bar and the page does not scrol
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page, E2E_USERS.pm)
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
-  await expect(page).toHaveURL('/research')
-  await expect(page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' })).toBeVisible()
+  await openPage(page, '/strategy/research')
+  // What the bar has no room for is behind More, and the menu closes behind a page that is picked.
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'Agents' }).click()
+  await expect(page).toHaveURL('/agents')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
 })

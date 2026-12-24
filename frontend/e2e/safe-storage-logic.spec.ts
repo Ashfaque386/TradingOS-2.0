@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { readChoice, readFlag, writeSetting } from '../lib/safe-storage'
-import { navFor } from '../lib/search-index'
 import { parseSenderIds } from '../lib/notification-senders'
 
-// The browser's saved preferences are not trusted, and the page list follows the role.
+// The browser's saved preferences are not trusted.
 
-const PALETTES = ['nominal', 'caution', 'risk'] as const
+const THEMES = ['midnight', 'espresso', 'contrast'] as const
 
 function memoryStore(initial: Record<string, string> = {}) {
   const data = { ...initial }
@@ -18,10 +17,10 @@ function memoryStore(initial: Record<string, string> = {}) {
   }
 }
 
-test('a saved palette that is not one of ours falls back to the default', () => {
-  expect(readChoice('p', PALETTES, 'nominal', memoryStore({ p: 'risk' }))).toBe('risk')
-  expect(readChoice('p', PALETTES, 'nominal', memoryStore({ p: 'hot-pink' }))).toBe('nominal')
-  expect(readChoice('p', PALETTES, 'nominal', memoryStore())).toBe('nominal')
+test('a saved theme that is not one of ours falls back to the default', () => {
+  expect(readChoice('p', THEMES, 'midnight', memoryStore({ p: 'contrast' }))).toBe('contrast')
+  expect(readChoice('p', THEMES, 'midnight', memoryStore({ p: 'hot-pink' }))).toBe('midnight')
+  expect(readChoice('p', THEMES, 'midnight', memoryStore())).toBe('midnight')
 })
 
 test('a saved flag is true or false, and anything else is the default', () => {
@@ -39,27 +38,17 @@ test('storage that throws, or is missing, never breaks reading or writing', () =
       throw new Error('blocked')
     },
   }
-  expect(readChoice('p', PALETTES, 'caution', broken)).toBe('caution')
+  expect(readChoice('p', THEMES, 'espresso', broken)).toBe('espresso')
   expect(readFlag('f', true, broken)).toBe(true)
-  expect(() => writeSetting('p', 'risk', broken)).not.toThrow()
-  expect(readChoice('p', PALETTES, 'caution', null)).toBe('caution')
-  expect(() => writeSetting('p', 'risk', null)).not.toThrow()
+  expect(() => writeSetting('p', 'contrast', broken)).not.toThrow()
+  expect(readChoice('p', THEMES, 'espresso', null)).toBe('espresso')
+  expect(() => writeSetting('p', 'contrast', null)).not.toThrow()
 })
 
 test('a setting is saved as text and read back', () => {
   const store = memoryStore()
   writeSetting('f', true, store)
   expect(readFlag('f', false, store)).toBe(true)
-})
-
-test('only the auditor and the administrator are offered the Audit Log', () => {
-  const offers = (role: Parameters<typeof navFor>[0]) => navFor(role).some((page) => page.href === '/audit')
-  expect(offers('ReadOnlyAuditor')).toBe(true)
-  expect(offers('SystemAdministrator')).toBe(true)
-  expect(offers('PortfolioManager')).toBe(false)
-  expect(offers('RiskManager')).toBe(false)
-  expect(offers(null)).toBe(false)
-  expect(navFor('PortfolioManager').length).toBe(navFor('SystemAdministrator').length - 1)
 })
 
 test('sender IDs are split on commas and spaces, trimmed, and not repeated', () => {

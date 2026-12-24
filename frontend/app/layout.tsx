@@ -7,7 +7,7 @@ import { AuthProvider } from '@/components/shell/auth-provider'
 import { NonceProvider } from '@/components/shell/nonce-provider'
 import { PreferencesProvider } from '@/components/shell/preferences-provider'
 import { CommandPalette } from '@/components/shell/command-palette'
-import { themeScript } from '@/lib/theme'
+import { startScript } from '@/lib/theme'
 
 // The console's typeface (the Phase 2 design direction, docs/design/today-options.html): served from
 // this app's own origin by next/font, so it needs no third-party request and no CSP exception.
@@ -15,7 +15,7 @@ const sans = Schibsted_Grotesk({ subsets: ['latin'], variable: '--font-sans', di
 
 export const metadata: Metadata = {
   title: 'TradingOS 2.0',
-  description: 'AI-native trading operations control console',
+  description: 'Your trading desk for NSE: the day, the trades, the markets and the agents that watch them',
   icons: {
     icon: [
       {
@@ -38,8 +38,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   colorScheme: 'dark light',
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#121624' },
-    { media: '(prefers-color-scheme: light)', color: '#f5f5f5' },
+    { media: '(prefers-color-scheme: dark)', color: '#0f1320' },
+    { media: '(prefers-color-scheme: light)', color: '#f4f6fb' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -57,14 +57,14 @@ export default async function RootLayout({
   await connection()
   // The same nonce for the few <style> elements the console renders itself (the chart theme).
   const nonce = (await headers()).get('x-nonce') ?? undefined
-  // The saved light/dark choice is applied by a script in <head> that runs before the first paint
+  // The saved theme is applied by a script in <head> that runs before the first paint
   // (node_modules/next/dist/docs/01-app/02-guides/preventing-flash-before-hydration.md). It changes
   // <html>'s attributes before React hydrates, hence suppressHydrationWarning there; it carries the
   // response's nonce, as the CSP requires of every script.
   return (
     <html lang="en" className={sans.variable} suppressHydrationWarning>
       <head>
-        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript() }} />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: startScript() }} />
       </head>
       <body className="antialiased">
         <NonceProvider nonce={nonce}>

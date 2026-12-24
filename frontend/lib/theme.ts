@@ -1,106 +1,123 @@
-// Light or dark (Screener gaps plan, P4): which palette the console shows, from the choice saved in the
-// browser and, in `system` mode, the operating system's setting.
+// Which theme shows: Midnight, Espresso, Light or High contrast, or whatever the operating system is set
+// to. The colours are in styles/themes.css; this decides which block of them is on <html data-theme>.
 //
-// The palettes themselves are unchanged (styles/globals.css, every token checked at WCAG AA by
-// e2e/screener-logic.spec.ts): light mode is the Light palette, dark mode is the dark palette last picked
-// (Nominal, Caution, Risk, Neutral or Contrast). Choices saved before the switch existed keep working: a
-// saved Light palette reads as light mode, any other saved palette as dark mode with that palette.
+// What is saved is a mode (follow the system, dark or light) and which dark theme to use when dark, so
+// that Follow system can go from Light by day to the dark theme last picked. Choices saved by the
+// console before 24 December 2026 carry over: its Contrast palette is High contrast, its Light is Light,
+// and the four that differed only in one accent colour are Midnight.
 //
-// The same rules run twice: here, for React, and in `themeScript()`, which the root layout puts in <head>
-// so the right palette is on <html> before the first paint (no dark flash for a light user). The logic
-// spec runs the script against the same cases as these functions, so the two cannot drift apart.
+// The same rules run twice: here, for React, and in `startScript()`, which the root layout puts in <head>
+// so the right theme is on <html> before the first paint. The logic spec runs the script against the same
+// cases as these functions, so the two cannot drift apart.
 
 export const THEME_MODES = ['system', 'dark', 'light'] as const
 export type ThemeMode = (typeof THEME_MODES)[number]
 
-export const LIGHT_PALETTE = 'light'
-export const DARK_PALETTES = ['nominal', 'caution', 'risk', 'neutral', 'contrast'] as const
-export type DarkPalette = (typeof DARK_PALETTES)[number]
+export const LIGHT_THEME = 'light'
+export const DARK_THEMES = ['midnight', 'espresso', 'contrast'] as const
+export type DarkTheme = (typeof DARK_THEMES)[number]
+export type Theme = DarkTheme | typeof LIGHT_THEME
 
-export const DEFAULT_MODE: ThemeMode = 'dark' // the console as it has always looked, until someone switches
-export const DEFAULT_DARK_PALETTE: DarkPalette = 'nominal'
+export const DEFAULT_MODE: ThemeMode = 'dark'
+export const DEFAULT_DARK_THEME: DarkTheme = 'midnight'
+
+/** What the older palettes are now. */
+export const OLD_PALETTES: Record<string, DarkTheme> = {
+  nominal: 'midnight',
+  caution: 'midnight',
+  risk: 'midnight',
+  neutral: 'midnight',
+}
 
 export const MODE_KEY = 'tradingos-theme-mode'
-export const DARK_PALETTE_KEY = 'tradingos-dark-palette'
-/** Saved before the switch existed; still written, so an older build reads a sensible palette. */
-export const PALETTE_KEY = 'tradingos-palette'
+export const DARK_THEME_KEY = 'tradingos-dark-palette'
+/** Where the console kept its palette before it had a light mode. Read, no longer written. */
+export const OLD_PALETTE_KEY = 'tradingos-palette'
+/** Whether the sidebar is folded to its icons. */
+export const MENU_KEY = 'tradingos-menu-folded'
 
 export const SYSTEM_LIGHT_QUERY = '(prefers-color-scheme: light)'
 
-export type StoredTheme = { mode: ThemeMode; dark: DarkPalette }
+/** What a person picks from: one list, each a mode and (for a dark one) a theme. */
+export const THEME_CHOICES = [
+  { id: 'system', label: 'Follow system' },
+  { id: 'midnight', label: 'Midnight' },
+  { id: 'espresso', label: 'Espresso' },
+  { id: 'light', label: 'Light' },
+  { id: 'contrast', label: 'High contrast' },
+] as const
+export type ThemeChoice = (typeof THEME_CHOICES)[number]['id']
+
+export type StoredTheme = { mode: ThemeMode; dark: DarkTheme }
 
 function isMode(value: string | null): value is ThemeMode {
   return value !== null && (THEME_MODES as readonly string[]).includes(value)
 }
 
-function isDark(value: string | null): value is DarkPalette {
-  return value !== null && (DARK_PALETTES as readonly string[]).includes(value)
+/** The dark theme a saved value means, whichever build saved it; null for anything else. */
+function darkOf(value: string | null): DarkTheme | null {
+  if (value === null) return null
+  if ((DARK_THEMES as readonly string[]).includes(value)) return value as DarkTheme
+  return Object.hasOwn(OLD_PALETTES, value) ? OLD_PALETTES[value] : null
 }
 
 /** The saved choice, from a reader that returns null for a missing or unreadable key. Bad values fall
  * back to the defaults rather than breaking the page. */
 export function storedTheme(read: (key: string) => string | null): StoredTheme {
   const mode = read(MODE_KEY)
-  const dark = read(DARK_PALETTE_KEY)
-  const legacy = read(PALETTE_KEY)
+  const old = read(OLD_PALETTE_KEY)
   return {
-    mode: isMode(mode) ? mode : legacy === LIGHT_PALETTE ? 'light' : isDark(legacy) ? 'dark' : DEFAULT_MODE,
-    dark: isDark(dark) ? dark : isDark(legacy) ? legacy : DEFAULT_DARK_PALETTE,
+    mode: isMode(mode) ? mode : old === LIGHT_THEME ? 'light' : DEFAULT_MODE,
+    dark: darkOf(read(DARK_THEME_KEY)) ?? darkOf(old) ?? DEFAULT_DARK_THEME,
   }
 }
 
-/** The palette to show. */
-export function paletteFor(mode: ThemeMode, dark: DarkPalette, systemPrefersLight: boolean): string {
-  const light = mode === 'light' || (mode === 'system' && systemPrefersLight)
-  return light ? LIGHT_PALETTE : dark
+/** The theme to show. */
+export function themeFor(stored: StoredTheme, systemPrefersLight: boolean): Theme {
+  const light = stored.mode === 'light' || (stored.mode === 'system' && systemPrefersLight)
+  return light ? LIGHT_THEME : stored.dark
 }
 
-export function isLightPalette(palette: string): boolean {
-  return palette === LIGHT_PALETTE
+/** Which entry of the list a saved choice is. */
+export function choiceOf(stored: StoredTheme): ThemeChoice {
+  return stored.mode === 'dark' ? stored.dark : stored.mode
 }
 
-/** What the one-click switch turns a showing palette into: always an explicit mode, never `system`. */
-export function toggledMode(palette: string): ThemeMode {
-  return isLightPalette(palette) ? 'dark' : 'light'
+/** What picking an entry saves. The dark theme is kept when Light or Follow system is picked. */
+export function pick(choice: ThemeChoice, current: StoredTheme): StoredTheme {
+  if (choice === 'system' || choice === 'light') return { ...current, mode: choice }
+  return { mode: 'dark', dark: choice }
 }
 
-/** What picking a palette from the list means: Light is light mode; any other is dark mode with it. */
-export function choiceForPalette(palette: string, current: StoredTheme): StoredTheme {
-  if (palette === LIGHT_PALETTE) return { ...current, mode: 'light' }
-  if (isDark(palette)) return { mode: 'dark', dark: palette }
-  return current
-}
-
-export function modeLabel(mode: ThemeMode): string {
-  return mode === 'system' ? 'Follow system' : mode === 'light' ? 'Light' : 'Dark'
-}
-
-/** The <head> script: the same rules as `storedTheme` and `paletteFor`, in plain ES5, setting
- * `data-palette` and `data-theme-mode` on <html> (the palette's CSS sets `color-scheme`). Built only from the constants above (no
+/** The <head> script: the same rules as `storedTheme` and `themeFor`, in plain ES5, setting
+ * `data-theme`, `data-theme-mode` and `data-menu` on <html>. Built only from the constants above (no
  * user input), and it carries the page's CSP nonce, as every script must. */
-export function themeScript(): string {
+export function startScript(): string {
+  const dark: Record<string, DarkTheme> = { ...OLD_PALETTES }
+  for (const theme of DARK_THEMES) dark[theme] = theme
   const c = JSON.stringify({
     modes: THEME_MODES,
-    darks: DARK_PALETTES,
-    light: LIGHT_PALETTE,
+    dark,
+    light: LIGHT_THEME,
     defMode: DEFAULT_MODE,
-    defDark: DEFAULT_DARK_PALETTE,
+    defDark: DEFAULT_DARK_THEME,
     mk: MODE_KEY,
-    dk: DARK_PALETTE_KEY,
-    pk: PALETTE_KEY,
+    dk: DARK_THEME_KEY,
+    pk: OLD_PALETTE_KEY,
+    fk: MENU_KEY,
     q: SYSTEM_LIGHT_QUERY,
   })
   return (
     '(function(){var c=' +
     c +
     ';function r(k){try{return window.localStorage.getItem(k)}catch(e){return null}}' +
-    'function has(a,v){return v!==null&&a.indexOf(v)>=0}' +
-    'var m=r(c.mk),d=r(c.dk),p=r(c.pk);' +
-    'var mode=has(c.modes,m)?m:p===c.light?"light":has(c.darks,p)?"dark":c.defMode;' +
-    'var dark=has(c.darks,d)?d:has(c.darks,p)?p:c.defDark;' +
+    'function d(v){return v!==null&&Object.prototype.hasOwnProperty.call(c.dark,v)?c.dark[v]:null}' +
+    'var m=r(c.mk),p=r(c.pk);' +
+    'var mode=m!==null&&c.modes.indexOf(m)>=0?m:p===c.light?"light":c.defMode;' +
     'var sys=false;try{sys=window.matchMedia(c.q).matches}catch(e){}' +
-    'var pal=(mode==="light"||(mode==="system"&&sys))?c.light:dark;' +
-    'var h=document.documentElement;h.setAttribute("data-palette",pal);h.setAttribute("data-theme-mode",mode);' +
+    'var t=(mode==="light"||(mode==="system"&&sys))?c.light:(d(r(c.dk))||d(p)||c.defDark);' +
+    'var h=document.documentElement;h.setAttribute("data-theme",t);h.setAttribute("data-theme-mode",mode);' +
+    'h.setAttribute("data-menu",r(c.fk)==="true"?"folded":"open");' +
     '})()'
   )
 }

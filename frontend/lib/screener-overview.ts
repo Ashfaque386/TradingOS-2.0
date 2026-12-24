@@ -1,4 +1,4 @@
-// The Market Overview's geometry and tables, with no browser: the scatter of every stock (its move
+// Markets > Overview's geometry and tables, with no browser: the scatter of every stock (its move
 // in daily ATRs across, its signed strength up), breadth shares and the sector table. A stock with
 // no move or no score is counted as "not plotted", never put at zero.
 

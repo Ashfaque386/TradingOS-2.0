@@ -1,4 +1,4 @@
-// What the Liquidity Board decides, with no browser and no backend: which notice the Screener's
+// What Markets > Boards decides, with no browser and no backend: which notice the Screener's
 // state calls for, how a rank moved, how the five score components are drawn, and how numbers and
 // times are written. The pages only lay these out. docs/screener/screener-method.md is the method itself.
 

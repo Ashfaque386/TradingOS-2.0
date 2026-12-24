@@ -92,6 +92,42 @@ export function untilWords(status: Pick<OrchestratorStatus, 'state' | 'until' | 
   return left ? `${left} ${what}, ${when}` : `Next: ${PHASE_LABEL[status.next_state ?? 'pre_open'].toLowerCase()} on ${when}`
 }
 
+export interface DayStrip {
+  title: string
+  /** What happens next, in a few words; empty when nothing is known. */
+  next: string
+  open: boolean
+  phases: RibbonPhase[]
+  /** Where the clock stands along the strip, 0 to 100; null outside the day's hours. */
+  now: number | null
+}
+
+/** The top bar's strip: whether the market is open, what is next, and where the day stands. `isOpen` is
+ * the exchange clock's own answer; null when it could not be read, which is said, never guessed. */
+export function dayStrip(status: Pick<OrchestratorStatus, 'state' | 'until' | 'now' | 'session'> | null, isOpen: boolean | null, loading = false): DayStrip {
+  const phases = ribbonPhases(status?.session ?? null)
+  const from = phases[0].from
+  const to = phases[phases.length - 1].to
+  const minute = status ? minutesOf(status.now) : null
+  const inDay = status !== null && status.state !== 'off' && minute !== null && minute >= from && minute <= to
+  const now = inDay && minute !== null ? ((minute - from) / (to - from)) * 100 : null
+  if (isOpen === null) return { title: loading ? 'Checking the market' : 'Market hours unknown', next: '', open: false, phases, now }
+  if (isOpen) return { title: 'Market open', next: status?.session ? `Closes ${clock12(status.session.closes)}` : '', open: true, phases, now }
+  if (status?.state === 'pre_open' && status.session) return { title: 'Pre-open', next: `Opens ${clock12(status.session.opens)}`, open: false, phases, now }
+  // `until` is when the next pre-open begins, 45 minutes before the bell (backend/src/orchestrator/states.py).
+  const next = status?.state === 'off' && status.until ? opensWords(status.until, status.now) : ''
+  return { title: 'Market shut', next, open: false, phases, now }
+}
+
+const PRE_OPEN_MINUTES = 45
+
+function opensWords(preOpen: string, now: string): string {
+  const at = clock12(minutesOf(preOpen) + PRE_OPEN_MINUTES)
+  if (preOpen.slice(0, 10) === now.slice(0, 10)) return `Opens ${at}`
+  const day = new Date(`${preOpen.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return `Opens ${day.replace(',', '')}, ${at}`
+}
+
 // ---- the agent floor
 
 export const STAGES = [

@@ -182,7 +182,7 @@ export const getScreenerFeedQuality = () => apiGet<ScreenerFeedQuality>('/api/v1
 export const getScreenerSymbol = (symbol: string) =>
   apiGet<ScreenerSymbol>(`/api/v1/screener/symbol/${encodeURIComponent(symbol)}`)
 
-// ---- Screener > Journal and the watchlist (backend src/api/routes/screener_journal.py) ----
+// ---- Trades > My trades and the watchlist (backend src/api/routes/screener_journal.py) ----
 export type JournalSide = 'long' | 'short'
 /** What was traded: the cash market, futures, or options (whose prices are the premium). */
 export type JournalInstrument = 'equity' | 'futures' | 'options'

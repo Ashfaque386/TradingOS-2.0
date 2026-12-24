@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
-// What the trading engine has needed a person for: the panel on Mission Control, the count in the top
+// What the trading engine has needed a person for: the panel on System, the count in the top
 // bar that leads to it, and Settings' line about which channels hear them. The episodes
 // are written by backend/scripts/seed_e2e_engine_alerts.py, as the broker check, the engine and
 // (before December 2026) Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
 // their own, so nothing here counts alerts in total.
 
-test('Mission Control lists open and cleared alerts', async ({ page }) => {
+test('System lists open and cleared alerts', async ({ page }) => {
   const { symbol, suffix } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.pm)
-  await page.goto('/mission-control')
+  await page.goto('/system')
   const panel = page.getByRole('region', { name: 'Engine alerts' })
   await expect(panel).toBeVisible()
 
@@ -44,11 +44,11 @@ test('the top bar counts open alerts from any page and leads to the panel', asyn
   const chip = page.getByTestId('engine-alerts-chip')
   await expect(chip).toBeVisible({ timeout: 15_000 })
   await expect(chip).toHaveAttribute('aria-label', /open engine alerts?, \d+ critical/)
-  await expect(chip).toHaveAttribute('href', '/mission-control#engine-alerts')
+  await expect(chip).toHaveAttribute('href', '/system#engine-alerts')
 
   await chip.click()
 
-  await expect(page).toHaveURL(/\/mission-control#engine-alerts$/)
+  await expect(page).toHaveURL(/\/system#engine-alerts$/)
   await expect(page.getByRole('region', { name: 'Engine alerts' })).toBeVisible()
 })
 
@@ -60,16 +60,14 @@ test.describe('on a phone', () => {
 
     await login(page, E2E_USERS.risk)
     await expect(page.getByTestId('engine-alerts-chip')).toBeVisible({ timeout: 15_000 })
-    const bar = page.locator('header.shell-topbar')
+    const bar = page.locator('header.top-bar')
     const clipped = await bar.evaluate((header) => header.scrollWidth - header.clientWidth)
     expect(clipped).toBeLessThanOrEqual(0)
 
     const controls = [
-      bar.getByRole('button', { name: 'Open command palette' }),
+      bar.getByRole('button', { name: 'Search' }),
       page.getByTestId('engine-alerts-chip'),
-      bar.getByRole('button', { name: 'Switch to light mode' }),
-      bar.getByRole('button', { name: 'Switch palette' }),
-      bar.getByRole('button', { name: 'Power save mode' }),
+      bar.getByRole('button', { name: 'Change theme' }),
       bar.getByRole('button', { name: E2E_USERS.risk.email, exact: true }),
     ]
     for (const control of controls) {
@@ -82,7 +80,7 @@ test.describe('on a phone', () => {
     }
 
     await bar.getByRole('button', { name: E2E_USERS.risk.email, exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
   })
 })
 
@@ -90,7 +88,7 @@ test('an auditor can read the alerts too, and nothing on the panel changes them'
   const { suffix } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.auditor)
-  await page.goto('/mission-control')
+  await page.goto('/system')
 
   const panel = page.getByRole('region', { name: 'Engine alerts' })
   await expect(panel.getByTestId('engine-alert').filter({ hasText: `The orchestrator's loop has stopped (${suffix})` })).toBeVisible()

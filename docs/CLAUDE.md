@@ -79,8 +79,11 @@ Import every model in `backend/src/models/__init__.py`: a missing one is invisib
 - Structured logs (`structlog`), with a correlation id from the HTTP request to the order.
 - A new API route needs a role policy, a caller in `frontend/lib/api`, and an audit entry if it changes
   anything. Tests fail without them.
-- Generated files are never edited by hand: `backend/scripts/export_permissions.py`,
-  `frontend/scripts/build-light-palette.mjs` and `frontend/scripts/export-screener-method.mjs` write them.
+- Generated files are never edited by hand: `backend/scripts/export_permissions.py` and
+  `frontend/scripts/export-screener-method.mjs` write them.
+- Colours and text sizes come from `frontend/styles/themes.css` only, so every theme recolours every page;
+  nothing is smaller than 12 px. A page is added to `frontend/lib/nav.ts`, and an address that moves goes in
+  `frontend/lib/old-addresses.json`. Tests fail without them.
 - Values an operator changes belong in Settings, not in `.env`.
 - Never commit a secret, or a file with real trades in it: the repository is public.
 

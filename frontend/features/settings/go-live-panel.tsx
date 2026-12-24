@@ -37,7 +37,7 @@ export function GoLivePanel() {
     <section className="opv-group go-live" aria-labelledby="go-live-title">
       <h3 id="go-live-title">Go-live gate</h3>
       <p className="set-inbound-note">
-        &ldquo;Trade on&rdquo; can be set to live only when the playbooks&apos; own record passes this gate and another administrator or risk manager has signed it off in Mission Control. Run dry runs first: they check every live order against the broker and send nothing.
+        &ldquo;Trade on&rdquo; can be set to live only when the playbooks&apos; own record passes this gate and another administrator or risk manager has signed it off in System. Run dry runs first: they check every live order against the broker and send nothing.
       </p>
       {state.error && <ErrorNotice message={`Could not read the gate: ${state.error}`} onRetry={() => void state.refresh()} />}
       {data && (

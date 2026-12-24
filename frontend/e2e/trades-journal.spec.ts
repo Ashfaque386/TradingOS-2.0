@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openPage } from './pages'
 import { E2E_USERS, login } from './utils'
 
 // The Trades screen (Phase 5): the playbooks' journal, its totals, the calendar and the reports. The
@@ -7,9 +8,9 @@ import { E2E_USERS, login } from './utils'
 
 test('Trades opens on the playbooks journal, and each part says what it shows', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
+  await openPage(page, '/trades')
   await expect(page.getByRole('heading', { name: 'Trades', exact: true })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Trades', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pages in this section' }).getByRole('link', { name: 'Journal', exact: true })).toHaveAttribute('aria-current', 'page')
 
   const totals = page.getByLabel('Totals for the period')
   await expect(totals).toContainText('Net P&L after costs')

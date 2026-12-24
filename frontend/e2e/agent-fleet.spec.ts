@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, api, configVersion, login, tokenFor } from './utils'
 
-// Agent Fleet: the roster, the per-agent workspace, and who may edit an agent. Editing an identity
+// Agents > Team: the roster, the per-agent workspace, and who may edit an agent. Editing an identity
 // writes the gateway config file, so a spec that changes one puts it back.
 
 type Agent = { agent_id: string; display_name: string; emoji: string | null }
@@ -13,9 +13,9 @@ async function ceo(token: string): Promise<Agent> {
 
 test('the roster loads, a search narrows it, and an agent opens in the workspace', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/agent-fleet')
+  await page.goto('/agents')
 
-  await expect(page.getByRole('heading', { name: 'Agent Fleet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible()
   await expect(page.getByText('ROSTER LOADED')).toBeVisible()
 
   await page.getByPlaceholder('Find an agent').fill('market analyst')
@@ -28,7 +28,7 @@ test('the roster loads, a search narrows it, and an agent opens in the workspace
 
 test('the workspace tabs are a tab list with a keyboard', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/agent-fleet')
+  await page.goto('/agents')
   await expect(page.getByRole('tablist', { name: 'Agent workspace' })).toBeVisible()
 
   const identity = page.getByRole('tab', { name: 'Identity' })
@@ -46,14 +46,14 @@ test('only an administrator can edit an identity, and a cleared field stays clea
 
   // A portfolio manager sees the fields but cannot change them.
   await login(page, E2E_USERS.pm)
-  await page.goto('/agent-fleet')
+  await page.goto('/agents')
   await page.getByRole('button', { name: /^CEO Agent/ }).click()
   await expect(page.getByLabel('Emoji')).toBeDisabled()
   await expect(page.getByText('Identity fields are editable by a System Administrator only.')).toBeVisible()
 
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/agent-fleet')
+    await page.goto('/agents')
     await page.getByRole('button', { name: /^CEO Agent/ }).click()
 
     await page.getByLabel('Emoji').fill('🧪')
@@ -83,7 +83,7 @@ test('a prompt version is read in full before it is activated', async ({ page })
   expect(created.status).toBe(201)
 
   await login(page, E2E_USERS.admin)
-  await page.goto('/agent-fleet')
+  await page.goto('/agents')
   await page.getByRole('button', { name: /^Market Analyst/ }).click()
   await page.getByRole('tab', { name: 'Prompt Versions' }).click()
 

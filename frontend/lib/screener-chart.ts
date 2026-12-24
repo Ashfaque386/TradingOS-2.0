@@ -1,4 +1,4 @@
-// The Order Block Chart's geometry, with no browser: candles, order-block zones, liquidity lines,
+// Markets > Stock's chart geometry, with no browser: candles, order-block zones, liquidity lines,
 // support and resistance, and both axes, in SVG user units for a given width and height. Nothing
 // here makes up a price: every shape comes from a bar or a level the server sent, and anything
 // outside the bars' own price range is listed as off the chart instead of stretching it.

@@ -1,7 +1,7 @@
 // The agent config file and its history.
 import { apiDelete, apiGet, apiPost, apiPut, onConfigVersion } from './client'
 
-// ---- Agent Gateway config (Settings + Agent Fleet enable/disable/skills/heartbeat) ----
+// ---- Agent Gateway config (Settings + Agents > Team enable/disable/skills/heartbeat) ----
 export type GatewayConfigResponse = {
   raw_text: string
   parsed: Record<string, unknown>

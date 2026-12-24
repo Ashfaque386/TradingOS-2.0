@@ -1,54 +1,54 @@
-// The Screener's views (docs/screener/orderblock-analysis.md). One list, read by the section's own
-// navigation and by its tests, so a view cannot be linked from one place and missing from another.
+// The pages that show the Screener's figures (docs/screener/orderblock-analysis.md): what each is called
+// and the line under its title. They are in the sidebar's lists by lib/nav.ts; this is read by the frame
+// that gives each of them its title and the analytics-not-advice notice.
 
-export type ScreenerViewId = 'board' | 'chart' | 'overview' | 'journal' | 'method'
+export type ScreenerViewId = 'board' | 'overview' | 'stock' | 'method' | 'journal'
 
 export type ScreenerView = {
   id: ScreenerViewId
   label: string
   href: string
-  /** One line under the page title: what the view is for. */
+  /** One line under the page title: what the page is for. */
   summary: string
 }
 
 export const SCREENER_VIEWS: readonly ScreenerView[] = [
   {
     id: 'board',
-    label: 'Liquidity Board',
-    href: '/screener',
-    summary: 'F&O stocks ranked by intraday strength, bullish and bearish, refreshed every minute.',
-  },
-  {
-    id: 'chart',
-    label: 'Order Block Chart',
-    href: '/screener/chart',
-    summary: "One stock's minute candles with its order blocks, liquidity levels, support and resistance.",
+    label: 'Boards',
+    href: '/markets',
+    summary: 'F&O stocks ranked by strength today, bullish and bearish, refreshed every minute.',
   },
   {
     id: 'overview',
-    label: 'Market Overview',
-    href: '/screener/overview',
+    label: 'Overview',
+    href: '/markets/overview',
     summary: 'Every F&O stock at once: its move, its strength, breadth, and the sectors leading and lagging.',
   },
   {
-    id: 'journal',
-    label: 'Journal',
-    href: '/screener/journal',
-    summary: 'Trades you write down, each with where the stock stood on the board when you entered, and a P&L calendar.',
+    id: 'stock',
+    label: 'Stock',
+    href: '/markets/stock',
+    summary: "One stock's minute candles with its order blocks, liquidity levels, support and resistance.",
   },
   {
     id: 'method',
-    label: 'Method',
-    href: '/screener/method',
+    label: 'How it works',
+    href: '/markets/method',
     summary: 'How every number on these pages is worked out, where the data comes from, and its limits.',
+  },
+  {
+    id: 'journal',
+    label: 'My trades',
+    href: '/trades/mine',
+    summary: 'Trades you write down, each with where the stock stood on the board when you entered, and a P&L calendar.',
   },
 ]
 
-/** The view a path belongs to; the board for the section's own root, null outside the section. */
+/** The page a path belongs to; null for a path that shows none of the Screener's figures. */
 export function screenerViewFor(pathname: string): ScreenerView | null {
   const path = pathname.replace(/\/+$/, '') || '/'
-  if (path !== '/screener' && !path.startsWith('/screener/')) return null
-  // Longest href first, so /screener/chart is not taken for /screener.
+  // Longest href first, so /markets/stock is not taken for /markets.
   const byLength = [...SCREENER_VIEWS].sort((a, b) => b.href.length - a.href.length)
   return byLength.find((view) => path === view.href || path.startsWith(`${view.href}/`)) ?? null
 }

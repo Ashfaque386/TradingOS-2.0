@@ -2,7 +2,7 @@
  * A scheduled job's trigger as a person reads it.
  *
  * The backend sends APScheduler's own text (`interval[0:00:03]`, `cron[day_of_week='mon-fri',
- * hour='8', minute='30']`), which Mission Control used to show as it was. Every scheduler in the
+ * hour='8', minute='30']`), which System used to show as it was. Every scheduler in the
  * backend runs on India time, so a cron time is shown in IST. Anything this does not recognise is
  * shown exactly as sent: a wrong guess would be worse than the raw text.
  */

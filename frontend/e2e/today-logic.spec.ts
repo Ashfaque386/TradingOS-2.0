@@ -3,6 +3,7 @@ import type { Lane, OrchestratorDecision, OrchestratorTrade } from '../lib/api'
 import {
   book,
   clock12,
+  dayStrip,
   stopToTarget,
   tradeAt,
   tradeWhat,
@@ -198,4 +199,37 @@ test('a future moves with its underlying; an option is valued from its mark, or 
   expect(book([tradeAt(opt, minutesOf('10:10'), lane), tradeAt(trade({}), null)])).toEqual({ taken: 2, open: 1, won: 1, net: 37, unpriced: 1 })
   expect(tradeWhat(fut)).toBe('2 lots of 400 · A 29 Dec future')
   expect(tradeWhat(trade({ quantity: 45 }))).toBe('45 shares')
+})
+
+test.describe('the top bar\'s strip of the day', () => {
+  const session = { opens: '09:15', closes: '15:30', kind: 'regular' as const, name: null }
+  const at = (state: 'pre_open' | 'open' | 'wind_down' | 'post' | 'off', now: string, until: string | null = null) => ({
+    state, now, until, session: state === 'off' ? null : session,
+  })
+
+  test('says the market is open, when it closes, and marks now', () => {
+    const strip = dayStrip(at('open', '2026-12-28T12:22:30'), true)
+    expect([strip.title, strip.next, strip.open]).toEqual(['Market open', 'Closes 3:30 PM', true])
+    // 12:22 is 232 of the 570 minutes from 8:30 AM to 6 PM
+    expect(strip.now).toBeCloseTo((232 / 570) * 100, 5)
+  })
+
+  test('before the open it says so; after the close it is shut, with now still on the strip', () => {
+    expect(dayStrip(at('pre_open', '2026-12-28T08:40:00'), false)).toMatchObject({ title: 'Pre-open', next: 'Opens 9:15 AM', open: false })
+    const after = dayStrip(at('post', '2026-12-28T16:00:00', '2026-12-28T18:00:00'), false)
+    expect([after.title, after.next]).toEqual(['Market shut', ''])
+    expect(after.now).toBeCloseTo((450 / 570) * 100, 5)
+  })
+
+  test('on a day off it gives the next opening, 45 minutes after its pre-open begins, and no mark', () => {
+    const strip = dayStrip(at('off', '2026-12-25T11:00:00', '2026-12-28T08:30:00'), false)
+    expect([strip.title, strip.next, strip.now]).toEqual(['Market shut', 'Opens Mon 28 Dec, 9:15 AM', null])
+    expect(dayStrip(at('off', '2026-12-28T07:00:00', '2026-12-28T08:30:00'), false).next).toBe('Opens 9:15 AM')
+  })
+
+  test('an answer that could not be read is said, never guessed', () => {
+    expect(dayStrip(null, null)).toMatchObject({ title: 'Market hours unknown', next: '', open: false, now: null })
+    expect(dayStrip(null, null, true).title).toBe('Checking the market')
+    expect(dayStrip(null, true)).toMatchObject({ title: 'Market open', next: '' })
+  })
 })

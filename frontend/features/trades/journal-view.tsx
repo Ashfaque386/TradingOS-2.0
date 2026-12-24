@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { PageHeader } from '@/components/ui/page-header'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { LiveLanes } from '@/features/today/live-lanes'
 import {
@@ -78,11 +79,9 @@ export function JournalView() {
 
   return (
     <div className="journal">
-      <header className="journal-head">
-        <div>
-          <h1>Trades</h1>
-          <p className="today-sub">The orchestrator&apos;s trades, paper or live: what each playbook made after costs, day by day, and why each trade was taken. Replays are never counted here.</p>
-        </div>
+      <PageHeader
+        title="Trades"
+        actions={<>
         <div className="journal-periods journal-mode" role="group" aria-label="Paper or live">
           {(['paper', 'live'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPickedDay(null); setOpen(null) }}>
@@ -97,7 +96,10 @@ export function JournalView() {
             </button>
           ))}
         </div>
-      </header>
+        </>}
+      >
+        The orchestrator&apos;s trades, paper or live: what each playbook made after costs, day by day, and why each trade was taken. Replays are never counted here.
+      </PageHeader>
 
       {journal.error && <ErrorNotice message={`The trades are not loading: ${journal.error}`} onRetry={() => void journal.refresh()} />}
 

@@ -20,7 +20,7 @@ test.afterEach(async ({ page }) => {
 
 test('the book reads the orchestrator: paper and live apart, after costs', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/portfolio')
+  await page.goto('/trades/portfolio')
   await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible()
   const book = page.getByLabel("Today's book")
   for (const label of ['Paper P&L today, after costs', 'Paper trades open', 'Live P&L today, after costs', 'Live trades open']) {
@@ -43,7 +43,7 @@ test('the open trades are listed with what each ties up', async ({ page }) => {
     }),
   )
   await login(page, E2E_USERS.pm)
-  await page.goto('/portfolio')
+  await page.goto('/trades/portfolio')
   await expect(page.getByText(/2 open, ₹75,000 in all; the largest is 66.7% of it\./)).toBeVisible()
   const rows = page.getByRole('table').getByRole('row')
   await expect(rows.nth(1)).toContainText('SBIN')

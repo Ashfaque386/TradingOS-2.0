@@ -1,22 +1,22 @@
-import { execFileSync } from 'node:child_process'
-import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import {
-  DARK_PALETTES,
-  DARK_PALETTE_KEY,
+  DARK_THEMES,
+  DARK_THEME_KEY,
+  MENU_KEY,
   MODE_KEY,
-  PALETTE_KEY,
+  OLD_PALETTES,
+  OLD_PALETTE_KEY,
+  THEME_CHOICES,
   THEME_MODES,
-  choiceForPalette,
-  modeLabel,
-  paletteFor,
+  choiceOf,
+  pick,
+  startScript,
   storedTheme,
-  themeScript,
-  toggledMode,
+  themeFor,
 } from '../lib/theme'
 
-// The light/dark switch (Screener gaps plan, P4), with no browser: what a saved choice means, which
-// palette shows, and that the <head> script (which sets the palette before the first paint) follows the
+// The themes, with no browser: what a saved choice means, which theme shows, that choices saved by older
+// builds carry over, and that the <head> script (which sets the theme before the first paint) follows the
 // same rules as the React side for every combination.
 
 type Saved = Partial<Record<string, string>>
@@ -41,104 +41,99 @@ function runScript(saved: Saved | 'throws', systemLight: boolean | 'throws'): Re
   const document = {
     documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) },
   }
-  new Function('window', 'document', themeScript())(window, document)
+  new Function('window', 'document', startScript())(window, document)
   return attributes
 }
 
 test.describe('a saved choice', () => {
-  test('nothing saved is dark mode with the Nominal palette, as the console has always looked', () => {
-    expect(storedTheme(reader({}))).toEqual({ mode: 'dark', dark: 'nominal' })
+  test('nothing saved is Midnight', () => {
+    expect(storedTheme(reader({}))).toEqual({ mode: 'dark', dark: 'midnight' })
   })
 
-  test('a palette saved before the switch existed keeps showing', () => {
-    expect(storedTheme(reader({ [PALETTE_KEY]: 'light' }))).toEqual({ mode: 'light', dark: 'nominal' })
-    expect(storedTheme(reader({ [PALETTE_KEY]: 'risk' }))).toEqual({ mode: 'dark', dark: 'risk' })
-    expect(storedTheme(reader({ [PALETTE_KEY]: 'contrast' }))).toEqual({ mode: 'dark', dark: 'contrast' })
+  test('the palettes that differed only in an accent are Midnight now; Contrast and Light carry over', () => {
+    for (const old of ['nominal', 'caution', 'risk', 'neutral']) {
+      expect(storedTheme(reader({ [MODE_KEY]: 'dark', [DARK_THEME_KEY]: old })), old).toEqual({ mode: 'dark', dark: 'midnight' })
+    }
+    expect(storedTheme(reader({ [MODE_KEY]: 'dark', [DARK_THEME_KEY]: 'contrast' }))).toEqual({ mode: 'dark', dark: 'contrast' })
+    expect(storedTheme(reader({ [MODE_KEY]: 'light', [DARK_THEME_KEY]: 'risk' }))).toEqual({ mode: 'light', dark: 'midnight' })
   })
 
-  test('the saved mode and dark palette win over the older key', () => {
-    const saved = { [MODE_KEY]: 'system', [DARK_PALETTE_KEY]: 'caution', [PALETTE_KEY]: 'light' }
-    expect(storedTheme(reader(saved))).toEqual({ mode: 'system', dark: 'caution' })
+  test('the oldest key still counts when nothing newer is saved, and loses when something is', () => {
+    expect(storedTheme(reader({ [OLD_PALETTE_KEY]: 'light' }))).toEqual({ mode: 'light', dark: 'midnight' })
+    expect(storedTheme(reader({ [OLD_PALETTE_KEY]: 'contrast' }))).toEqual({ mode: 'dark', dark: 'contrast' })
+    const both = { [MODE_KEY]: 'system', [DARK_THEME_KEY]: 'espresso', [OLD_PALETTE_KEY]: 'light' }
+    expect(storedTheme(reader(both))).toEqual({ mode: 'system', dark: 'espresso' })
   })
 
   test('hand-edited or stale values fall back to the defaults', () => {
-    const saved = { [MODE_KEY]: 'sepia', [DARK_PALETTE_KEY]: 'light', [PALETTE_KEY]: 'neon' }
-    expect(storedTheme(reader(saved))).toEqual({ mode: 'dark', dark: 'nominal' })
+    const saved = { [MODE_KEY]: 'sepia', [DARK_THEME_KEY]: 'light', [OLD_PALETTE_KEY]: 'neon' }
+    expect(storedTheme(reader(saved))).toEqual({ mode: 'dark', dark: 'midnight' })
+    // a name every object has must not be read as a theme
+    expect(storedTheme(reader({ [DARK_THEME_KEY]: 'constructor' })).dark).toBe('midnight')
   })
 })
 
-test.describe('the palette that shows', () => {
-  test('light mode is the Light palette, dark mode the chosen dark palette', () => {
-    expect(paletteFor('light', 'risk', false)).toBe('light')
-    expect(paletteFor('dark', 'risk', true)).toBe('risk')
+test.describe('the theme that shows', () => {
+  test('light is Light, dark is the chosen dark theme, whatever the operating system says', () => {
+    expect(themeFor({ mode: 'light', dark: 'espresso' }, false)).toBe('light')
+    expect(themeFor({ mode: 'dark', dark: 'espresso' }, true)).toBe('espresso')
   })
 
   test('follow system goes with the operating system', () => {
-    expect(paletteFor('system', 'caution', true)).toBe('light')
-    expect(paletteFor('system', 'caution', false)).toBe('caution')
+    expect(themeFor({ mode: 'system', dark: 'contrast' }, true)).toBe('light')
+    expect(themeFor({ mode: 'system', dark: 'contrast' }, false)).toBe('contrast')
   })
 
-  test('the one-click switch always lands on an explicit mode', () => {
-    expect(toggledMode('light')).toBe('dark')
-    expect(toggledMode('nominal')).toBe('light')
-    expect(toggledMode('contrast')).toBe('light')
+  test('picking from the list shows that entry as picked', () => {
+    for (const { id } of THEME_CHOICES) {
+      expect(choiceOf(pick(id, { mode: 'dark', dark: 'midnight' })), id).toBe(id)
+    }
   })
 
-  test('picking Light from the list is light mode; picking a dark palette is dark mode with it', () => {
-    const current = { mode: 'system' as const, dark: 'nominal' as const }
-    expect(choiceForPalette('light', current)).toEqual({ mode: 'light', dark: 'nominal' })
-    expect(choiceForPalette('neutral', current)).toEqual({ mode: 'dark', dark: 'neutral' })
-    expect(choiceForPalette('unknown', current)).toEqual(current)
+  test('picking Light or Follow system remembers the dark theme for later', () => {
+    expect(pick('light', { mode: 'dark', dark: 'espresso' })).toEqual({ mode: 'light', dark: 'espresso' })
+    expect(pick('system', { mode: 'dark', dark: 'espresso' })).toEqual({ mode: 'system', dark: 'espresso' })
   })
 
-  test('every mode has a name in words', () => {
-    expect(THEME_MODES.map(modeLabel)).toEqual(['Follow system', 'Dark', 'Light'])
+  test('the list offers every theme once, and Follow system', () => {
+    expect(THEME_CHOICES.map((c) => c.id).sort()).toEqual([...DARK_THEMES, 'light', 'system'].sort())
   })
 })
 
 test.describe('the <head> script', () => {
+  const values = [...DARK_THEMES, ...Object.keys(OLD_PALETTES), 'light', 'constructor', 'garbage']
   const savedCases: Saved[] = [
     {},
-    { [PALETTE_KEY]: 'light' },
-    { [PALETTE_KEY]: 'caution' },
-    { [PALETTE_KEY]: 'garbage' },
-    { [MODE_KEY]: 'garbage', [DARK_PALETTE_KEY]: 'garbage' },
-    ...THEME_MODES.flatMap((mode) =>
-      [...DARK_PALETTES, 'light'].map((dark) => ({ [MODE_KEY]: mode, [DARK_PALETTE_KEY]: dark })),
-    ),
+    ...values.map((old) => ({ [OLD_PALETTE_KEY]: old })),
+    { [MODE_KEY]: 'garbage', [DARK_THEME_KEY]: 'garbage' },
+    ...THEME_MODES.flatMap((mode) => values.map((dark) => ({ [MODE_KEY]: mode, [DARK_THEME_KEY]: dark }))),
   ]
 
-  test('sets the same palette and mode as the React side, for every saved choice and OS setting', () => {
+  test('sets the same theme and mode as the React side, for every saved choice and OS setting', () => {
     for (const saved of savedCases) {
       for (const systemLight of [true, false]) {
-        const theme = storedTheme(reader(saved))
+        const stored = storedTheme(reader(saved))
         expect(runScript(saved, systemLight), JSON.stringify({ saved, systemLight })).toEqual({
-          'data-palette': paletteFor(theme.mode, theme.dark, systemLight),
-          'data-theme-mode': theme.mode,
+          'data-theme': themeFor(stored, systemLight),
+          'data-theme-mode': stored.mode,
+          'data-menu': 'open',
         })
       }
     }
   })
 
-  test('blocked storage or no matchMedia leaves the default dark palette instead of breaking', () => {
-    expect(runScript('throws', 'throws')).toEqual({ 'data-palette': 'nominal', 'data-theme-mode': 'dark' })
-    expect(runScript({ [MODE_KEY]: 'system' }, 'throws')).toEqual({
-      'data-palette': 'nominal',
-      'data-theme-mode': 'system',
-    })
+  test('folds the menu before the first paint when it was left folded', () => {
+    expect(runScript({ [MENU_KEY]: 'true' }, false)['data-menu']).toBe('folded')
+    expect(runScript({ [MENU_KEY]: 'yes' }, false)['data-menu']).toBe('open')
+  })
+
+  test('blocked storage or no matchMedia leaves Midnight instead of breaking', () => {
+    expect(runScript('throws', 'throws')).toEqual({ 'data-theme': 'midnight', 'data-theme-mode': 'dark', 'data-menu': 'open' })
+    expect(runScript({ [MODE_KEY]: 'system' }, 'throws')['data-theme']).toBe('midnight')
   })
 
   test('is built from constants only: nothing in it comes from a request or from storage', () => {
-    expect(themeScript()).toBe(themeScript())
-    expect(themeScript()).not.toMatch(/<\/script/i)
+    expect(startScript()).toBe(startScript())
+    expect(startScript()).not.toMatch(/<\/script/i)
   })
-})
-
-test('the light stylesheet is generated from the current globals.css', () => {
-  // scripts/build-light-palette.mjs writes styles/light-palette.generated.css from styles/globals.css; an edit
-  // to globals.css without rerunning it would leave light mode out of step (exit 1 says so).
-  const root = path.resolve(__dirname, '..')
-  expect(() =>
-    execFileSync(process.execPath, [path.join(root, 'scripts/build-light-palette.mjs'), '--check'], { cwd: root, stdio: 'pipe' }),
-  ).not.toThrow()
 })

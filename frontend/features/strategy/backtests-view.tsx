@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { PageHeader } from '@/components/ui/page-header'
 import { useAuth } from '@/components/shell/auth-provider'
 import { EquityCurve } from '@/features/trades/journal-view'
 import { ErrorNotice } from '@/components/ui/error-notice'
@@ -53,12 +54,7 @@ export function BacktestsView() {
 
   return (
     <div className="journal research">
-      <header className="journal-head">
-        <div>
-          <h1>Backtests</h1>
-          <p className="today-sub">The playbooks replayed on recorded sessions, through the same steps as a live day: the exit plan, the odds, the size, the day&apos;s risk budget, and a fill with India&apos;s costs. Futures and options on past days are modelled. Nothing is traded.</p>
-        </div>
-      </header>
+      <PageHeader title="Backtests">The playbooks replayed on recorded sessions, through the same steps as a live day: the exit plan, the odds, the size, the day&apos;s risk budget, and a fill with India&apos;s costs. Futures and options on past days are modelled. Nothing is traded.</PageHeader>
 
       {mayRun && (
         <section aria-labelledby="new-backtest-title" className="backtest-form">

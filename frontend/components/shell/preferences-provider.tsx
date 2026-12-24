@@ -1,67 +1,39 @@
 'use client'
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useSyncExternalStore,
-} from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { writeSetting } from '@/lib/safe-storage'
 import { useHydrated, useMediaQuery } from '@/lib/use-media-query'
 import {
-  DARK_PALETTE_KEY,
-  DEFAULT_DARK_PALETTE,
+  DARK_THEME_KEY,
+  DEFAULT_DARK_THEME,
   DEFAULT_MODE,
+  MENU_KEY,
   MODE_KEY,
-  PALETTE_KEY,
   SYSTEM_LIGHT_QUERY,
-  choiceForPalette,
-  paletteFor,
+  choiceOf,
+  pick,
   storedTheme,
-  toggledMode,
+  themeFor,
   type StoredTheme,
-  type ThemeMode,
+  type Theme,
+  type ThemeChoice,
 } from '@/lib/theme'
 
-export const PALETTES = [
-  { id: 'nominal', label: 'Nominal', color: '#06b6d4' },
-  { id: 'caution', label: 'Caution', color: '#f59e0b' },
-  { id: 'risk', label: 'Risk', color: '#ef4444' },
-  { id: 'neutral', label: 'Neutral', color: '#94a3b8' },
-  { id: 'light', label: 'Light', color: '#f5f5f5' },
-  { id: 'contrast', label: 'Contrast', color: '#ffffff' },
-] as const
-
-export type PaletteId = (typeof PALETTES)[number]['id']
-
-const ACCENTS: Record<string, string> = {
-  nominal: '#06b6d4',
-  caution: '#f59e0b',
-  risk: '#ef4444',
-  // Build Spec §21-22 WCAG 2.1 AA pass: was #6b7280 (4.17:1 against the
-  // dark background as literal nav-item text -- under the 4.5:1 minimum).
-  neutral: '#94a3b8',
-  light: '#1f2937',
-  contrast: '#ffffff',
-}
-
 type PreferencesContextValue = {
-  /** The palette showing: Light in light mode, the chosen dark palette otherwise. */
-  palette: string
-  /** Picking a palette: Light means light mode, any other means dark mode with that palette. */
-  setPalette: (palette: string) => void
-  /** System (follows the OS), Dark or Light. */
-  mode: ThemeMode
-  setMode: (mode: ThemeMode) => void
-  /** The one-click switch: light if dark is showing, dark if light is. */
-  toggleTheme: () => void
+  /** The theme showing (Follow system already worked out). */
+  theme: Theme
+  /** What was picked: a theme, or Follow system. */
+  choice: ThemeChoice
+  setChoice: (choice: ThemeChoice) => void
+  /** The sidebar shows icons only. */
+  menuFolded: boolean
+  toggleMenu: () => void
+  /** Fewer animations, by choice. */
   powerSave: boolean
   setPowerSave: (enabled: boolean) => void
   togglePowerSave: () => void
   prefersReducedMotion: boolean
-  /** True when either the manual power-save toggle OR the OS reduced-motion setting is active. */
+  /** True when either the choice above or the operating system's reduced-motion setting is on. */
   reduceMotion: boolean
 }
 
@@ -102,66 +74,60 @@ function subscribeSaved(listener: () => void) {
   }
 }
 
-type Saved = { theme: StoredTheme; powerSave: boolean }
+type Saved = { theme: StoredTheme; powerSave: boolean; menuFolded: boolean }
 
 function savedSnapshot(): string {
-  const saved: Saved = { theme: storedTheme(readSaved), powerSave: readSaved(POWER_SAVE_KEY) === 'true' }
+  const saved: Saved = {
+    theme: storedTheme(readSaved),
+    powerSave: readSaved(POWER_SAVE_KEY) === 'true',
+    menuFolded: readSaved(MENU_KEY) === 'true',
+  }
   return JSON.stringify(saved)
 }
 
-const SAVED_ON_SERVER = JSON.stringify({ theme: { mode: DEFAULT_MODE, dark: DEFAULT_DARK_PALETTE }, powerSave: false } satisfies Saved)
+const SAVED_ON_SERVER = JSON.stringify({
+  theme: { mode: DEFAULT_MODE, dark: DEFAULT_DARK_THEME },
+  powerSave: false,
+  menuFolded: false,
+} satisfies Saved)
 
 export function PreferencesProvider({ children }: { children: React.ReactNode }) {
   const savedText = useSyncExternalStore(subscribeSaved, savedSnapshot, () => SAVED_ON_SERVER)
-  const { theme, powerSave } = useMemo(() => JSON.parse(savedText) as Saved, [savedText])
+  const { theme: stored, powerSave, menuFolded } = useMemo(() => JSON.parse(savedText) as Saved, [savedText])
   // False while hydrating (the server's defaults are showing): until then <html> keeps what the
   // <head> script set (lib/theme.ts), so hydration never repaints a light page dark for a moment.
-  const themeRead = useHydrated()
-  // In `system` mode the palette follows the OS setting as it changes.
+  const hydrated = useHydrated()
+  // With Follow system the theme goes with the operating system's setting as it changes.
   const systemLight = useMediaQuery(SYSTEM_LIGHT_QUERY)
-  // The OS-level reduced-motion preference, independent of the manual toggle.
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY)
-  const palette = paletteFor(theme.mode, theme.dark, systemLight)
+  const theme = themeFor(stored, systemLight)
+  const choice = choiceOf(stored)
 
-  // Reflect preferences onto <html> so global CSS and every route (including auth) respond.
+  // Put the choices on <html>, so the styles and every route (sign-in too) follow them.
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (!themeRead) return
-    root.setAttribute('data-palette', palette)
-    root.setAttribute('data-theme-mode', theme.mode)
-    root.style.setProperty('--current-accent', ACCENTS[palette] ?? ACCENTS.nominal)
+    if (!hydrated) return
+    root.setAttribute('data-theme', theme)
+    root.setAttribute('data-theme-mode', stored.mode)
+    root.setAttribute('data-menu', menuFolded ? 'folded' : 'open')
     root.setAttribute('data-power-save', String(powerSave))
     root.setAttribute('data-reduced-motion', String(prefersReducedMotion))
-  }, [themeRead, palette, theme.mode, powerSave, prefersReducedMotion])
+  }, [hydrated, theme, stored.mode, menuFolded, powerSave, prefersReducedMotion])
 
-  const saveTheme = useCallback((next: StoredTheme) => {
-    save(MODE_KEY, next.mode)
-    save(DARK_PALETTE_KEY, next.dark)
-    // What an older build reads: the palette this choice shows with the OS as it is now.
-    let systemPrefersLight = false
-    try {
-      systemPrefersLight = window.matchMedia(SYSTEM_LIGHT_QUERY).matches
-    } catch {
-      systemPrefersLight = false
-    }
-    save(PALETTE_KEY, paletteFor(next.mode, next.dark, systemPrefersLight))
+  const setChoice = useCallback(
+    (next: ThemeChoice) => {
+      const saved = pick(next, stored)
+      save(MODE_KEY, saved.mode)
+      save(DARK_THEME_KEY, saved.dark)
+      announce()
+    },
+    [stored],
+  )
+
+  const toggleMenu = useCallback(() => {
+    save(MENU_KEY, readSaved(MENU_KEY) !== 'true')
     announce()
   }, [])
-
-  const setPalette = useCallback(
-    (next: string) => saveTheme(choiceForPalette(next, theme)),
-    [saveTheme, theme],
-  )
-
-  const setMode = useCallback(
-    (mode: ThemeMode) => saveTheme({ ...theme, mode }),
-    [saveTheme, theme],
-  )
-
-  const toggleTheme = useCallback(
-    () => saveTheme({ ...theme, mode: toggledMode(palette) }),
-    [saveTheme, theme, palette],
-  )
 
   const setPowerSave = useCallback((enabled: boolean) => {
     save(POWER_SAVE_KEY, enabled)
@@ -175,33 +141,21 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
 
   const value = useMemo<PreferencesContextValue>(
     () => ({
-      palette,
-      setPalette,
-      mode: theme.mode,
-      setMode,
-      toggleTheme,
+      theme,
+      choice,
+      setChoice,
+      menuFolded,
+      toggleMenu,
       powerSave,
       setPowerSave,
       togglePowerSave,
       prefersReducedMotion,
       reduceMotion: powerSave || prefersReducedMotion,
     }),
-    [
-      palette,
-      setPalette,
-      theme.mode,
-      setMode,
-      toggleTheme,
-      powerSave,
-      setPowerSave,
-      togglePowerSave,
-      prefersReducedMotion,
-    ],
+    [theme, choice, setChoice, menuFolded, toggleMenu, powerSave, setPowerSave, togglePowerSave, prefersReducedMotion],
   )
 
-  return (
-    <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
-  )
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }
 
 export function usePreferences() {

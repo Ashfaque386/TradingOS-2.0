@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { PAGES } from './pages'
 import { E2E_USERS, login } from './utils'
 
-// Every page lays out at a phone (390 px), a tablet (768 px) and a desktop (1280 px) width, in both
-// modes, without three faults:
+// Every page lays out from a phone (390 px) to a wide screen (1920 px) without these faults. The themes
+// change colours only, so one theme is enough here:
 //
 // - the page scrolling sideways (wider than the window);
 // - content running off the right edge of the window, unless it is inside a container made to scroll
@@ -12,40 +13,26 @@ import { E2E_USERS, login } from './utils'
 //   (a form wider than its card, seen on the Orders page at 1280 px);
 // - a control cut off: an input, select, text area, button or link that an ancestor hiding its
 //   overflow cuts by more than 2 px, so part of it cannot be seen or reached. (Text cut by a box that
-//   hides its overflow on purpose, with an ellipsis, is not a control and is left alone.)
+//   hides its overflow on purpose, with an ellipsis, is not a control and is left alone.);
+// - text smaller than 12 px.
 //
 // Hidden elements, fixed-position ones (menus, the mobile bar) and screen-reader-only text are left out.
 
-const PAGES = [
-  '/',
-  '/mission-control',
-  '/playbooks',
-  '/backtests',
-  '/portfolio',
-  '/agent-fleet',
-  '/analysis',
-  '/audit',
-  '/chat',
-  '/investor-reports',
-  '/settings',
-  '/settings?section=users',
-  '/settings?section=security',
-  '/screener',
-  '/screener/chart',
-  '/screener/overview',
-  '/screener/journal',
-  '/screener/method',
-]
 const WIDTHS = [
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
-  { width: 1280, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 1200, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
 ]
 const TOLERANCE = 2
 
 async function faults(page: Page, label: string): Promise<string[]> {
   return page.evaluate(
     ({ label, tolerance }) => {
+      // What is folded away is laid out only once it is open, and a person will open it.
+      for (const fold of Array.from(document.querySelectorAll('details'))) fold.open = true
       const out: string[] = []
       const vw = document.documentElement.clientWidth
       const overflow = document.documentElement.scrollWidth - vw
@@ -72,6 +59,10 @@ async function faults(page: Page, label: string): Promise<string[]> {
         if (s.visibility !== 'visible' || s.display === 'none' || s.position === 'fixed') continue
         if (el.closest('.sr-only, [aria-hidden="true"], svg, [hidden]') && !(el instanceof SVGSVGElement)) continue
         if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue
+
+        if (parseFloat(s.fontSize) < 11.99 && Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent?.trim())) {
+          out.push(`${label}: text of ${s.fontSize}: ${where(el)}`)
+        }
 
         // A control cut off by an ancestor that hides what overflows it.
         if (el.matches('input, select, textarea, button, a[href]')) {
@@ -128,21 +119,18 @@ async function faults(page: Page, label: string): Promise<string[]> {
   )
 }
 
-for (const mode of ['dark', 'light'] as const) {
-  test(`every page lays out at 390, 768 and 1280 px in ${mode} mode`, async ({ page }) => {
+for (const size of WIDTHS) {
+  test(`every page lays out at ${size.width} px`, async ({ page }) => {
     test.setTimeout(900_000)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await login(page, E2E_USERS.admin)
-    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
     const all: string[] = []
-    for (const size of WIDTHS) {
-      await page.setViewportSize(size)
-      for (const path of PAGES) {
-        await page.goto(path)
-        await expect(page.locator('main, [role="main"]').first()).toBeVisible({ timeout: 30_000 })
-        await page.waitForTimeout(1_500) // let the page's own requests fill it
-        all.push(...(await faults(page, `${size.width}px ${path}`)))
-      }
+    await page.setViewportSize(size)
+    for (const path of PAGES) {
+      await page.goto(path)
+      await expect(page.locator('main, [role="main"]').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1_500) // let the page's own requests fill it
+      all.push(...(await faults(page, `${size.width}px ${path}`)))
     }
     // One line per fault and place: a repeated row (a table of 50) shows once.
     expect([...new Set(all)]).toEqual([])

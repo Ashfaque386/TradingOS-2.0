@@ -59,7 +59,7 @@ test.describe('an edit that lost a race', () => {
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/agent-fleet')
+      await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
       await page.getByRole('tab', { name: 'Enable / Disable' }).click()
       await otherEditorBeats(page, token, '**/api/v1/agents/market-analyst', { agent: 'news-agent', body: { enabled: false } })
@@ -127,7 +127,7 @@ test.describe('saving', () => {
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/agent-fleet')
+      await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
       await page.getByRole('tab', { name: 'Heartbeat' }).click()
       const versions = await newestVersion(token)
@@ -149,7 +149,7 @@ test.describe('saving', () => {
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/agent-fleet')
+      await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
       await page.getByRole('tab', { name: 'Heartbeat' }).click()
       await page.getByRole('button', { name: 'Toggle heartbeat' }).click()
@@ -238,7 +238,7 @@ test.describe('skills', () => {
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/agent-fleet')
+      await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
       await page.getByRole('tab', { name: 'Skills' }).click()
 
@@ -264,11 +264,11 @@ test.describe('skills', () => {
 
   test('someone who may not edit sees the skills but no way to grant or revoke one', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/agent-fleet')
+    await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
     await page.getByRole('tab', { name: 'Skills' }).click()
 
-    await expect(page.getByText(/GRANTED SKILLS · \d+/)).toBeVisible()
+    await expect(page.getByText(/Granted skills, \d+/)).toBeVisible()
     await expect(page.getByLabel('Skill to grant')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Revoke / })).toHaveCount(0)
   })
@@ -308,23 +308,23 @@ test.describe('skills', () => {
 test.describe('the narration', () => {
   test('says in sentences what an agent is doing, grouped, with when it was written in India time', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/agent-fleet')
+    await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
     await page.getByRole('tab', { name: 'Narration' }).click()
 
     await expect(page.getByText('Market Analyst is switched on.')).toBeVisible()
     await expect(page.getByText(/It may use \d+ skills?: /)).toBeVisible()
     await expect(page.getByText(/India time/)).toBeVisible()
-    for (const heading of ['SETTINGS', 'HEARTBEAT', 'WORK']) await expect(page.getByText(heading, { exact: true })).toBeVisible()
+    for (const heading of ['Settings', 'Heartbeat', 'Work']) await expect(page.locator('.section-label').getByText(heading, { exact: true })).toBeVisible()
   })
 
   test('an agent with no data source says it reports nothing rather than a made-up figure', async ({ page }) => {
     await login(page, E2E_USERS.auditor)
-    await page.goto('/agent-fleet')
+    await page.goto('/agents')
     await page.getByRole('button', { name: /^Macro/ }).click()
     await page.getByRole('tab', { name: 'Narration' }).click()
 
-    await expect(page.getByText('WHAT IS MISSING', { exact: true })).toBeVisible()
+    await expect(page.getByText('What is missing', { exact: true })).toBeVisible()
     await expect(page.getByText(/reports nothing rather than a made-up figure/)).toBeVisible()
   })
 
@@ -338,7 +338,7 @@ test.describe('the narration', () => {
         body: JSON.stringify({ detail: 'the recorder is down' }),
       }),
     )
-    await page.goto('/agent-fleet')
+    await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
     await page.getByRole('tab', { name: 'Narration' }).click()
 

@@ -112,7 +112,7 @@ export function NseHolidaysSection() {
                   </tr>
                 ))}
                 {data.holidays.length === 0 && (
-                  <tr><td colSpan={canEdit ? 6 : 5} className="p-4 text-center text-xs text-muted-foreground">The calendar lists no holidays for {year}.</td></tr>
+                  <tr><td colSpan={canEdit ? 6 : 5} className="p-4 text-center text-xs text-ink-2">The calendar lists no holidays for {year}.</td></tr>
                 )}
               </tbody>
             </table>

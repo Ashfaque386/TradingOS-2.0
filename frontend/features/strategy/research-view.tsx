@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { PageHeader } from '@/components/ui/page-header'
 import { useAuth } from '@/components/shell/auth-provider'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import {
@@ -73,19 +74,16 @@ export function ResearchView() {
 
   return (
     <div className="journal research">
-      <header className="journal-head">
-        <div>
-          <h1>Playbook research</h1>
-          <p className="today-sub">
-            On days without a session, and after 7 PM on those with one, the playbooks are played again on the last 30 recorded days: with the current settings, and with one setting changed at a time. A change is proposed only when it did better on days it never saw. Nothing changes until you approve it.
-          </p>
-        </div>
-        {mayStart && (
+      <PageHeader
+        title="Playbook research"
+        actions={mayStart && (
           <button type="button" className="today-button today-button-primary" disabled={busy !== null || Boolean(running)} onClick={() => void act('start', () => startResearchStudy(30), 'Could not start a study.')}>
             {running ? 'A study is running…' : 'Run a study now'}
           </button>
         )}
-      </header>
+      >
+        On days without a session, and after 7 PM on those with one, the playbooks are played again on the last 30 recorded days: with the current settings, and with one setting changed at a time. A change is proposed only when it did better on days it never saw. Nothing changes until you approve it.
+      </PageHeader>
       {error && <ErrorNotice message={error} />}
       {studies.error && <ErrorNotice message={`The studies are not loading: ${studies.error}`} onRetry={() => void studies.refresh()} />}
 

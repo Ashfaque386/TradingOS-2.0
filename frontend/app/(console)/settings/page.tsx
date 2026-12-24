@@ -42,6 +42,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react'
+import { PageHeader } from '@/components/ui/page-header'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { TabList } from '@/components/ui/tab-list'
@@ -166,7 +167,7 @@ function useSectionLoad() {
 
 function SectionStatus({ load, what, onRetry }: { load: { loaded: boolean; loadError: string | null }; what: string; onRetry: () => void }) {
   if (load.loadError) return <ErrorNotice className="mb-3" message={`Could not load ${what}: ${load.loadError}`} onRetry={onRetry} />
-  if (!load.loaded) return <p className="text-xs text-muted-foreground">Loading {what}…</p>
+  if (!load.loaded) return <p className="text-xs text-ink-2">Loading {what}…</p>
   return null
 }
 
@@ -331,39 +332,39 @@ function GatewaySection() {
           <button role="tab" aria-selected={tab === 'raw'} tabIndex={tab === 'raw' ? 0 : -1} className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}><Braces className="size-3.5" /> Raw JSON</button>
         </TabList>
       </div>
-      {error && <div className="mb-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-xs text-rose-200">{error}</div>}
+      {error && <div className="mb-3 rounded-lg border border-down/30 bg-down/10 p-3 text-xs text-down">{error}</div>}
 
       {tab === 'form' ? (
         <div className="set-form-grid">
           <fieldset className="set-fieldset">
             <legend>LLM provider order</legend>
-            <p className="text-xs text-muted-foreground">{parsed?.infra?.llmProviders?.order?.join(' → ') ?? '—'}</p>
+            <p className="text-xs text-ink-2">{parsed?.infra?.llmProviders?.order?.join(' → ') ?? '—'}</p>
           </fieldset>
           <fieldset className="set-fieldset">
             <legend>Broker failover</legend>
-            <p className="text-xs text-muted-foreground">{parsed?.infra?.brokerFailover?.primary ?? '—'} → {parsed?.infra?.brokerFailover?.fallback ?? '—'}</p>
+            <p className="text-xs text-ink-2">{parsed?.infra?.brokerFailover?.primary ?? '—'} → {parsed?.infra?.brokerFailover?.fallback ?? '—'}</p>
           </fieldset>
           <fieldset className="set-fieldset">
             <legend>Risk threshold pointers (read-only)</legend>
-            <p className="text-xs text-muted-foreground">Max drawdown {parsed?.infra?.riskThresholdRefs?.maxDrawdownPct ?? '—'}% · WS latency {parsed?.infra?.riskThresholdRefs?.wsLatencyMs ?? '—'}ms — set via the Risk Limits section, not here.</p>
+            <p className="text-xs text-ink-2">Max drawdown {parsed?.infra?.riskThresholdRefs?.maxDrawdownPct ?? '—'}% · WS latency {parsed?.infra?.riskThresholdRefs?.wsLatencyMs ?? '—'}ms — set via the Risk Limits section, not here.</p>
           </fieldset>
           <fieldset className="set-fieldset">
             <legend>Agent defaults</legend>
-            <p className="text-xs text-muted-foreground">Model {parsed?.agents?.defaults?.model ?? 'auto'} · Heartbeat {parsed?.agents?.defaults?.heartbeatEnabled ? 'on' : 'off'} · Skills {(parsed?.agents?.defaults?.skills ?? []).join(', ') || '—'}</p>
+            <p className="text-xs text-ink-2">Model {parsed?.agents?.defaults?.model ?? 'auto'} · Heartbeat {parsed?.agents?.defaults?.heartbeatEnabled ? 'on' : 'off'} · Skills {(parsed?.agents?.defaults?.skills ?? []).join(', ') || '—'}</p>
           </fieldset>
           <fieldset className="set-fieldset set-fieldset-wide">
             <legend>Per-agent overrides ({Object.keys(parsed?.agents?.entries ?? {}).length})</legend>
-            <div className="set-override-list">{Object.entries(parsed?.agents?.entries ?? {}).map(([id, entry]) => <div key={id} className="set-override-row"><code>{id}</code><span className="set-override-model">{entry.model ?? 'default model'}</span><span className="set-override-extra">{entry.enabled === false ? 'disabled' : ''} {entry.heartbeatEnabled !== undefined ? `heartbeat:${entry.heartbeatEnabled}` : ''}</span></div>)}{Object.keys(parsed?.agents?.entries ?? {}).length === 0 && <p className="text-xs text-muted-foreground">No per-agent overrides — use Agent Fleet or the Raw JSON tab to add one.</p>}</div>
+            <div className="set-override-list">{Object.entries(parsed?.agents?.entries ?? {}).map(([id, entry]) => <div key={id} className="set-override-row"><code>{id}</code><span className="set-override-model">{entry.model ?? 'default model'}</span><span className="set-override-extra">{entry.enabled === false ? 'disabled' : ''} {entry.heartbeatEnabled !== undefined ? `heartbeat:${entry.heartbeatEnabled}` : ''}</span></div>)}{Object.keys(parsed?.agents?.entries ?? {}).length === 0 && <p className="text-xs text-ink-2">No per-agent overrides: use Agents &gt; Team or the Raw JSON tab to add one.</p>}</div>
           </fieldset>
           <fieldset className="set-fieldset set-fieldset-wide">
             <legend>Channel bindings ({(parsed?.bindings ?? []).length})</legend>
-            <div className="set-binding-row">{(parsed?.bindings ?? []).map((b, i) => <div key={i} className="set-binding bound"><span className="set-binding-dot" /><strong>{b.agentId}</strong><small>{b.match?.channel} · {b.match?.accountId ?? 'any account'}</small></div>)}{(parsed?.bindings ?? []).length === 0 && <p className="text-xs text-muted-foreground">No channel bindings configured.</p>}</div>
+            <div className="set-binding-row">{(parsed?.bindings ?? []).map((b, i) => <div key={i} className="set-binding bound"><span className="set-binding-dot" /><strong>{b.agentId}</strong><small>{b.match?.channel} · {b.match?.accountId ?? 'any account'}</small></div>)}{(parsed?.bindings ?? []).length === 0 && <p className="text-xs text-ink-2">No channel bindings configured.</p>}</div>
           </fieldset>
         </div>
       ) : (
         <div>
           <textarea className="set-raw-editor" style={{ width: '100%', minHeight: 260 }} value={rawText} onChange={(e) => setRawText(e.target.value)} disabled={!canEdit} spellCheck={false} />
-          {!canEdit && <p className="mt-2 text-xs text-muted-foreground">Read-only — SystemAdministrator role required to edit.</p>}
+          {!canEdit && <p className="mt-2 text-xs text-ink-2">Read-only — SystemAdministrator role required to edit.</p>}
         </div>
       )}
 
@@ -563,7 +564,7 @@ function LlmProviderCard({ status, canEdit, order, versionId, onChanged }: { sta
         </label>
       )}
 
-      {error && <p className="text-xs text-rose-300">{error}</p>}
+      {error && <p className="text-xs text-down">{error}</p>}
 
       {canEdit && (
         <>
@@ -658,11 +659,11 @@ function FallbackPriorityList({ canEdit, order, versionId, statuses, onChanged }
     if (from !== null) move(from, targetIndex)
   }
 
-  if (order.length === 0) return <p className="text-xs text-muted-foreground">No providers in the fallback chain yet — save a provider above or switch one on.</p>
+  if (order.length === 0) return <p className="text-xs text-ink-2">No providers in the fallback chain yet — save a provider above or switch one on.</p>
 
   return (
     <div className="set-llm-priority-list">
-      {error && <p className="text-xs text-rose-300">{error}</p>}
+      {error && <p className="text-xs text-down">{error}</p>}
       {order.map((provider, i) => {
         const status = statuses.find((s) => s.provider === provider)
         const issue = !status?.configured
@@ -680,7 +681,7 @@ function FallbackPriorityList({ canEdit, order, versionId, statuses, onChanged }
             onDrop={() => handleDrop(i)}
             onDragEnd={() => setDragIndex(null)}
           >
-            <GripVertical className="size-3.5 text-muted-foreground" />
+            <GripVertical className="size-3.5 text-ink-2" />
             <span className="set-llm-priority-rank">{i + 1}</span>
             <span className="set-llm-priority-label">{LLM_PROVIDER_LABELS[provider as LlmProviderName] ?? provider}</span>
             {status && effectiveDefaultModel(status) && <code className="set-llm-priority-model">{effectiveDefaultModel(status)}</code>}
@@ -821,7 +822,7 @@ function BrokerRedirectUri({ status, canEdit, pending, onPendingChange, onChange
           )}
         </div>
       )}
-      {error && <p className="text-xs text-rose-300">{error}</p>}
+      {error && <p className="text-xs text-down">{error}</p>}
       {pending !== null && !status.configured && <p className="set-redirect-hint">Saved together with your API key below.</p>}
       <p className="set-redirect-hint">
         Step 1: register this exact URL as the Redirect URL in the{' '}
@@ -901,7 +902,7 @@ function BrokerConfigCard({ status, canEdit, onChanged }: { status: BrokerCreden
           <span>{describeQuoteRefusals(status)}</span>
         </div>
       )}
-      {error && <p className="text-xs text-rose-300">{error}</p>}
+      {error && <p className="text-xs text-down">{error}</p>}
 
       {status.broker === 'zerodha' && (
         <div className="set-reminder"><AlertTriangle className="size-3.5 shrink-0" /><span>Zerodha access tokens expire daily — there&apos;s no way around this with their API. Reconnect each trading morning before the first order.</span></div>
@@ -966,7 +967,7 @@ function BrokerConfigSection({ oauthBanner, onStatusChanged }: { oauthBanner: { 
     <div className="set-block">
       <div className="set-block-head"><div><h2>Broker Config</h2><p>Secrets are write-only. Connect completes the real broker OAuth login — you&apos;re redirected to Zerodha/Upstox and back.</p></div></div>
       {oauthBanner && (
-        <div className={`mb-3 rounded-lg border p-3 text-xs ${oauthBanner.ok ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'border-rose-400/30 bg-rose-400/10 text-rose-200'}`}>
+        <div className={`mb-3 rounded-lg border p-3 text-xs ${oauthBanner.ok ? 'border-up/30 bg-up/10 text-up' : 'border-down/30 bg-down/10 text-down'}`}>
           {oauthBanner.ok ? `${oauthBanner.broker} connected successfully.` : `${oauthBanner.broker} connection failed: ${oauthBanner.error ?? 'unknown error'}`}
         </div>
       )}
@@ -1020,7 +1021,7 @@ function SkillsSection() {
   return (
     <div className="set-block">
       <div className="set-block-head">
-        <div><h2>Skill Marketplace</h2><p>The skills the app ships with, who holds each, and whether it does anything yet. Granting is a choice from this fixed set, on the same configuration Agent Fleet&apos;s per-agent Skills tab edits.</p></div>
+        <div><h2>Skill Marketplace</h2><p>The skills the app ships with, who holds each, and whether it does anything yet. Granting is a choice from this fixed set, on the same configuration Agents &gt; Team&apos;s per-agent Skills tab edits.</p></div>
         <label className="set-search"><Search className="size-3.5" /><input placeholder="Search skills..." aria-label="Search skills" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
       </div>
       <SectionStatus load={load} what="the skills" onRetry={reload} />
@@ -1035,7 +1036,7 @@ function SkillsSection() {
             </button>
           )
         })}
-        {load.loaded && filteredSkills.length === 0 && <p className="text-xs text-muted-foreground">{catalog.length === 0 ? 'The app lists no skills.' : 'No skill matches that search.'}</p>}
+        {load.loaded && filteredSkills.length === 0 && <p className="text-xs text-ink-2">{catalog.length === 0 ? 'The app lists no skills.' : 'No skill matches that search.'}</p>}
       </div>
 
       {selected && (
@@ -1114,9 +1115,9 @@ function TelegramWizard({ status, canEdit, onChanged }: { status: NotificationCh
     <div className="set-wizard">
       <div className="set-wizard-step"><span className="set-wizard-num">1</span><div className="set-wizard-body"><p>Create a bot with @BotFather and copy the token it gives you.</p><a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className="set-btn set-btn-ghost w-fit"><Send className="size-3.5" /> Open @BotFather</a></div></div>
       <div className="set-wizard-step"><span className="set-wizard-num">2</span><div className="set-wizard-body"><p>Paste the bot token here.</p>{canEdit && <div className="set-wizard-inline"><input type="password" placeholder="123456:ABC-DEF..." value={botToken} onChange={(e) => setBotToken(e.target.value)} /></div>}</div></div>
-      <div className="set-wizard-step"><span className="set-wizard-num">3</span><div className="set-wizard-body"><p>Send your bot any message (or add it to a group/channel), then detect its chat ID automatically.</p>{canEdit && <div className="set-wizard-inline"><button className="set-btn set-btn-ghost" disabled={!botToken || detecting} onClick={handleDetect}><Wand2 className="size-3.5" /> {detecting ? 'Detecting…' : 'Detect chat ID'}</button><input placeholder="chat ID" value={chatId} onChange={(e) => setChatId(e.target.value)} /></div>}{detectMsg && <p className="text-xs text-muted-foreground">{detectMsg}</p>}</div></div>
+      <div className="set-wizard-step"><span className="set-wizard-num">3</span><div className="set-wizard-body"><p>Send your bot any message (or add it to a group/channel), then detect its chat ID automatically.</p>{canEdit && <div className="set-wizard-inline"><button className="set-btn set-btn-ghost" disabled={!botToken || detecting} onClick={handleDetect}><Wand2 className="size-3.5" /> {detecting ? 'Detecting…' : 'Detect chat ID'}</button><input placeholder="chat ID" value={chatId} onChange={(e) => setChatId(e.target.value)} /></div>}{detectMsg && <p className="text-xs text-ink-2">{detectMsg}</p>}</div></div>
       <div className="set-wizard-step"><span className="set-wizard-num">4</span><div className="set-wizard-body"><p>Save, then send a real test message to confirm it lands.{!status.configured && ' Saving turns on every alert level except Screener alerts (analytics); change them under Alert levels below.'}</p>
-        {error && <p className="text-xs text-rose-300">{error}</p>}
+        {error && <p className="text-xs text-down">{error}</p>}
         {canEdit && <div className="set-wizard-inline">
           <button className="set-btn set-btn-primary" disabled={busy || !botToken || !chatId} onClick={handleSave}><Check className="size-3.5" /> Save channel</button>
           <button className="set-btn set-btn-secondary" disabled={busy} onClick={handleTest}><Zap className="size-3.5" /> Send test message</button>
@@ -1170,7 +1171,7 @@ function WebhookWizard({ channel, status, canEdit, onChanged }: { channel: 'disc
       <div className="set-wizard-step"><span className="set-wizard-num">1</span><div className="set-wizard-body"><p>Create an Incoming Webhook in your {channel === 'discord' ? 'Discord channel' : 'Slack app'} settings and copy its URL.</p><a href={helpUrl} target="_blank" rel="noreferrer" className="set-btn set-btn-ghost w-fit"><Webhook className="size-3.5" /> {channel === 'discord' ? 'Discord webhook guide' : 'Slack webhook guide'}</a></div></div>
       <div className="set-wizard-step"><span className="set-wizard-num">2</span><div className="set-wizard-body"><p>Paste the webhook URL here.</p>{canEdit && <div className="set-wizard-inline"><input type="password" placeholder="https://..." value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} /></div>}</div></div>
       <div className="set-wizard-step"><span className="set-wizard-num">3</span><div className="set-wizard-body"><p>Save, then send a real test message to confirm it lands.{!status.configured && ' Saving turns on every alert level except Screener alerts (analytics); change them under Alert levels below.'}</p>
-        {error && <p className="text-xs text-rose-300">{error}</p>}
+        {error && <p className="text-xs text-down">{error}</p>}
         {canEdit && <div className="set-wizard-inline">
           <button className="set-btn set-btn-primary" disabled={busy || !webhookUrl} onClick={handleSave}><Check className="size-3.5" /> Save channel</button>
           <button className="set-btn set-btn-secondary" disabled={busy} onClick={handleTest}><Zap className="size-3.5" /> Send test message</button>
@@ -1257,7 +1258,7 @@ function ChannelWizardCard({ channel, status, canEdit, onChanged }: { channel: '
           onClose={() => setDisconnecting(false)}
         />
       )}
-      {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
+      {error && <p className="text-xs text-down" role="alert">{error}</p>}
 
       <div className="px-0 pb-1">
         {channel === 'telegram' && <TelegramWizard status={status} canEdit={canEdit} onChanged={onChanged} />}
@@ -1328,12 +1329,8 @@ function Settings() {
 
   return (
     <>
-      <main className="set-page mx-auto w-full max-w-[1500px] pb-10">
-        <header className="set-header">
-          <p className="eyebrow">TRADINGOS // CONTROL PLANE</p>
-          <h1>Settings</h1>
-          <p>Gateway configuration, LLM routing, broker connections, notifications, skill grants, dual-controlled risk limits, operating values, trading holidays and the F&amp;O universe.</p>
-        </header>
+      <div className="set-page mx-auto w-full max-w-[1500px] pb-10">
+        <PageHeader title="Settings">How the app trades, what it connects to, who may use it and what it keeps.</PageHeader>
 
         <StatusStrip onNavigate={setSection} refreshKey={statusRefreshKey} />
 
@@ -1379,7 +1376,7 @@ function Settings() {
             )}
           </section>
         </div>
-      </main>
+      </div>
     </>
   )
 }
@@ -1387,7 +1384,7 @@ function Settings() {
 // The section is read from the address (useSearchParams), which needs a Suspense boundary for the build.
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<main className="set-page mx-auto w-full max-w-[1500px] p-8 text-sm text-muted-foreground">Loading settings…</main>}>
+    <Suspense fallback={<div className="set-page mx-auto w-full max-w-[1500px] p-8 text-sm text-ink-2">Loading settings…</div>}>
       <Settings />
     </Suspense>
   )

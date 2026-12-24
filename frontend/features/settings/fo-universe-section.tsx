@@ -163,7 +163,7 @@ export function FoUniverseSection() {
                       </tr>
                     ))}
                     {rows.length === 0 && (
-                      <tr><td colSpan={4} className="p-4 text-center text-xs text-muted-foreground">Nothing matches “{query}”.</td></tr>
+                      <tr><td colSpan={4} className="p-4 text-center text-xs text-ink-2">Nothing matches “{query}”.</td></tr>
                     )}
                   </tbody>
                 </table>

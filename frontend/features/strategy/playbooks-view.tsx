@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { PageHeader } from '@/components/ui/page-header'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { type OrchestratorTrade, getJournal, getOperatingValues, listRiskLimitCatalog } from '@/lib/api'
 import { periodStart, totals } from '@/lib/journal'
@@ -42,12 +43,7 @@ export function PlaybooksView() {
 
   return (
     <div className="journal research">
-      <header className="journal-head">
-        <div>
-          <h1>Playbooks</h1>
-          <p className="today-sub">The setups the orchestrator trades, the rules each follows, the settings and limits it trades under, and what each has done in 90 days. A setup is a match, not a buy: most stop at the odds or the risk budget.</p>
-        </div>
-      </header>
+      <PageHeader title="Playbooks">The setups the orchestrator trades, the rules each follows, the settings and limits it trades under, and what each has done in 90 days. A setup is a match, not a buy: most stop at the odds or the risk budget.</PageHeader>
       {(paper.error || live.error) && <ErrorNotice message={`The record is not loading: ${paper.error ?? live.error}`} onRetry={() => { void paper.refresh(); void live.refresh() }} />}
 
       <ul className="playbook-cards">

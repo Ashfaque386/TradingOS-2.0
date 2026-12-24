@@ -35,21 +35,20 @@ flows named in that pass and has grown since:
   address. No browser or backend.
 - `settings-sections.spec.ts` -- the Settings section in the address, and removing a broker's credentials or an LLM key asking
   first (the keys are stated by stubbed routes, so none is touched).
-- `scheduled-jobs.spec.ts` -- a schedule edited in Mission Control saying it is kept, and the restore. (That a restart applies it is
+- `scheduled-jobs.spec.ts` -- a schedule edited in System saying it is kept, and the restore. (That a restart applies it is
   in the backend tests: this run cannot restart the app.)
 - `gateway-logic.spec.ts` -- what a lost race says, which skills may still be granted, how a saved change and a narration are
   put in words. No browser or backend.
-- `gateway-edits.spec.ts` -- edits of the gateway config in Agent Fleet and Settings against a real backend: a lost race in Agent
-  Fleet, the LLM order and the raw editor (arranged by making the other editor's change when the page's request is sent), one
+- `gateway-edits.spec.ts` -- edits of the gateway config in Agents and Settings against a real backend: a lost race in Agents, the LLM order and the raw editor (arranged by making the other editor's change when the page's request is sent), one
   version per save, who the audit names, skills chosen from the shipped set, the narration.
-- `analysis-logic.spec.ts` -- the indicator parameters' bounds and wording, the Market Analysis address, the holiday wording, calendar
+- `analysis-logic.spec.ts` -- the indicator parameters' bounds and wording, the Markets > Analysis address, the holiday wording, calendar
   days and India's date, the Markdown reader, the investor-report period rules, the Portfolio figures. No browser or backend.
-- `analysis-pages.spec.ts` -- Market Analysis against a real backend: the address, the holiday calendar, the indicator periods, the
+- `analysis-pages.spec.ts` -- Markets > Analysis against a real backend: the address, the holiday calendar, the indicator periods, the
   lake's lag and the provider health (the last two stated by stubbed routes where the database cannot arrange them). It seeds a
   share's recent bars with `scripts/seed_e2e_recent_bars.py`.
 - `audit-logic.spec.ts` -- what the Audit page decides: India time to UTC, the request and the address for each filter,
   page windows, the wording of a verification, an actor's action shares. No browser or backend.
-- `audit.spec.ts` -- the Audit Log against a real backend: paging to the last entry, server-side filters, a link that
+- `audit.spec.ts` -- the audit log against a real backend: paging to the last entry, server-side filters, a link that
   opens it narrowed, an entity's trace, an actor's summary, filtered exports, the verification result. It signs in many
   times and creates an account to have entries of its own to look for.
 - `csp-logic.spec.ts`, `users-logic.spec.ts` -- the Content-Security-Policy builder and the wording of Settings > Users.
@@ -66,10 +65,18 @@ flows named in that pass and has grown since:
 - `engine-alerts-logic.spec.ts` -- the wording of the engine-alert panel, the top-bar
   count and Settings' Alertmanager line. No browser or backend.
 - `engine-alerts.spec.ts` -- what the trading engine needed a person for: the
-  panel on Mission Control (open and cleared alerts), the count in the top bar that
+  panel on System (open and cleared alerts), the count in the top bar that
   leads to it, an auditor reading it, and Settings' line about the path from
   Prometheus to a channel. `backend/scripts/seed_e2e_engine_alerts.py` writes the
   episodes the broker check, the engine and Alertmanager would have left.
+
+- `nav-logic.spec.ts`, `api-use-logic.spec.ts` -- every page is in the menu once, every address used before the pages were
+  regrouped still opens the right one, and every server call the app has is still made by a screen. No browser or backend.
+- `colours-logic.spec.ts`, `theme-logic.spec.ts` -- the four themes' colours against each other (contrast, the same names in
+  each), no colour written outside `styles/themes.css`, no text under 12 px. No browser or backend.
+- `theme.spec.ts` -- picking a theme, the saved one there before the first paint, every theme recolouring the whole page.
+- `layout.spec.ts`, `contrast.spec.ts`, `contrast-graphics.spec.ts` -- every page of `pages.ts` (taken from the menu) at six widths
+  and in all four themes.
 
 ## Why not `docker compose up`
 

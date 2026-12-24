@@ -16,7 +16,7 @@ async function newSession(token: string, title: string): Promise<Session> {
 
 test('a new chat appears in the list and opens empty', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/chat')
+  await page.goto('/agents/chat')
 
   await page.getByRole('button', { name: 'New chat' }).click()
 
@@ -31,7 +31,7 @@ test('a conversation can be pinned, found by search, and deleted', async ({ page
 
   try {
     await login(page, E2E_USERS.pm)
-    await page.goto('/chat')
+    await page.goto('/agents/chat')
 
     await page.getByPlaceholder('Search sessions').fill(title)
     const row = page.locator('div.group', { hasText: title })
@@ -76,7 +76,7 @@ test('opening a conversation that cannot be loaded says so instead of showing it
         body: JSON.stringify({ detail: 'the message store is down' }),
       }),
     )
-    await page.goto('/chat')
+    await page.goto('/agents/chat')
     await page.getByText(title).first().click()
 
     await expect(page.getByRole('alert').filter({ hasText: 'the message store is down' })).toBeVisible()
@@ -99,7 +99,7 @@ function failing(route: import('@playwright/test').Route, detail: string, status
 }
 
 async function openChat(page: import('@playwright/test').Page, title: string) {
-  await page.goto('/chat')
+  await page.goto('/agents/chat')
   await page.getByPlaceholder('Search sessions').fill(title)
   await page.locator('div.group', { hasText: title }).getByRole('button').first().click()
 }
@@ -163,7 +163,7 @@ test('a delete asks first, names the chat, and cancelling keeps it', async ({ pa
   const session = await newSession(token, title)
   try {
     await login(page, E2E_USERS.pm)
-    await page.goto('/chat')
+    await page.goto('/agents/chat')
     await page.getByPlaceholder('Search sessions').fill(title)
     const row = page.locator('div.group', { hasText: title })
     await row.getByRole('button', { name: 'Delete session' }).focus()
@@ -191,7 +191,7 @@ test('a delete the server refuses stays in the confirmation with its reason', as
     await page.route(`**/api/v1/chat/sessions/${session.id}`, (route) =>
       route.request().method() === 'DELETE' ? failing(route, 'the store is read-only') : route.fallback(),
     )
-    await page.goto('/chat')
+    await page.goto('/agents/chat')
     await page.getByPlaceholder('Search sessions').fill(title)
     await page.locator('div.group', { hasText: title }).getByRole('button', { name: 'Delete session' }).click()
     const dialog = page.getByRole('dialog', { name: 'Delete this chat?' })
@@ -232,7 +232,7 @@ test('a list of chats that cannot be loaded says so, instead of "No chat session
   await page.route('**/api/v1/chat/sessions', (route) =>
     route.request().method() === 'GET' ? failing(route, 'the chat store is down') : route.fallback(),
   )
-  await page.goto('/chat')
+  await page.goto('/agents/chat')
 
   const notice = page.getByRole('alert').filter({ hasText: 'Could not load your chats: the chat store is down' })
   await expect(notice).toBeVisible()

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { BrandMark } from '@/components/shell/brand-mark'
 
 // The frame both sign-in pages share: what the app is, a ribbon of NSE's trading day with where
 // India's clock stands on it, and the form. The ribbon does not say whether the market is open: the
@@ -60,7 +61,7 @@ export function AuthFrame({ titleId, title, lead, children }: { titleId: string;
   return (
     <main className="signin">
       <section className="signin-about" aria-label="About TradingOS">
-        <p className="signin-mark">TradingOS</p>
+        <p className="signin-mark"><BrandMark />TradingOS</p>
         <p className="signin-pitch">
           An orchestrator that watches NSE&apos;s F&amp;O stocks through the session, plans each trade&apos;s exit and odds before it
           sizes it, and trades on paper until you say otherwise.

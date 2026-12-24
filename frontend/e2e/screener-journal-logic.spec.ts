@@ -239,9 +239,9 @@ test.describe('the P&L calendar', () => {
 })
 
 test.describe('the section', () => {
-  test('the journal is a Screener view of its own', () => {
-    expect(screenerViewFor('/screener/journal')?.id).toBe('journal')
-    expect(SCREENER_VIEWS.map((v) => v.id)).toEqual(['board', 'chart', 'overview', 'journal', 'method'])
+  test('trades written down by hand are under Trades, and still carry the Screener\'s notice', () => {
+    expect(screenerViewFor('/trades/mine')?.id).toBe('journal')
+    expect(SCREENER_VIEWS.map((v) => v.id)).toEqual(['board', 'overview', 'stock', 'method', 'journal'])
   })
 
   test('a channel saved for the first time does not get Screener alerts until they are ticked', () => {

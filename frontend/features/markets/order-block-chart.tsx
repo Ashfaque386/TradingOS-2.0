@@ -35,7 +35,7 @@ import { blockName, chartLayout, chartSummary, liquidityName } from '@/lib/scree
 const SYMBOL = /^[A-Z0-9&_-]{1,20}$/
 
 function chartHref(symbol: string) {
-  return `/screener/chart?symbol=${encodeURIComponent(symbol)}`
+  return `/markets/stock?symbol=${encodeURIComponent(symbol)}`
 }
 
 export function OrderBlockChartView() {
@@ -161,7 +161,7 @@ function ChooseStock({ board, invalid, raw }: { board: { bullish: { symbol: stri
   const top = board ? [...board.bullish.slice(0, 5), ...board.bearish.slice(0, 5)].map((r) => r.symbol) : []
   return (
     <section className="screener-empty" aria-label="No stock chosen">
-      <p className="eyebrow">CHOOSE A STOCK</p>
+      <h2 className="text-base font-semibold">Choose a stock</h2>
       <div className="screener-empty-body">
         {invalid && <p>“{raw}” is not a stock symbol. Symbols are letters, digits, &amp;, - and _.</p>}
         <p>Type a symbol above, or pick one from the boards. The chart shows the session&apos;s one-minute candles with the order blocks, liquidity levels, support and resistance the Screener found.</p>
@@ -278,7 +278,7 @@ function SymbolDetail({ data }: { data: ScreenerSymbol }) {
         </div>
         <div>
           <dt>Direction</dt>
-          <dd className={score.direction > 0 ? 'text-bull' : score.direction < 0 ? 'text-bear' : undefined}>
+          <dd className={score.direction > 0 ? 'text-up' : score.direction < 0 ? 'text-down' : undefined}>
             {score.direction > 0 ? '▲ ' : score.direction < 0 ? '▼ ' : ''}
             {DIRECTION_WORD[score.direction] ?? 'No clear direction'}
           </dd>
@@ -337,11 +337,11 @@ function SymbolDetail({ data }: { data: ScreenerSymbol }) {
         )}
       </div>
       <div className="screener-legend" aria-hidden="true">
-        <span><i style={{ borderColor: 'var(--bull)' }} />Rising candle / demand block</span>
-        <span><i style={{ borderColor: 'var(--bear)' }} />Falling candle / supply block</span>
-        <span><i style={{ borderColor: 'var(--liquidity)' }} />Liquidity (dashed: swept or broken)</span>
-        <span><i style={{ borderColor: 'var(--level-support)', borderTopStyle: 'dashed' }} />Support</span>
-        <span><i style={{ borderColor: 'var(--level-resistance)', borderTopStyle: 'dashed' }} />Resistance</span>
+        <span><i style={{ borderColor: 'var(--up)' }} />Rising candle / demand block</span>
+        <span><i style={{ borderColor: 'var(--down)' }} />Falling candle / supply block</span>
+        <span><i style={{ borderColor: 'var(--warn)' }} />Liquidity (dashed: swept or broken)</span>
+        <span><i style={{ borderColor: 'var(--info)', borderTopStyle: 'dashed' }} />Support</span>
+        <span><i style={{ borderColor: 'var(--series-5)', borderTopStyle: 'dashed' }} />Resistance</span>
       </div>
       {layout && layout.offChart.length > 0 && (
         <p className="screener-muted mt-2 text-xs">
@@ -411,7 +411,7 @@ function SmallTable({ title, head, rows, empty }: { title: string; head: string[
   const headingId = useId()
   return (
     <div className="min-w-0">
-      <h3 id={headingId} className="text-sm font-semibold text-foreground">{title}</h3>
+      <h3 id={headingId} className="text-sm font-semibold text-ink">{title}</h3>
       {rows.length === 0 ? (
         <p className="screener-muted mt-1 text-xs">{empty}</p>
       ) : (

@@ -1,13 +1,14 @@
 'use client'
 
 import { createContext, useCallback, useContext, useMemo } from 'react'
-import { type KillSwitchState, type MarketHours, getKillSwitch, getMarketHours, listEngineAlerts } from '@/lib/api'
+import { type KillSwitchState, type MarketHours, type OrchestratorStatus, getKillSwitch, getMarketHours, getOrchestratorStatus, listEngineAlerts } from '@/lib/api'
 import { usePolling } from '@/lib/use-polling'
 
 const POLL_MS = 30_000
 
 interface Snapshot {
   marketHours: MarketHours | null
+  day: OrchestratorStatus | null
   paper: KillSwitchState | null
   live: KillSwitchState | null
   engineAlerts: EngineAlertCount | null
@@ -22,6 +23,8 @@ export interface EngineAlertCount {
 export interface ConsoleState {
   /** Null until read, and null again when the last read failed: an unknown is never shown as "open" or "armed". */
   marketHours: MarketHours | null
+  /** Where the trading day stands (the top bar's strip); null when it could not be read. */
+  day: OrchestratorStatus | null
   killSwitch: { paper: KillSwitchState | null; live: KillSwitchState | null }
   /** Null when it could not be read: an unknown count is not shown as zero. */
   engineAlerts: EngineAlertCount | null
@@ -35,17 +38,19 @@ export interface ConsoleState {
 const ConsoleStateContext = createContext<ConsoleState | null>(null)
 
 async function readSnapshot(): Promise<Snapshot> {
-  const [hours, paper, live, alerts] = await Promise.allSettled([
+  const [hours, paper, live, alerts, day] = await Promise.allSettled([
     getMarketHours(),
     getKillSwitch('paper'),
     getKillSwitch('live'),
     listEngineAlerts('open', 1),
+    getOrchestratorStatus(),
   ])
   if (hours.status === 'rejected' && paper.status === 'rejected' && live.status === 'rejected') {
     throw hours.reason
   }
   return {
     marketHours: hours.status === 'fulfilled' ? hours.value : null,
+    day: day.status === 'fulfilled' ? day.value : null,
     paper: paper.status === 'fulfilled' ? paper.value : null,
     live: live.status === 'fulfilled' ? live.value : null,
     engineAlerts:
@@ -68,6 +73,7 @@ export function ConsoleStateProvider({ children }: { children: React.ReactNode }
     const known = error ? null : data
     return {
       marketHours: known?.marketHours ?? null,
+      day: known?.day ?? null,
       killSwitch: { paper: known?.paper ?? null, live: known?.live ?? null },
       engineAlerts: known?.engineAlerts ?? null,
       error,

@@ -39,13 +39,13 @@ export function ReadinessCard() {
             {data.checks.map((c) => (
               <li key={c.key} className="flex items-start gap-2 text-xs" data-testid={`readiness-${c.key}`} data-ok={c.ok}>
                 {c.ok ? (
-                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-label="passes" />
+                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-up" aria-label="passes" />
                 ) : (
-                  <CircleDashed className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-label="not yet" />
+                  <CircleDashed className="mt-0.5 size-3.5 shrink-0 text-warn" aria-label="not yet" />
                 )}
                 <div>
                   <strong>{c.label}</strong>
-                  <p className="text-muted-foreground">
+                  <p className="text-ink-2">
                     {c.detail}
                     {!c.ok && <> Where: {c.where}.</>}
                   </p>

@@ -265,8 +265,8 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Advisories against what the console ships (not the dev tools: shadcn's CLI alone brings a
-      # hundred). The backend's equivalent is pip-audit. A moderate or worse advisory fails the
+      # Advisories against what the console ships (not the dev tools). The backend's equivalent is
+      # pip-audit. A moderate or worse advisory fails the
       # build; the fix is a version bump (package.json, or `overrides` in pnpm-workspace.yaml for a
       # package Next carries inside itself). Any later push catches an advisory published later.
       - name: pnpm audit (production dependencies)

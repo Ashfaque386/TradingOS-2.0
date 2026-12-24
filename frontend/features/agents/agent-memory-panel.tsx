@@ -161,18 +161,14 @@ export function AgentMemoryPanel({
 
   return (
     <section className="pulse-panel flex flex-col overflow-hidden" aria-label="Agent memory">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
         <div>
-          <p className="eyebrow flex items-center gap-2">
-            <Brain className="size-3 text-cyan-300" />
-            AGENT MEMORY · LONG-TERM
-            {status && (
-              <span className="font-mono text-[9px] tracking-wider text-muted-foreground">
-                {available ? 'ONLINE' : 'UNAVAILABLE'}
-              </span>
-            )}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <Brain className="size-4 text-accent" aria-hidden="true" />
+            Agent memory
+            {status && <span className="text-xs font-normal text-ink-2">{available ? 'Online' : 'Unavailable'}</span>}
+          </h2>
+          <p className="mt-1 text-xs text-ink-2">
             {available
               ? `Lessons the pipeline recalls before a run and records after it · ${status?.embedding_provider} / ${status?.embedding_model}`
               : 'Vector memory the agents recall from and write to across runs'}
@@ -183,26 +179,26 @@ export function AgentMemoryPanel({
         </button>
       </div>
 
-      {statusError && <p className="px-4 pt-3 text-xs text-rose-300">{statusError}</p>}
+      {statusError && <p className="px-4 pt-3 text-xs text-down">{statusError}</p>}
 
       {status && !available && (
-        <div className="m-4 flex items-start gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[.06] p-3 text-xs text-amber-100" role="status">
+        <div className="m-4 flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn" role="status">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <div>
             <p>Memory is not available. Pipeline runs proceed without recalled lessons.</p>
-            <p className="mt-1 font-mono text-[10px] text-amber-100/80">{status.reason}</p>
+            <p className="mt-1 text-xs text-warn">{status.reason}</p>
           </div>
         </div>
       )}
 
       {canConfigure && settings && (
-        <form onSubmit={handleSaveSettings} className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3" aria-label="Memory embedding settings">
-          <span className="text-[10px] tracking-wider text-muted-foreground">EMBEDDINGS</span>
+        <form onSubmit={handleSaveSettings} className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3" aria-label="Memory embedding settings">
+          <span className="text-xs text-ink-2">Embeddings</span>
           <select
             value={provider}
             onChange={(e) => setProvider(e.target.value)}
             aria-label="Embedding provider"
-            className="rounded-md border border-white/10 bg-transparent px-2 py-1 text-xs"
+            className="rounded-md border border-line bg-transparent px-2 py-1 text-xs"
           >
             {settings.supported_providers.map((p) => (
               <option key={p} value={p}>
@@ -215,7 +211,7 @@ export function AgentMemoryPanel({
             onChange={(e) => setModel(e.target.value)}
             placeholder={`e.g. ${MODEL_HINTS[provider] ?? 'an embedding model'}`}
             aria-label="Embedding model"
-            className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-ink outline-none focus-visible:border-[var(--accent)] placeholder:text-ink-2"
           />
           <button type="submit" disabled={savingSettings || !provider || !model.trim()} className="button-primary">
             {savingSettings ? <RefreshCw className="size-3 animate-spin" /> : null}
@@ -226,7 +222,7 @@ export function AgentMemoryPanel({
               Reset
             </button>
           )}
-          <p className="basis-full text-[10px] text-muted-foreground">
+          <p className="basis-full text-xs text-ink-2">
             {settings.source === 'database'
               ? `Saved by ${settings.updated_by ?? 'an operator'} — persists across restarts. `
               : settings.source === 'environment'
@@ -241,29 +237,29 @@ export function AgentMemoryPanel({
 
       {available && (
         <>
-          <div className="flex flex-wrap gap-2 border-b border-white/5 px-4 py-3 text-[10px]" aria-label="Memory collections">
+          <div className="flex flex-wrap gap-2 border-b border-line px-4 py-3 text-xs" aria-label="Memory collections">
             {status?.collections.map((c) => (
-              <span key={c.kind} className="rounded-md border border-white/10 px-2 py-1 font-mono text-muted-foreground">
-                {c.kind} <span className="text-foreground">{c.count}</span>
+              <span key={c.kind} className="rounded-md border border-line px-2 py-1 text-ink-2">
+                {c.kind} <span className="text-ink">{c.count}</span>
                 {c.dimension ? ` · ${c.dimension}d` : ''}
               </span>
             ))}
           </div>
 
-          <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3">
-            <Search className="size-4 shrink-0 text-cyan-300" />
+          <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+            <Search className="size-4 shrink-0 text-accent" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search what the agents remember..."
               aria-label="Memory search"
-              className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-ink outline-none focus-visible:border-[var(--accent)] placeholder:text-ink-2"
             />
             <select
               value={queryKind}
               onChange={(e) => setQueryKind(e.target.value as MemoryKind | '')}
               aria-label="Memory kind filter"
-              className="rounded-md border border-white/10 bg-transparent px-2 py-1 text-xs"
+              className="rounded-md border border-line bg-transparent px-2 py-1 text-xs"
             >
               <option value="">all kinds</option>
               {KINDS.map((k) => (
@@ -279,20 +275,20 @@ export function AgentMemoryPanel({
           </form>
 
           {canWrite && (
-            <form onSubmit={handleRemember} className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3">
-              <Plus className="size-4 shrink-0 text-cyan-300" />
+            <form onSubmit={handleRemember} className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <Plus className="size-4 shrink-0 text-accent" />
               <input
                 value={newText}
                 onChange={(e) => setNewText(e.target.value)}
                 placeholder="Add a note for the agents to remember..."
                 aria-label="New memory"
-                className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-foreground outline-none focus-visible:border-[var(--ring)] placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 rounded-lg border bg-transparent px-2 py-1 text-sm text-ink outline-none focus-visible:border-[var(--accent)] placeholder:text-ink-2"
               />
               <select
                 value={newKind}
                 onChange={(e) => setNewKind(e.target.value as MemoryKind)}
                 aria-label="New memory kind"
-                className="rounded-md border border-white/10 bg-transparent px-2 py-1 text-xs"
+                className="rounded-md border border-line bg-transparent px-2 py-1 text-xs"
               >
                 {KINDS.map((k) => (
                   <option key={k} value={k}>
@@ -307,16 +303,16 @@ export function AgentMemoryPanel({
             </form>
           )}
 
-          {error && <p className="px-4 pt-3 text-xs text-rose-300">{error}</p>}
+          {error && <p className="px-4 pt-3 text-xs text-down">{error}</p>}
 
           <div className="max-h-[260px] overflow-y-auto" aria-label="Memory results">
-            {hits === null && <div className="p-4 text-xs text-muted-foreground">Search to see the closest memories.</div>}
-            {hits?.length === 0 && <div className="p-4 text-xs text-muted-foreground">Nothing remembered that is close to that yet.</div>}
+            {hits === null && <div className="p-4 text-xs text-ink-2">Search to see the closest memories.</div>}
+            {hits?.length === 0 && <div className="p-4 text-xs text-ink-2">Nothing remembered that is close to that yet.</div>}
             {hits?.map((hit) => (
-              <div key={hit.id} className="flex items-start gap-3 border-b border-white/5 px-4 py-2.5" data-memory-kind={hit.kind}>
+              <div key={hit.id} className="flex items-start gap-3 border-b border-line px-4 py-2.5" data-memory-kind={hit.kind}>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-foreground">{hit.text}</p>
-                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                  <p className="text-xs text-ink">{hit.text}</p>
+                  <p className="mt-0.5 text-xs text-ink-2">
                     {hit.kind} · similarity {hit.score.toFixed(2)}
                     {typeof hit.metadata.event === 'string' ? ` · ${hit.metadata.event}` : ''}
                   </p>

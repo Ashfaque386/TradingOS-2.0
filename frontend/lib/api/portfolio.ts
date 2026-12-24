@@ -38,7 +38,7 @@ export type PortfolioRiskMetrics = {
 export const getPortfolioRiskMetrics = () =>
   apiGet<PortfolioRiskMetrics>('/api/v1/portfolio/risk-metrics')
 
-// ---- Investor Reports (Phase 19, docs/phase19-audit.md Part 2.5/3.3) --
+// ---- Trades > Reports (Phase 19, docs/phase19-audit.md Part 2.5/3.3) --
 // real markdown narratives from src.orchestration.investor_reporting,
 // browsable here, plus a manual "generate now" trigger for ops. ----
 export type InvestorReportSummary = {

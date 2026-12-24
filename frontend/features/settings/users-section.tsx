@@ -55,7 +55,7 @@ function CreateForm({ onCreated, onOutcome }: { onCreated: () => void; onOutcome
   }
 
   return (
-    <form className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3" onSubmit={submit} aria-label="Create an account">
+    <form className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-line p-3" onSubmit={submit} aria-label="Create an account">
       <label className="set-field">
         <span>Email address</span>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
@@ -75,8 +75,8 @@ function CreateForm({ onCreated, onOutcome }: { onCreated: () => void; onOutcome
       <button className="set-btn set-btn-primary" type="submit" disabled={busy || email === '' || password === '' || problem !== null}>
         <UserPlus className="size-3.5" /> Create account
       </button>
-      <p className="w-full text-xs text-muted-foreground">{ROLE_MEANING[role]}.</p>
-      {problem && <p className="w-full text-xs text-rose-300" role="alert">{problem}</p>}
+      <p className="w-full text-xs text-ink-2">{ROLE_MEANING[role]}.</p>
+      {problem && <p className="w-full text-xs text-down" role="alert">{problem}</p>}
     </form>
   )
 }
@@ -113,7 +113,7 @@ export function UsersSection() {
         </div>
       </div>
 
-      {!allowed && <p className="text-xs text-muted-foreground">Read-only — SystemAdministrator role required.</p>}
+      {!allowed && <p className="text-xs text-ink-2">Read-only — SystemAdministrator role required.</p>}
       {allowed && error && <ErrorNotice message={`Could not read the accounts: ${error}`} onRetry={() => void refresh()} className="mb-3" />}
       {allowed && loading && !data && !error && <p className="set-inbound-note">Reading the accounts…</p>}
 

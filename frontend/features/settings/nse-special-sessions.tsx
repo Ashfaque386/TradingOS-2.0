@@ -79,7 +79,7 @@ export function NseSpecialSessions({
               </tr>
             ))}
             {sessions.length === 0 && (
-              <tr><td colSpan={canEdit ? 6 : 5} className="p-4 text-center text-xs text-muted-foreground">No special sessions entered for {year}.</td></tr>
+              <tr><td colSpan={canEdit ? 6 : 5} className="p-4 text-center text-xs text-ink-2">No special sessions entered for {year}.</td></tr>
             )}
           </tbody>
         </table>

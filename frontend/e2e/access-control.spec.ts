@@ -95,7 +95,7 @@ test('a WebSocket is opened with a one-time ticket, never the access token', asy
 
   await login(page, E2E_USERS.admin)
   // Mission Control streams its runs over a socket (Today, the first page, polls instead).
-  await page.goto('/mission-control')
+  await page.goto('/system')
   await expect.poll(() => urls.length, { timeout: 15_000 }).toBeGreaterThan(0)
 
   for (const url of urls) {
@@ -228,7 +228,7 @@ test('signing a person out everywhere ends their session', async ({ page, browse
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere' }).click()
   await expect(page.getByTestId('users-result')).toContainText(`of ${email} ended.`)
 
-  await theirs.goto('/playbooks')
+  await theirs.goto('/strategy')
   await expect(theirs).toHaveURL(/\/login$/, { timeout: 15_000 })
 })
 

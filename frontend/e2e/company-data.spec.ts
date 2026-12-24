@@ -38,7 +38,7 @@ test('an administrator adds an upcoming macro date, Market Analysis shows it, an
   await expect(section.getByRole('table', { name: 'Upcoming macro dates' })).toContainText(TITLE)
   await page.screenshot({ path: 'test-results/macro-calendar.png', fullPage: true })
 
-  await page.goto('/analysis?tab=macro')
+  await page.goto('/markets/analysis?tab=macro')
   const tab = page.getByTestId('macro-tab')
   await expect(tab.getByRole('table', { name: 'Upcoming macro dates' })).toContainText(TITLE)
   await expect(tab).toContainText(`Settings (${E2E_USERS.admin.email})`)
@@ -62,7 +62,7 @@ test('another role reads the calendar but cannot change it', async ({ page }) =>
 
 test('the Fundamentals tab says what has been fetched and where it comes from', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/analysis?tab=fundamentals')
+  await page.goto('/markets/analysis?tab=fundamentals')
 
   const tab = page.getByTestId('fundamentals-tab')
   await expect(tab.getByTestId('fundamentals-fetch')).toContainText('Company results: not fetched yet.')

@@ -29,19 +29,19 @@ test.afterEach(async ({ page }) => {
 test.describe('the view is in the address', () => {
   test('a tab opened from a link is the one shown, and a tab chosen is kept across a reload', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=holidays&year=2026')
+    await page.goto('/markets/analysis?tab=holidays&year=2026')
     const tabs = page.getByRole('tablist', { name: 'Market analysis views' })
     await expect(tabs.getByRole('tab', { name: 'Holiday Calendar' })).toHaveAttribute('aria-selected', 'true')
 
     await tabs.getByRole('tab', { name: 'Datalake Status' }).click()
-    await expect(page).toHaveURL(/\/analysis\?tab=datalake$/)
+    await expect(page).toHaveURL(/\/markets\/analysis\?tab=datalake$/)
     await page.reload()
     await expect(tabs.getByRole('tab', { name: 'Datalake Status' })).toHaveAttribute('aria-selected', 'true')
   })
 
   test('an address that names a tab or a share the page does not know opens the Pulse, not an error', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=admin&symbol=%3Cscript%3E')
+    await page.goto('/markets/analysis?tab=admin&symbol=%3Cscript%3E')
     await expect(page.getByRole('tab', { name: 'Pulse' })).toHaveAttribute('aria-selected', 'true')
   })
 })
@@ -49,7 +49,7 @@ test.describe('the view is in the address', () => {
 test.describe('the holiday calendar', () => {
   test('a year is listed with its weekday closures, and a holiday on a weekend is marked as changing nothing', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=holidays&year=2026')
+    await page.goto('/markets/analysis?tab=holidays&year=2026')
 
     const table = page.getByRole('table', { name: 'Trading holidays in 2026' })
     const republicDay = table.getByRole('row', { name: /Republic Day/ })
@@ -67,7 +67,7 @@ test.describe('the holiday calendar', () => {
 
   test('a year the calendar file does not cover says its movable holidays are being treated as trading days', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=holidays&year=2040')
+    await page.goto('/markets/analysis?tab=holidays&year=2040')
 
     const warning = page.getByRole('alert').filter({ hasText: 'lists no movable holidays for 2040' })
     await expect(warning).toBeVisible()
@@ -79,7 +79,7 @@ test.describe('the holiday calendar', () => {
 
   test('choosing another year loads it and puts it in the address', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=holidays')
+    await page.goto('/markets/analysis?tab=holidays')
     const thisYear = Number(await page.getByLabel('Year').inputValue())
     await page.getByLabel('Year').selectOption(String(thisYear + 1))
 
@@ -90,7 +90,7 @@ test.describe('the holiday calendar', () => {
   test('a calendar that cannot be loaded says so, with a way to try again', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/market-data/holidays*', (route) => respond(route, { detail: 'the calendar is down' }, 500))
-    await page.goto('/analysis?tab=holidays')
+    await page.goto('/markets/analysis?tab=holidays')
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the holiday calendar: the calendar is down' })
     await expect(notice).toBeVisible()
@@ -101,7 +101,7 @@ test.describe('the holiday calendar', () => {
 test.describe('the indicator periods', () => {
   const open = async (page: import('@playwright/test').Page) => {
     await login(page, E2E_USERS.pm)
-    await page.goto(`/analysis?tab=technical&symbol=${bars.symbol}`)
+    await page.goto(`/markets/analysis?tab=technical&symbol=${bars.symbol}`)
     await expect(page.getByRole('heading', { name: /SMA\(20\) · EMA\(20\) · Bollinger\(20, 2\)/ })).toBeVisible()
   }
 
@@ -109,7 +109,7 @@ test.describe('the indicator periods', () => {
     await open(page)
     await expect(page.getByRole('heading', { name: 'RSI(14)' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'MACD(12, 26, 9)' })).toBeVisible()
-    await expect(page.getByText(`80 BARS, ${bars.first} TO ${bars.last}`)).toBeVisible()
+    await expect(page.getByText(`80 daily bars, ${bars.first} to ${bars.last}`)).toBeVisible()
   })
 
   test('new periods are applied, asked of the server, and shown in every title', async ({ page }) => {
@@ -163,7 +163,7 @@ test.describe('the indicator periods', () => {
 
   test('a share that is not in the instrument list can be opened by typing it, and an empty lake is said to be empty', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=technical')
+    await page.goto('/markets/analysis?tab=technical')
     await page.getByLabel('Search symbol').fill('zznotlisted')
     await page.getByRole('button', { name: 'Open ZZNOTLISTED (not in the instrument list)' }).click()
 
@@ -174,7 +174,7 @@ test.describe('the indicator periods', () => {
   test('an instrument list that cannot be loaded says so, with a way to try again', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/market-data/instruments*', (route) => respond(route, { detail: 'the master is down' }, 500))
-    await page.goto('/analysis?tab=technical')
+    await page.goto('/markets/analysis?tab=technical')
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the instrument list: the master is down' })
     await expect(notice).toBeVisible()
@@ -185,7 +185,7 @@ test.describe('the indicator periods', () => {
 test.describe('the data lake', () => {
   test('the day backtests require, and how far behind the newest daily data is, are shown', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=datalake')
+    await page.goto('/markets/analysis?tab=datalake')
 
     await expect(page.getByText('Backtests require daily data for')).toBeVisible()
     await expect(page.getByTestId('lake-behind')).toContainText(/current|\d+ trading days? behind|no daily data in the lake/)
@@ -230,7 +230,7 @@ test.describe('the data lake', () => {
         },
       ]),
     )
-    await page.goto('/analysis?tab=datalake')
+    await page.goto('/markets/analysis?tab=datalake')
 
     await expect(page.getByTestId('lake-behind')).toContainText('2 trading days behind')
     await expect(page.getByText('2026-10-30', { exact: true })).toBeVisible()
@@ -243,7 +243,7 @@ test.describe('the data lake', () => {
   test('a lake status that cannot be read says so, with a way to try again', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/market-data/datalake/status', (route) => respond(route, { detail: 'the lake is down' }, 500))
-    await page.goto('/analysis?tab=datalake')
+    await page.goto('/markets/analysis?tab=datalake')
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the data lake status: the lake is down' })
     await expect(notice).toBeVisible()
@@ -272,7 +272,7 @@ test.describe('the provider health', () => {
         },
       }),
     )
-    await page.goto('/analysis?tab=providers')
+    await page.goto('/markets/analysis?tab=providers')
 
     await expect(page.getByTestId('llm-health-anthropic')).toHaveText('last answered 02 Nov 2026, 09:30:00')
     await expect(page.getByTestId('llm-health-openai')).toHaveText(
@@ -287,7 +287,7 @@ test.describe('the provider health', () => {
     await page.route('**/api/v1/system/vitals', (route) =>
       respond(route, { llm: { active_provider: null, token_usage_today: {}, provider_health: [] } }),
     )
-    await page.goto('/analysis?tab=providers')
+    await page.goto('/markets/analysis?tab=providers')
 
     await expect(page.getByTestId('llm-health-anthropic')).toHaveText('has not answered since the backend started')
   })
@@ -296,7 +296,7 @@ test.describe('the provider health', () => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/settings/llm-providers', (route) => respond(route, providers))
     await page.route('**/api/v1/system/vitals', (route) => respond(route, { detail: 'vitals are down' }, 500))
-    await page.goto('/analysis?tab=providers')
+    await page.goto('/markets/analysis?tab=providers')
 
     await expect(page.getByRole('alert').filter({ hasText: 'Could not load the provider health: vitals are down' })).toBeVisible()
     await expect(page.getByText('configured · in fallback chain').first()).toBeVisible()
@@ -314,7 +314,7 @@ test('the pulse says when its figures are from, in India time', async ({ page })
       global_indices_change_pct: { SP500: -0.2 },
     }),
   )
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
 
   await expect(page.getByText('As of 02 Nov 2026, 09:30:00 India time, refreshed every 30 seconds')).toBeVisible()
 })

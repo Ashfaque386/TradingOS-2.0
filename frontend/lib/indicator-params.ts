@@ -1,4 +1,4 @@
-// The indicator parameters a person may choose on Market Analysis, and the rules the server holds them
+// The indicator parameters a person may choose on Markets > Analysis, and the rules the server holds them
 // to (backend `GET /market-data/indicators/{symbol}`). The server is the authority; these let a box say
 // what is wrong before a request is made, and say it in the same words.
 

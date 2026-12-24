@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openPage } from './pages'
 import { E2E_USERS, login, API_BASE_URL } from './utils'
 
 
@@ -41,8 +42,7 @@ test('kill switch trips on a real drawdown and a risk manager can reset it from 
   await expect(page.getByText('TRIPPED', { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // The banner is on every page, not only Today, and says why and by how much.
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
-  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Investor Reports' }).click()
+  await openPage(page, '/trades/reports')
   const banner = page.getByRole('alert').filter({ hasText: 'The paper kill switch is tripped' })
   await expect(banner).toBeVisible()
   await expect(banner).toContainText('Drawdown 20.0% against a')
@@ -58,7 +58,7 @@ test('kill switch trips on a real drawdown and a risk manager can reset it from 
   await confirm.click()
 
   await expect(banner).toHaveCount(0, { timeout: 15_000 })
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Today' }).click()
+  await openPage(page, '/')
   await expect(page.getByText('OFF · ARMED', { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // The reset must be truthfully attributed -- never self-clears, always

@@ -144,18 +144,18 @@ export function RiskLimitsSection() {
             <div className="set-risk-meta">
               <span className="set-risk-label">{spec.label}</span>
               <strong className="mono">{spec.effective}{spec.unit}</strong>
-              <small className="block text-muted-foreground">
+              <small className="block text-ink-2">
                 {spec.applied ? 'applied through dual control' : `default, none applied yet`} · {spec.enforced ? 'read by the automatic kill switch' : 'not read by anything yet, so changing it changes nothing'}
               </small>
-              <small className="block text-muted-foreground">{spec.description}</small>
+              <small className="block text-ink-2">{spec.description}</small>
             </div>
           </div>
         ))}
-        {data && catalog.length === 0 && <p className="text-xs text-muted-foreground">No risk limits are defined.</p>}
+        {data && catalog.length === 0 && <p className="text-xs text-ink-2">No risk limits are defined.</p>}
       </div>
 
       {canOperate && (
-        <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3">
+        <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-line p-3">
           <label className="set-field">
             <span>Limit</span>
             <select value={limitName} onChange={(e) => setLimitName(e.target.value)}>
@@ -174,7 +174,7 @@ export function RiskLimitsSection() {
           <button className="set-btn set-btn-primary" disabled={busy || !chosen || proposedValue === '' || rangeProblem !== null} onClick={handleStage}>
             Stage change
           </button>
-          {rangeProblem && <p className="w-full text-xs text-rose-300" role="alert">{rangeProblem}</p>}
+          {rangeProblem && <p className="w-full text-xs text-down" role="alert">{rangeProblem}</p>}
         </div>
       )}
 
@@ -189,15 +189,15 @@ export function RiskLimitsSection() {
               <div className="set-risk-meta">
                 <span className="set-risk-label">{spec?.label ?? c.limit_name}</span>
                 <strong className="mono">→ {c.proposed_value}{spec?.unit ?? ''}</strong>
-                <small className="block text-muted-foreground">{STATUS_TEXT[c.status] ?? c.status}</small>
-                <small className="block text-muted-foreground">
+                <small className="block text-ink-2">{STATUS_TEXT[c.status] ?? c.status}</small>
+                <small className="block text-ink-2">
                   staged by {who(c.staged_by_label, c.staged_by, user?.id)} {when(c.staged_at)}
                   {c.reason ? ` — “${c.reason}”` : ''}
                 </small>
-                {c.confirmed_by && <small className="block text-muted-foreground">confirmed by {who(c.confirmed_by_label, c.confirmed_by, user?.id)} {when(c.confirmed_at)}</small>}
-                {c.applied_by && <small className="block text-muted-foreground">applied by {who(c.applied_by_label, c.applied_by, user?.id)} {when(c.applied_at)}</small>}
+                {c.confirmed_by && <small className="block text-ink-2">confirmed by {who(c.confirmed_by_label, c.confirmed_by, user?.id)} {when(c.confirmed_at)}</small>}
+                {c.applied_by && <small className="block text-ink-2">applied by {who(c.applied_by_label, c.applied_by, user?.id)} {when(c.applied_at)}</small>}
                 {c.rejected_by && (
-                  <small className="block text-muted-foreground">
+                  <small className="block text-ink-2">
                     {c.rejected_by === c.staged_by ? 'cancelled' : 'rejected'} by {who(c.rejected_by_label, c.rejected_by, user?.id)} {when(c.rejected_at)}
                     {c.rejection_reason ? ` — “${c.rejection_reason}”` : ''}
                   </small>
@@ -221,13 +221,13 @@ export function RiskLimitsSection() {
             </div>
           )
         })}
-        {data && changes.length === 0 && <p className="text-xs text-muted-foreground">No limit has ever been changed.</p>}
+        {data && changes.length === 0 && <p className="text-xs text-ink-2">No limit has ever been changed.</p>}
       </div>
 
       {canOperate && (
-        <details className="mt-4 rounded-xl border border-white/10 p-3">
-          <summary className="cursor-pointer text-xs text-muted-foreground">Drill: judge numbers you type (the limit is not changed)</summary>
-          <p className="mt-2 text-xs text-muted-foreground">
+        <details className="mt-4 rounded-xl border border-line p-3">
+          <summary className="cursor-pointer text-xs text-ink-2">Drill: judge numbers you type (the limit is not changed)</summary>
+          <p className="mt-2 text-xs text-ink-2">
             Runs the drawdown check on the equity and peak below. If they breach the threshold, the real kill switch for that mode trips and stays tripped until reset.
           </p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
@@ -240,7 +240,7 @@ export function RiskLimitsSection() {
               </button>
             ))}
           </div>
-          {drillResult && <p className="mt-2 text-xs text-cyan-200" role="status">{drillResult}</p>}
+          {drillResult && <p className="mt-2 text-xs text-accent" role="status">{drillResult}</p>}
         </details>
       )}
 

@@ -9,7 +9,7 @@ test.describe('the instrument master', () => {
   test('the symbol list is the first page of the master with the total, and what is typed narrows it on the server', async ({ page }) => {
     const seeded = parseSeedOutput(runSeedScript('seed_e2e_instruments.py'))
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=technical')
+    await page.goto('/markets/analysis?tab=technical')
 
     await expect(page.getByText(/Showing the first 50 of [\d,]+ symbols/)).toBeVisible()
     await expect(page.locator('.symbol-chip')).toHaveCount(50)
@@ -29,7 +29,7 @@ test.describe('the instrument master', () => {
   test('a search is by any part of the symbol, in any case', async ({ page }) => {
     const seeded = parseSeedOutput(runSeedScript('seed_e2e_instruments.py'))
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=freshness')
+    await page.goto('/markets/analysis?tab=freshness')
 
     await page.getByLabel('Search symbol').fill(`${seeded.equity_prefix.toLowerCase()}12`)
 
@@ -40,7 +40,7 @@ test.describe('the instrument master', () => {
   test('an underlying\'s option contracts are shown a page at a time, and the underlyings are listed by name', async ({ page }) => {
     const seeded = parseSeedOutput(runSeedScript('seed_e2e_instruments.py'))
     await login(page, E2E_USERS.pm)
-    await page.goto('/analysis?tab=chain')
+    await page.goto('/markets/analysis?tab=chain')
 
     await page.getByLabel('Underlying').selectOption(seeded.underlying)
 

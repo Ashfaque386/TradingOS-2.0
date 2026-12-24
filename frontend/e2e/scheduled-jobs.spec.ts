@@ -23,7 +23,7 @@ test('a changed schedule says it is kept across restarts and what the code\'s ow
   const original = (await job(token)).trigger
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/mission-control')
+    await page.goto('/system')
 
     await row(page).getByRole('button', { name: `Edit schedule of ${JOB}` }).click()
     await row(page).getByPlaceholder('0-23').fill('9')
@@ -61,7 +61,7 @@ test('cancelling a restore leaves the chosen schedule in place', async ({ page }
   try {
     await api(token, `/api/v1/system/scheduled-jobs/${SCHEDULER}/${JOB}/schedule`, { method: 'PUT', body: { hour: 8, minute: 15 } })
     await login(page, E2E_USERS.admin)
-    await page.goto('/mission-control')
+    await page.goto('/system')
 
     await row(page).getByRole('button', { name: `Restore the default schedule of ${JOB}` }).click()
     await page.getByRole('dialog', { name: /^Restore the default schedule/ }).getByRole('button', { name: 'Cancel' }).click()
@@ -78,7 +78,7 @@ test('someone who may not manage jobs sees that a schedule was chosen but has no
   try {
     await api(token, `/api/v1/system/scheduled-jobs/${SCHEDULER}/${JOB}/schedule`, { method: 'PUT', body: { hour: 8, minute: 15 } })
     await login(page, E2E_USERS.pm)
-    await page.goto('/mission-control')
+    await page.goto('/system')
 
     await expect(page.getByTestId(`customised-${SCHEDULER}-${JOB}`)).toBeVisible()
     await expect(page.getByRole('button', { name: `Edit schedule of ${JOB}` })).toHaveCount(0)

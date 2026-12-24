@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { openPage } from './pages'
 import { API_BASE_URL, E2E_USERS, api, login, tokenFor } from './utils'
 
 // The Audit Log is for the auditor and the administrator only, reads the hash-chained record, and
@@ -29,9 +30,9 @@ async function seedEntity(): Promise<string> {
 
 test('the read-only auditor reads the log, opens an entry and filters it', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
 
-  await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible()
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
 
   const firstToggle = page.getByRole('button', { name: /^Show details of entry/ }).first()
@@ -54,7 +55,7 @@ test('the read-only auditor reads the log, opens an entry and filters it', async
 test('the log is paged on the server: every page, in order, to the very last entry', async ({ page }) => {
   for (let i = 0; i < 60; i += 1) await tokenFor(E2E_USERS.auditor) // each sign-in is one more entry
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
 
   await expect(page.getByText(/^Showing 1–25 of [\d,]+$/)).toBeVisible()
@@ -90,7 +91,7 @@ test('Next, clicked as the page opens, is not undone when the search box settles
   const now = new Date()
   await page.clock.install({ time: now })
   await page.clock.pauseAt(new Date(now.getTime() + 1_000))
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(/^Showing 1–25 of [\d,]+$/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Next', exact: true }).click()
@@ -104,7 +105,7 @@ test('a filter is applied by the server: only that actor’s entries, counted, a
   await seedEntity()
   const token = await tokenFor(E2E_USERS.auditor)
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
 
   await page.getByLabel('Actor', { exact: true }).selectOption(ADMIN)
@@ -127,7 +128,7 @@ test('a link can open the log already narrowed to one thing', async ({ page }) =
   const entityId = await seedEntity()
 
   await login(page, E2E_USERS.auditor)
-  await page.goto(`/audit?entity_id=${encodeURIComponent(entityId)}`)
+  await page.goto(`/system/audit?entity_id=${encodeURIComponent(entityId)}`)
 
   await expect(page.getByLabel('Entity id')).toHaveValue(entityId)
   await expect(page.getByText('1 entry match')).toBeVisible()
@@ -137,7 +138,7 @@ test('a link can open the log already narrowed to one thing', async ({ page }) =
 test('an entity opens its whole trace, oldest first, and the log can be narrowed to it', async ({ page }) => {
   const entityId = await seedEntity()
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
   await page.getByPlaceholder('Search entity id, actor, action...').fill(entityId)
   await expect(page.getByText('1 entry match')).toBeVisible()
@@ -167,7 +168,7 @@ test('an entity opens its whole trace, oldest first, and the log can be narrowed
 test('an actor opens a summary of what they have done, and the log can be narrowed to them', async ({ page }) => {
   const entityId = await seedEntity()
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
   await page.getByPlaceholder('Search entity id, actor, action...').fill(entityId)
   await expect(page.getByText('1 entry match')).toBeVisible()
@@ -192,7 +193,7 @@ test('an actor opens a summary of what they have done, and the log can be narrow
 test('an export follows the filters: only what the page is showing is in the file', async ({ page }) => {
   await seedEntity()
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
   const actor = ADMIN
   await page.getByLabel('Actor', { exact: true }).selectOption(actor)
@@ -207,7 +208,7 @@ test('an export follows the filters: only what the page is showing is in the fil
 
 test('a range that ends before it starts is named, not shown as an empty log', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
 
   await page.getByLabel('From (India time)').fill('2026-11-02T10:00')
@@ -218,12 +219,12 @@ test('a range that ends before it starts is named, not shown as an empty log', a
 
 test('the auditor cannot run the chain verification, the administrator can and sees what was checked', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText('Chain not yet verified this session')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run verification' })).toHaveCount(0)
 
   await login(page, E2E_USERS.admin)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await page.getByRole('button', { name: 'Run verification' }).click()
   await expect(page.getByText('Chain not yet verified this session')).toHaveCount(0)
 
@@ -235,7 +236,7 @@ test('the auditor cannot run the chain verification, the administrator can and s
 
 test('the auditor can export the log as a file', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/audit')
+  await page.goto('/system/audit')
   await expect(page.getByText(ENTRY_COUNT)).toBeVisible()
 
   const [download] = await Promise.all([
@@ -248,12 +249,11 @@ test('the auditor can export the log as a file', async ({ page }) => {
 
 test('a portfolio manager is told the log is restricted, and the navigation does not offer it', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'System' }).click()
-  const pages = page.getByRole('navigation', { name: 'Section pages' })
-  await expect(pages.getByRole('link', { name: 'Settings' })).toBeVisible()
-  await expect(pages.getByRole('link', { name: 'Audit Log' })).toHaveCount(0)
+  await openPage(page, '/system')
+  await expect(page.getByRole('heading', { name: 'System health' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Audit log' })).toHaveCount(0)
 
-  await page.goto('/audit')
+  await page.goto('/system/audit')
 
   await expect(page.getByRole('heading', { name: 'Access restricted' })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)

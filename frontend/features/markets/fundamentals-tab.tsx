@@ -35,7 +35,7 @@ export function FundamentalsTab() {
             with a paper or live subscription, weekly.
           </p>
           {coverage.data.symbols.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No share has a subscription yet, so no results are fetched.</p>
+            <p className="text-xs text-ink-2">No share has a subscription yet, so no results are fetched.</p>
           ) : (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Choose a share">
               {coverage.data.symbols.map((s) => (
@@ -77,17 +77,17 @@ export function FundamentalsTab() {
                 P/E <strong className="mono">{valuation.pe}</strong> and earnings yield <strong className="mono">{valuation.earnings_yield_pct}%</strong>, from the
                 close of {rupees(valuation.close)} on {valuation.close_date} and a trailing EPS of {rupees(valuation.trailing_eps)} (the four quarters
                 to {valuation.eps_quarters[0]}).
-                {valuation.note && <span className="mt-1 block text-muted-foreground" data-testid="valuation-note">Note: {valuation.note}.</span>}
+                {valuation.note && <span className="mt-1 block text-ink-2" data-testid="valuation-note">Note: {valuation.note}.</span>}
               </p>
             ) : (
-              <p className="text-xs text-muted-foreground">No P/E: {valuation?.gap ?? 'nothing to work it out from'}.</p>
+              <p className="text-xs text-ink-2">No P/E: {valuation?.gap ?? 'nothing to work it out from'}.</p>
             )}
           </section>
 
           <section aria-label={`${shown} quarterly results`}>
             <h3 className="mb-1 text-sm font-semibold">{shown}: quarterly results</h3>
             {quarters.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No results are held for {shown}. Results are fetched only for shares with a subscription.</p>
+              <p className="text-xs text-ink-2">No results are held for {shown}. Results are fetched only for shares with a subscription.</p>
             ) : (
               <div className="set-matrix table-scroll">
                 <table aria-label={`${shown} quarterly results`}>

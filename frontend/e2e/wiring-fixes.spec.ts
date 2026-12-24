@@ -1,4 +1,5 @@
 import { expect, test, type Route } from '@playwright/test'
+import { openPage } from './pages'
 import { E2E_USERS, login, API_BASE_URL, tokenFor } from './utils'
 
 // Defects found by the backend/frontend wiring audit (docs/gap-analysis-2026-10-30.md, section 0), each
@@ -25,7 +26,7 @@ test('Chat export downloads the conversation instead of opening a 401 page', asy
   const { id } = (await created.json()) as { id: string }
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/chat')
+    await page.goto('/agents/chat')
     await page.getByText(title).first().click()
 
     const [download] = await Promise.all([
@@ -52,7 +53,7 @@ test('Market Analysis says why the pulse is unavailable instead of loading forev
     }),
   )
 
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
 
   // A 503 is the server saying there is no source yet: a state, said plainly, with no "Try again"
   // (which would only get the same answer). The tab keeps polling and fills in once there is one.
@@ -71,7 +72,7 @@ test('Market Analysis offers to try again when the pulse fails for any other rea
     }),
   )
 
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
 
   // Next also renders its own empty role=alert route announcer, so pick ours by its text.
   const notice = page.getByRole('alert').filter({ hasText: 'the pulse service fell over' })
@@ -91,19 +92,17 @@ test('Today does not call a kill switch it could not read "armed"', async ({ pag
   await expect(page.getByText('OFF · ARMED')).toHaveCount(0)
 })
 
-test('the top bar says degraded and unknown, not healthy and open, when the shell cannot read them', async ({ page }) => {
+test('every page says the kill switch and the market hours are unknown, not armed and open, when it cannot read them', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   const down = (route: Route) =>
     route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'down' }) })
   await page.route('**/api/v1/kill-switch/**', down)
   await page.route('**/api/v1/market-data/market-hours', down)
 
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
 
-  const topBar = page.locator('header')
-  await expect(topBar.getByText('degraded', { exact: true })).toBeVisible()
-  await expect(topBar.getByText('UNKNOWN', { exact: true })).toBeVisible()
-  await expect(topBar.getByText('healthy', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('cannot read the paper and live kill switch')).toBeVisible()
+  await expect(page.getByTestId('day-strip')).toContainText('Market hours unknown')
 })
 
 test('the pages share one read of the kill switches and market hours instead of each polling its own', async ({ page }) => {
@@ -117,16 +116,15 @@ test('the pages share one read of the kill switches and market hours instead of 
   })
 
   await page.goto('/')
-  await expect(page.getByText('MARKET HOURS')).toBeVisible()
+  await expect(page.getByTestId('day-strip')).toContainText(/Market (open|shut)|Pre-open/)
   await page.waitForTimeout(1500)
   const afterShell = { ...seen }
   expect(afterShell.paper).toBeGreaterThan(0) // the shell did read them (twice in dev, where React mounts effects twice)
 
-  // Trades opens on its first page, the trades; Investor Reports is beside it.
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Trades' }).click()
+  // Trades opens on its first page, the journal; Reports is beside it.
+  await openPage(page, '/trades')
   await expect(page.getByRole('heading', { name: 'Trades', exact: true })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Investor Reports' }).click()
-  await expect(page).toHaveURL('/investor-reports')
+  await openPage(page, '/trades/reports')
   await page.waitForTimeout(1500)
 
   // Moving between pages asked for nothing more: they use the shell's read, and the shell did not restart.

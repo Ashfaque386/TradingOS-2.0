@@ -1,0 +1,425 @@
+/* The parts every page is built from. A page's own stylesheet arranges them; it does not restyle them. */
+
+@layer components {
+  /* ---- buttons: one filled button to a view, the rest quiet ---- */
+  .btn,
+  .button-primary,
+  .button-secondary,
+  .button-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.35rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--rs);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--t3);
+    font-weight: 600;
+    line-height: 1.3;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover,
+  .button-secondary:hover {
+    border-color: var(--edge);
+  }
+  .btn-primary,
+  .button-primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .btn-primary:hover,
+  .button-primary:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  }
+  .btn-quiet {
+    border-color: transparent;
+    background: none;
+    color: var(--ink-2);
+    padding-inline: 0.55rem;
+  }
+  .btn-quiet:hover {
+    border-color: transparent;
+    background: var(--raised);
+    color: var(--ink);
+  }
+  .btn-danger,
+  .button-danger {
+    border-color: transparent;
+    background: var(--down-soft);
+    color: var(--down);
+  }
+  .btn-danger:hover,
+  .button-danger:hover {
+    border-color: var(--down);
+  }
+  .btn-small {
+    min-height: 1.75rem;
+    padding: 0.15rem 0.6rem;
+    font-size: var(--t2);
+  }
+  :is(.btn, .button-primary, .button-secondary, .button-danger):disabled {
+    opacity: 0.45;
+    border-color: transparent;
+  }
+  .icon-btn {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--rs);
+    color: var(--ink-2);
+  }
+  .icon-btn:hover,
+  .icon-btn[aria-expanded='true'] {
+    background: var(--raised);
+    color: var(--ink);
+  }
+  .icon-btn svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  /* ---- on or off ---- */
+  .switch {
+    position: relative;
+    flex: none;
+    width: 2.625rem;
+    height: 1.5rem;
+    border-radius: 1rem;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--edge);
+    transition: background 0.15s;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--ink-2);
+    transition: transform 0.16s, background 0.15s;
+  }
+  .switch[aria-checked='true'] {
+    background: var(--accent);
+    box-shadow: none;
+  }
+  .switch[aria-checked='true']::after {
+    transform: translateX(1.125rem);
+    background: var(--on-accent);
+  }
+  .switch:disabled {
+    opacity: 0.5;
+  }
+
+  /* ---- one of a few ---- */
+  .ui-seg {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border: 0;
+    border-radius: var(--rs);
+    background: var(--raised);
+  }
+  .ui-seg button {
+    padding: 0.35rem 0.8rem;
+    border-radius: 0.375rem;
+    color: var(--ink-2);
+    font-size: var(--t3);
+    font-weight: 550;
+  }
+  .ui-seg button:hover {
+    color: var(--ink);
+  }
+  .ui-seg button[aria-checked='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 650;
+  }
+
+  /* ---- fields ---- */
+  .ui-form {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .ui-field {
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+  }
+  .ui-field > label,
+  .ui-field > .ui-legend {
+    color: var(--ink);
+    font-size: var(--t2);
+    font-weight: 600;
+  }
+  .ui-field small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .ui-field small.ui-field-error {
+    color: var(--down);
+  }
+  .ui-input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--page);
+    color: var(--ink);
+    font-size: var(--t3);
+  }
+
+  /* ---- a dialog, and the veil behind it ---- */
+  .veil,
+  .ui-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: var(--veil);
+    cursor: default;
+  }
+  .veil-top {
+    place-items: start center;
+    padding-top: 12vh;
+  }
+  .ui-modal {
+    width: min(32rem, 100%);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1.25rem 1.375rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    outline: 0;
+  }
+  .ui-modal-wide {
+    width: min(46rem, 100%);
+  }
+  .ui-modal h2 {
+    color: var(--ink);
+    font-size: var(--t5);
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  .ui-modal > p {
+    margin-top: 0.35rem;
+    color: var(--ink-2);
+    font-size: var(--t3);
+  }
+  .ui-modal-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    margin-top: 0.25rem;
+  }
+  .ui-foot-hint {
+    max-width: 22rem;
+    margin-right: auto;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+
+  /* ---- something went wrong, said in words ---- */
+  .ui-error,
+  .notice-error {
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--rs);
+    background: var(--down-soft);
+    color: var(--ink);
+    font-size: var(--t2);
+  }
+  .notice-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    box-shadow: inset 3px 0 0 var(--down);
+  }
+
+  /* ---- a menu under a button ---- */
+  .menu {
+    position: relative;
+  }
+  .menu-panel {
+    position: absolute;
+    right: 0;
+    z-index: 60;
+    min-width: 15rem;
+    padding: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .menu-panel-below {
+    top: calc(100% + 0.5rem);
+  }
+  .menu-panel-above {
+    bottom: calc(100% + 0.6rem);
+  }
+  .menu-list {
+    display: grid;
+    gap: 0.125rem;
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--rs);
+    color: var(--ink);
+    text-align: left;
+  }
+  .menu-item svg {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--ink-2);
+  }
+  .menu-item:hover {
+    background: var(--raised);
+  }
+  .menu-item:is([aria-pressed='true'], [aria-current]) {
+    background: var(--accent-soft);
+    font-weight: 650;
+  }
+  .menu-item-quiet {
+    color: var(--ink-2);
+  }
+  .menu-who {
+    display: grid;
+    padding: 0.35rem 0.6rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 0.375rem;
+  }
+  .menu-who b {
+    overflow-wrap: anywhere;
+    font-weight: 650;
+  }
+  .menu-who span {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .menu-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.5rem;
+    padding: 0.7rem 0.6rem 0.35rem;
+    border-top: 1px solid var(--line);
+  }
+  .menu-row small {
+    display: block;
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .theme-swatch {
+    display: flex;
+    flex: none;
+    width: 3.4rem;
+    height: 1.35rem;
+    overflow: hidden;
+    border-radius: 0.35rem;
+    box-shadow: 0 0 0 1px var(--edge);
+  }
+  .theme-swatch i {
+    flex: 1;
+    background: var(--page);
+  }
+  .theme-swatch i:nth-child(2) {
+    background: var(--raised);
+  }
+  .theme-swatch i:nth-child(3) {
+    background: var(--accent);
+  }
+  .theme-swatch i:nth-child(4) {
+    background: var(--accent-2);
+  }
+  .theme-swatch-system i {
+    background: var(--page) !important;
+  }
+
+  /* ---- the top of a page ---- */
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+    margin-bottom: 1.5rem;
+  }
+  .page-head > div:first-child {
+    flex: 1 1 24rem;
+    min-width: 0;
+  }
+  .page-head p {
+    max-width: 80ch;
+    margin-top: 0.4rem;
+    color: var(--ink-2);
+  }
+  .page-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  /* A page that spaces its own parts needs no margin as well. */
+  .journal > .page-head,
+  .gap-5 > .page-head {
+    margin-bottom: 0;
+  }
+
+  /* ---- a short state beside a heading ---- */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border-radius: 99rem;
+    padding: 0.25rem 0.7rem;
+    background: var(--raised);
+    color: var(--ink-2);
+    font-size: var(--t2);
+    font-weight: 600;
+  }
+  .tag svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .tag-warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  /* ---- tabs inside a page (the section's own tabs are links: shell.css) ---- */
+  .table-scroll,
+  [role='tablist'] {
+    scrollbar-width: thin;
+  }
+
+  /* ---- older names that mean one of the parts above ---- */
+  .eyebrow {
+    display: none;
+  }
+}

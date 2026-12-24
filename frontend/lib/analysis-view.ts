@@ -1,4 +1,4 @@
-// What Market Analysis is showing, kept in its address (`/analysis?tab=technical&symbol=RELIANCE`) so a
+// What Markets > Analysis is showing, kept in its address (`/markets/analysis?tab=technical&symbol=RELIANCE`) so a
 // reload, a bookmark or a link lands on the same view. Anything in the address that is not a view the
 // page knows is ignored, not obeyed.
 

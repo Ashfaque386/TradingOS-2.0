@@ -26,11 +26,11 @@ export function MacroTab() {
             <h3 className="mb-1 text-sm font-semibold">Released figures</h3>
             <p className="set-inbound-note mb-2">{fetchSummary(data.fetch, 'Macro data')}</p>
             {data.indicators.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No figure has been fetched from MOSPI yet.</p>
+              <p className="text-xs text-ink-2">No figure has been fetched from MOSPI yet.</p>
             ) : (
               <ul className="space-y-1 text-xs" data-testid="macro-indicators">
                 {data.indicators.map((i) => (
-                  <li key={i.indicator} className={i.stale ? 'text-amber-300' : ''}>{indicatorLine(i)}</li>
+                  <li key={i.indicator} className={i.stale ? 'text-warn' : ''}>{indicatorLine(i)}</li>
                 ))}
               </ul>
             )}
@@ -39,7 +39,7 @@ export function MacroTab() {
           <section aria-label="Upcoming dates">
             <h3 className="mb-1 text-sm font-semibold">Upcoming</h3>
             {upcoming.length === 0 ? (
-              <p className="text-xs text-muted-foreground" data-testid="no-upcoming">
+              <p className="text-xs text-ink-2" data-testid="no-upcoming">
                 No upcoming date is entered. RBI and MOSPI do not publish them in a form the app can read: an administrator adds them in
                 Settings &gt; Macro calendar.
               </p>
@@ -50,7 +50,7 @@ export function MacroTab() {
 
           <section aria-label="Recent dates">
             <h3 className="mb-1 text-sm font-semibold">Recent</h3>
-            {past.length === 0 ? <p className="text-xs text-muted-foreground">None in the last four months.</p> : <EventTable events={past} label="Recent macro dates" />}
+            {past.length === 0 ? <p className="text-xs text-ink-2">None in the last four months.</p> : <EventTable events={past} label="Recent macro dates" />}
           </section>
         </>
       )}

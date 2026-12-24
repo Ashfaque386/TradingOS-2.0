@@ -1,4 +1,4 @@
-// Screener > Journal, with no browser: the add/edit form (times entered in IST), the words for an
+// Trades > My trades, with no browser: the add/edit form (times entered in IST), the words for an
 // entry's board link and its charges, and the month's P&L calendar. The P&L is the server's:
 // gross_pnl, the price difference times the quantity, and net_pnl, the gross less the charges (the
 // contract note's when entered, else the cost model's estimate; gap P1). An open trade has neither

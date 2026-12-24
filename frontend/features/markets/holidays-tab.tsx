@@ -29,10 +29,9 @@ export function HolidaysTab({ year, onYear }: { year: number; onYear: (year: num
       <section className="analysis-panel">
         <div className="analysis-panel-head">
           <div>
-            <p className="eyebrow">NSE TRADING HOLIDAYS</p>
-            <h2>Holidays in {year}</h2>
+            <h2>NSE holidays in {year}</h2>
           </div>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2 text-xs text-ink-2">
             Year
             <select value={year} onChange={(e) => onYear(Number(e.target.value))} className="backtest-select" style={{ minWidth: 0 }}>
               {yearChoices(thisYear, year).map((y) => <option key={y} value={y}>{y}</option>)}
@@ -45,7 +44,7 @@ export function HolidaysTab({ year, onYear }: { year: number; onYear: (year: num
             <p>{data.warning}</p>
           </div>
         )}
-        {!data && !calendar.error && <p className="p-4 text-xs text-muted-foreground">Loading the calendar…</p>}
+        {!data && !calendar.error && <p className="p-4 text-xs text-ink-2">Loading the calendar…</p>}
         {data && counts && (
           <>
             <p className="holiday-summary">
@@ -70,7 +69,7 @@ export function HolidaysTab({ year, onYear }: { year: number; onYear: (year: num
                       <td>{h.on_weekend ? 'None: a weekend anyway' : 'Exchange shut'}</td>
                     </tr>
                   ))}
-                  {data.holidays.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-xs text-muted-foreground">The calendar lists no holidays for {year}.</td></tr>}
+                  {data.holidays.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-xs text-ink-2">The calendar lists no holidays for {year}.</td></tr>}
                 </tbody>
               </table>
             </div>

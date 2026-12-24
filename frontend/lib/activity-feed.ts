@@ -5,11 +5,11 @@
  * every mutating request take the URL segment (`broker-credentials`, `paper-trading`), and rows the
  * domain code writes itself take its own name (`broker_credentials`, `paper_trading_subscription`).
  * Both are permanent (the log is append-only), so they are joined here, for display, under one label.
- * The Audit Log page shows the stored value in its table; its filter offers these labels and asks for
+ * The Audit log page shows the stored value in its table; its filter offers these labels and asks for
  * every spelling behind one.
  *
  * Routine rows are sign-ins and inbound webhook deliveries (Telegram, Discord...): real, kept in
- * the Audit Log, but on 2026-11-21 they were most of what the Overview feed showed.
+ * the Audit log, but on 2026-11-21 they were most of what Today's feed showed.
  */
 
 /** The fields of an audit row these helpers read. The columns are nullable in the database. */

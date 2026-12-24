@@ -33,8 +33,8 @@ export function EncryptionKeyCard() {
         </div>
       </div>
 
-      {!isAdmin && <p className="text-xs text-muted-foreground">Read-only — SystemAdministrator role required.</p>}
-      {error && <div role="alert" className="mb-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-xs text-rose-200">{error}</div>}
+      {!isAdmin && <p className="text-xs text-ink-2">Read-only — SystemAdministrator role required.</p>}
+      {error && <div role="alert" className="mb-3 rounded-lg border border-down/30 bg-down/10 p-3 text-xs text-down">{error}</div>}
 
       {isAdmin && status && !status.configured && (
         <div role="alert" className="set-dualcontrol-banner">

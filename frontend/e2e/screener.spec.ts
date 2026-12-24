@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { formatDay } from '../lib/screener-board'
+import { openPage } from './pages'
 import { API_BASE_URL, E2E_USERS, login, parseSeedOutput, runSeedScript, tokenFor } from './utils'
 
 // The Screener section against a real backend and frontend. Every role reaches it; each view keeps
@@ -10,11 +11,10 @@ import { API_BASE_URL, E2E_USERS, login, parseSeedOutput, runSeedScript, tokenFo
 // status says that too. The fixture is removed again after the file.
 
 const VIEWS = [
-  { link: 'Liquidity Board', path: '/screener' },
-  { link: 'Order Block Chart', path: '/screener/chart' },
-  { link: 'Market Overview', path: '/screener/overview' },
-  { link: 'Journal', path: '/screener/journal' },
-  { link: 'Method', path: '/screener/method' },
+  { link: 'Boards', path: '/markets' },
+  { link: 'Stock', path: '/markets/stock' },
+  { link: 'Overview', path: '/markets/overview' },
+  { link: 'How it works', path: '/markets/method' },
 ]
 const SEED_ENV = { TRADINGOS_E2E_SEED: '1' }
 
@@ -52,17 +52,15 @@ async function noSidewaysScroll(page: Page) {
 for (const [name, user] of Object.entries(E2E_USERS)) {
   test(`the ${name} role opens the Screener from the navigation`, async ({ page }) => {
     await login(page, user)
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
-    await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' }).click()
-    await expect(page).toHaveURL('/screener')
-    await expect(page.getByRole('heading', { level: 1, name: 'Liquidity Board' })).toBeVisible()
+    await openPage(page, '/markets')
+    await expect(page.getByRole('heading', { level: 1, name: 'Boards' })).toBeVisible()
   })
 }
 
 test('every view keeps the not-advice notice', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener')
-  const views = page.getByRole('navigation', { name: 'Screener views' })
+  await page.goto('/markets')
+  const views = page.getByRole('navigation', { name: 'Pages in this section' })
   for (const view of VIEWS) {
     await views.getByRole('link', { name: view.link, exact: true }).click()
     await expect(page).toHaveURL(view.path)
@@ -74,7 +72,7 @@ test('every view keeps the not-advice notice', async ({ page }) => {
 
 test('the board shows the last session’s final board, labelled not live, with both sides ranked', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener')
+  await page.goto('/markets')
 
   await expect(page.getByTestId('screener-state')).toHaveText('Switched off')
   const notices = page.getByRole('status', { name: 'Screener notices' })
@@ -99,7 +97,7 @@ test('the board shows the last session’s final board, labelled not live, with 
 
 test('find a stock: its rank, or why it is on neither board', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener')
+  await page.goto('/markets')
   const finder = page.getByRole('region', { name: 'Find a stock' })
   await expect(finder).toContainText('3 stocks are on neither board this minute.')
   await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText('insufficient data: 1')
@@ -125,10 +123,10 @@ test('find a stock: its rank, or why it is on neither board', async ({ page }) =
 
 test('the chart: a stock from the board, its candles and levels, and stepping to the next stock', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener')
+  await page.goto('/markets')
   await page.getByRole('region', { name: 'Bullish board, scrolls sideways' }).getByRole('link', { name: 'E2EUPA' }).click()
-  await expect(page).toHaveURL('/screener/chart?symbol=E2EUPA')
-  await expect(page.getByRole('heading', { level: 1, name: 'Order Block Chart' })).toBeVisible()
+  await expect(page).toHaveURL('/markets/stock?symbol=E2EUPA')
+  await expect(page.getByRole('heading', { level: 1, name: 'Stock' })).toBeVisible()
 
   const detail = page.getByRole('region', { name: /^E2EUPA/ })
   await expect(detail).toContainText(`Session of ${formatDay(seed.day)}, not live`)
@@ -139,28 +137,28 @@ test('the chart: a stock from the board, its candles and levels, and stepping to
   await expect(detail.getByRole('region', { name: 'Structure' })).toContainText('Break of structure')
 
   await page.getByRole('navigation', { name: 'Previous and next stock' }).getByRole('link', { name: 'Next stock: E2EUPB' }).click()
-  await expect(page).toHaveURL('/screener/chart?symbol=E2EUPB')
+  await expect(page).toHaveURL('/markets/stock?symbol=E2EUPB')
   await expect(page.getByRole('region', { name: /^E2EUPB/ })).toBeVisible()
   await expect(page.getByRole('searchbox', { name: 'Stock' }).or(page.getByRole('combobox', { name: 'Stock' }))).toHaveValue('E2EUPB')
 })
 
 test('the chart says in words why there is nothing to draw', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener/chart')
+  await page.goto('/markets/stock')
   await expect(page.getByRole('region', { name: 'No stock chosen' })).toContainText('Type a symbol above')
   await expect(page.getByRole('list', { name: 'On the boards now' })).toContainText('E2EUPA')
 
-  await page.goto('/screener/chart?symbol=NOTASTOCK')
+  await page.goto('/markets/stock?symbol=NOTASTOCK')
   await expect(page.getByRole('alert').filter({ hasText: 'NOTASTOCK' })).toContainText('NOTASTOCK is not a stock in the F&O universe')
 
   // On neither board, yet charted: the reason is the score's own.
-  await page.goto('/screener/chart?symbol=E2ENOHIST')
+  await page.goto('/markets/stock?symbol=E2ENOHIST')
   await expect(page.getByRole('region', { name: /^E2ENOHIST/ })).toContainText('insufficient data')
 })
 
 test('the overview: breadth, the scatter with the unplotted counted, and sectors', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener/overview')
+  await page.goto('/markets/overview')
   await expect(page.getByRole('status', { name: 'Screener notices' })).toContainText('Not live')
 
   const breadth = page.getByRole('region', { name: 'Breadth' })
@@ -179,7 +177,7 @@ test('the overview: breadth, the scatter with the unplotted counted, and sectors
 
 test('the method page is the method document, tables and all', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener/method')
+  await page.goto('/markets/method')
   await expect(page.getByRole('heading', { level: 2, name: 'Screener method: every formula and constant' })).toBeVisible()
   await expect(page.getByRole('region', { name: /^Table: Input, Where from, Code/ }).getByRole('table')).toBeVisible()
   await expect(page.getByRole('region', { name: /^Table: Name, Value, Meaning/ })).toContainText('SWING_K')
@@ -199,7 +197,7 @@ test('the method page shows each kept session\'s feed check, and says why the fi
   // Phase g7: the bar_check kept with each session. The fixture session was built after the close with
   // no in-session samples, so there was nothing to compare: the row says so instead of showing numbers.
   await login(page, E2E_USERS.auditor)
-  await page.goto('/screener/method')
+  await page.goto('/markets/method')
   const panel = page.getByTestId('feed-quality')
   await expect(panel.getByRole('heading', { level: 2, name: 'Feed quality' })).toBeVisible()
   const row = panel.getByRole('row', { name: new RegExp(formatDay(seed.day)) })
@@ -211,7 +209,7 @@ test('the method page shows each kept session\'s feed check, and says why the fi
 test('the journal: add a trade linked to the board, close it, see its charges and net on the calendar, remove it', async ({ page }) => {
   await removeJournalResidue()
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener/journal')
+  await page.goto('/trades/mine')
   const form = page.getByRole('region', { name: 'Write down a trade' })
 
   // Nothing filled in: each problem is named on its field, and nothing is sent.
@@ -275,18 +273,18 @@ test('the journal: add a trade linked to the board, close it, see its charges an
 
 test('the auditor reads the journal and cannot change it; watching is for the writers', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/screener/journal')
+  await page.goto('/trades/mine')
   await expect(page.getByRole('note')).toContainText('Your role reads the journal')
   await expect(page.getByRole('region', { name: 'Write down a trade' })).toHaveCount(0)
 
-  await page.goto('/screener/chart?symbol=E2EUPB')
+  await page.goto('/markets/stock?symbol=E2EUPB')
   await expect(page.getByRole('region', { name: /^E2EUPB/ })).toContainText('Not watched.')
   await expect(page.getByRole('button', { name: 'Watch E2EUPB' })).toHaveCount(0)
 })
 
 test('watching a stock from its chart', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/screener/chart?symbol=E2EUPB')
+  await page.goto('/markets/stock?symbol=E2EUPB')
   const detail = page.getByRole('region', { name: /^E2EUPB/ })
   await detail.getByRole('button', { name: 'Watch E2EUPB' }).click()
   await expect(detail.getByRole('button', { name: 'Stop watching E2EUPB' })).toHaveAttribute('aria-pressed', 'true')
@@ -300,21 +298,19 @@ test.describe('on a phone', () => {
 
   test('the Screener is in the navigation and no view scrolls sideways', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Research' }).click()
-    await page.getByRole('navigation', { name: 'Section pages' }).getByRole('link', { name: 'Screener' }).click()
-    await expect(page).toHaveURL('/screener')
+    await openPage(page, '/markets')
     await expect(page.getByRole('region', { name: 'Bullish board, scrolls sideways' })).toBeVisible()
     await noSidewaysScroll(page)
 
-    for (const path of ['/screener/chart?symbol=E2EDNA', '/screener/overview', '/screener/journal', '/screener/method']) {
+    for (const path of ['/markets/stock?symbol=E2EDNA', '/markets/overview', '/trades/mine', '/markets/method']) {
       await page.goto(path)
       await expect(page.getByRole('complementary', { name: 'Not investment advice' })).toBeVisible()
       await page.waitForLoadState('networkidle')
       await noSidewaysScroll(page)
     }
 
-    const views = page.getByRole('navigation', { name: 'Screener views' })
+    const views = page.getByRole('navigation', { name: 'Pages in this section' })
     // Touch targets of at least 44 px (WCAG 2.5.5 guidance the console follows on mobile).
-    expect((await views.getByRole('link', { name: 'Method', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+    expect((await views.getByRole('link', { name: 'How it works', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
   })
 })

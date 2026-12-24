@@ -1,45 +1,20 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Radar, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
+import { PageHeader } from '@/components/ui/page-header'
 import { SCREENER_VIEWS, screenerViewFor } from '@/lib/screener-view'
 
 /**
- * The frame every Screener page shares: its title, the section's own navigation, and the
- * analytics-not-advice notice. The notice is part of the frame, not of each page, so no Screener
- * page can be shown without it.
+ * What every page of the Screener's figures shares: its title and the analytics-not-advice notice. The
+ * notice is part of the frame, not of each page, so none of them can be shown without it.
  */
 export function ScreenerFrame({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname()
-  const view = screenerViewFor(pathname) ?? SCREENER_VIEWS[0]
+  const view = screenerViewFor(usePathname()) ?? SCREENER_VIEWS[0]
 
   return (
     <div className="screener-page">
-      <header className="screener-header">
-        <p className="eyebrow flex items-center gap-2">
-          <Radar className="size-3 text-cyan-300" aria-hidden="true" />
-          TRADINGOS // SCREENER
-        </p>
-        <h1>{view.label}</h1>
-        <p>{view.summary}</p>
-      </header>
-
-      <nav className="screener-views" aria-label="Screener views">
-        {SCREENER_VIEWS.map((item) => {
-          const active = item.id === view.id
-          return (
-            <Link
-              key={item.id}
-              href={item.href}
-              className={active ? 'active' : undefined}
-              aria-current={active ? 'page' : undefined}
-            >
-              {item.label}
-            </Link>
-          )
-        })}
-      </nav>
+      <PageHeader title={view.label}>{view.summary}</PageHeader>
 
       <ScreenerDisclaimer />
       {children}

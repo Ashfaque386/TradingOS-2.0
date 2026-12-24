@@ -163,7 +163,7 @@ export function BackupsSection() {
         </div>
       </div>
 
-      {!allowed && <p className="text-xs text-muted-foreground">Read-only — SystemAdministrator role required.</p>}
+      {!allowed && <p className="text-xs text-ink-2">Read-only — SystemAdministrator role required.</p>}
       {allowed && error && <ErrorNotice message={`Could not read the backups: ${error}`} onRetry={() => void refresh()} className="mb-3" />}
       {allowed && loading && !data && !error && <p className="set-inbound-note">Reading the backup folders…</p>}
 

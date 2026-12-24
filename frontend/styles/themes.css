@@ -1,0 +1,172 @@
+/* The themes. Every colour in the app is one of these names; nothing else may write a colour
+   (e2e/themes-logic.spec.ts refuses one, and measures each theme's text at 4.5:1 or better).
+
+   page      what everything sits on            ink, ink-2, ink-3   text: main, second, quiet
+   side      the sidebar                        accent, on-accent   what you act on, and text on it
+   panel     a panel                            accent-2            what is live or just happened
+   raised    a control or a block in a panel    up, down            profit and loss (always with a sign too)
+   line      hairlines                          warn, info          needs a look; worth knowing
+   edge      the outline of a form control      series-1 to 5       chart lines and groups, in order       */
+
+:root,
+[data-theme='midnight'] {
+  color-scheme: dark;
+  --page: #0f1320;
+  --side: #0b0e19;
+  --panel: #171c2c;
+  --raised: #1f2639;
+  --line: #28304a;
+  --edge: #6a779d;
+  --ink: #e9ecf5;
+  --ink-2: #b4bcd3;
+  --ink-3: #929cb8;
+  --accent: #b9a7ff;
+  --on-accent: #171226;
+  --accent-2: #6ee7d8;
+  --up: #4fd39a;
+  --down: #ff8a8a;
+  --warn: #f5c35b;
+  --info: #7db7ff;
+  --series-1: #b9a7ff;
+  --series-2: #6ee7d8;
+  --series-3: #f5c35b;
+  --series-4: #7db7ff;
+  --series-5: #f59ac8;
+  --shadow: 0 18px 48px rgba(3, 5, 14, 0.55);
+}
+
+[data-theme='espresso'] {
+  color-scheme: dark;
+  --page: #181512;
+  --side: #12100d;
+  --panel: #211d19;
+  --raised: #2b2621;
+  --line: #39322b;
+  --edge: #8a7e6f;
+  --ink: #f0e9de;
+  --ink-2: #c9beae;
+  --ink-3: #a69a89;
+  --accent: #f2b34c;
+  --on-accent: #221703;
+  --accent-2: #8fbfe0;
+  --up: #74cf9b;
+  --down: #ff9180;
+  --warn: #ffa45c;
+  --info: #a3c4f0;
+  --series-1: #f2b34c;
+  --series-2: #8fbfe0;
+  --series-3: #e79ab5;
+  --series-4: #b5c46a;
+  --series-5: #bca6ea;
+  --shadow: 0 18px 48px rgba(8, 6, 3, 0.6);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --page: #f4f6fb;
+  --side: #ffffff;
+  --panel: #ffffff;
+  --raised: #eaeef7;
+  --line: #dde3ef;
+  --edge: #7c87a3;
+  --ink: #1a2138;
+  --ink-2: #4a5573;
+  --ink-3: #5c6785;
+  --accent: #5a3fd6;
+  --on-accent: #ffffff;
+  --accent-2: #0f6f68;
+  --up: #0a7350;
+  --down: #b8243a;
+  --warn: #8a5200;
+  --info: #1f5fbf;
+  --series-1: #5a3fd6;
+  --series-2: #0f6f68;
+  --series-3: #8a5200;
+  --series-4: #1f5fbf;
+  --series-5: #a82a77;
+  --shadow: 0 18px 44px rgba(38, 48, 84, 0.18);
+}
+
+[data-theme='contrast'] {
+  color-scheme: dark;
+  --page: #000000;
+  --side: #000000;
+  --panel: #0c0c0c;
+  --raised: #1c1c1c;
+  --line: #5c5c5c;
+  --edge: #9a9a9a;
+  --ink: #ffffff;
+  --ink-2: #e6e6e6;
+  --ink-3: #cfcfcf;
+  --accent: #ffd84d;
+  --on-accent: #000000;
+  --accent-2: #5ee6ff;
+  --up: #3dff9e;
+  --down: #ff8f8f;
+  --warn: #ffb347;
+  --info: #9cd0ff;
+  --series-1: #ffd84d;
+  --series-2: #5ee6ff;
+  --series-3: #ff9de2;
+  --series-4: #b7ff5e;
+  --series-5: #c7b3ff;
+  --shadow: 0 0 0 1px #9a9a9a;
+}
+
+:root {
+  /* A colour as a faint wash behind text of the same colour. */
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-2-soft: color-mix(in srgb, var(--accent-2) 15%, transparent);
+  --up-soft: color-mix(in srgb, var(--up) 15%, transparent);
+  --down-soft: color-mix(in srgb, var(--down) 15%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 15%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 15%, transparent);
+  /* The hover and "quiet block" step between a panel and a raised control. */
+  --hover: color-mix(in srgb, var(--raised) 60%, transparent);
+  /* What dims the page under a dialog. */
+  --veil: rgba(0, 0, 0, 0.55);
+
+  /* Seven sizes of text; nothing is smaller than --t1 (12px). */
+  --t1: 0.75rem;
+  --t2: 0.8125rem;
+  --t3: 0.875rem;
+  --t4: 1rem;
+  --t5: 1.25rem;
+  --t6: 1.75rem;
+  --t7: 2.5rem;
+
+  --r: 0.75rem;
+  --rs: 0.5rem;
+}
+
+/* The same names as Tailwind classes: bg-panel, text-ink-2, border-line, text-up... Tailwind's own
+   palette (slate, cyan, rose, white...) is switched off, so a class that names one draws nothing. */
+@theme {
+  --color-*: initial;
+}
+@theme inline {
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-page: var(--page);
+  --color-side: var(--side);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-2: var(--accent-2);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --font-mono: var(--mono);
+  --radius-sm: 0.375rem;
+  --radius-md: var(--rs);
+  --radius-lg: var(--rs);
+  --radius-xl: var(--r);
+  --radius-2xl: var(--r);
+}

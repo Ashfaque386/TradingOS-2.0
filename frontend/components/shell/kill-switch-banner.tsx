@@ -29,7 +29,7 @@ function Tripped({ mode, state, canReset, onReset }: {
         </small>
       </div>
       {canReset && (
-        <button type="button" className="kill-switch-reset-btn" onClick={onReset}>
+        <button type="button" className="btn btn-danger" onClick={onReset}>
           Reset {mode} kill switch
         </button>
       )}

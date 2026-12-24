@@ -1,0 +1,17 @@
+[
+  { "from": "/portfolio", "to": "/trades/portfolio" },
+  { "from": "/investor-reports", "to": "/trades/reports" },
+  { "from": "/screener/journal", "to": "/trades/mine" },
+  { "from": "/screener", "to": "/markets" },
+  { "from": "/screener/overview", "to": "/markets/overview" },
+  { "from": "/screener/chart", "to": "/markets/stock" },
+  { "from": "/screener/method", "to": "/markets/method" },
+  { "from": "/analysis", "to": "/markets/analysis" },
+  { "from": "/playbooks", "to": "/strategy" },
+  { "from": "/research", "to": "/strategy/research" },
+  { "from": "/backtests", "to": "/strategy/backtests" },
+  { "from": "/agent-fleet", "to": "/agents" },
+  { "from": "/chat", "to": "/agents/chat" },
+  { "from": "/mission-control", "to": "/system" },
+  { "from": "/audit", "to": "/system/audit" }
+]

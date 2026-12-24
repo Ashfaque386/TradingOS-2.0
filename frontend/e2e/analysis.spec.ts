@@ -16,7 +16,7 @@ function respond(route: Route, body: unknown, status = 200) {
 
 test('the view tabs are a tab list: arrow keys move between them and open them', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
   const tabs = page.getByRole('tablist', { name: 'Market analysis views' })
   await expect(tabs).toBeVisible()
 
@@ -31,7 +31,7 @@ test('the view tabs are a tab list: arrow keys move between them and open them',
 
 test('the Provider Status tab lists the LLM providers and the broker connections', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
 
   await page.getByRole('tab', { name: 'Provider Status' }).click()
 
@@ -52,7 +52,7 @@ test('a broker that refused its token is shown as refused, not as valid by the c
 
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, refused))
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
   await page.getByRole('tab', { name: 'Provider Status' }).click()
 
   await expect(page.getByText(`${name} refused the stored token (HTTP 401), so live quotes are not flowing`)).toBeVisible()
@@ -62,7 +62,7 @@ test('a broker that refused its token is shown as refused, not as valid by the c
 test('a provider status that cannot be read says so, with a way to try again', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, { detail: 'down' }, 500))
-  await page.goto('/analysis')
+  await page.goto('/markets/analysis')
   await page.getByRole('tab', { name: 'Provider Status' }).click()
 
   const notice = page.getByRole('alert').filter({ hasText: 'Could not load the provider status' })

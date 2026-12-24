@@ -15,7 +15,7 @@ deletes the row and puts that back. An environment value therefore still works, 
 **Not here, on purpose.** Values the app needs before it can reach its database (the database and
 Redis URLs, the secrets key), and ones whose wrong value can lock everyone out or need a restart
 (CORS, trusted proxies, HSTS, token lifetimes), stay deploy settings. The backup's time of day is
-a job schedule, already edited in Mission Control.
+a job schedule, already edited in System.
 """
 
 import math
@@ -230,7 +230,7 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "engine",
         "Run the minute Screener",
         "During the session, read the F&O universe's quotes every 5 seconds and rank its stocks "
-        "each minute (Screener > Liquidity Board). Uses broker read calls only, within the "
+        "each minute (Markets > Boards). Uses broker read calls only, within the "
         "broker's published limits; analytics, not advice, and never an order.",
         "choice",
         choices=("on", "off"),

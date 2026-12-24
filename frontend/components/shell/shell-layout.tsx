@@ -2,21 +2,17 @@
 
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { TopBar } from './top-bar'
-import { SectionNav } from './section-nav'
-import { Button } from '@/components/ui/button'
 import { useAuth } from '@/components/shell/auth-provider'
-import { usePreferences } from '@/components/shell/preferences-provider'
-import type { Role } from '@/lib/api'
-import { ConsoleStateProvider, useConsoleState } from './console-state'
+import { ConsoleStateProvider } from './console-state'
 import { KillSwitchBanner } from './kill-switch-banner'
+import { PhoneBar, SectionTabs, Sidebar } from './navigation'
+import { TopBar } from './top-bar'
 
 interface ShellLayoutProps {
   children: React.ReactNode
 }
 
 export function ShellLayout({ children }: ShellLayoutProps) {
-  const { palette, setPalette, powerSave, setPowerSave } = usePreferences()
   const { user, role, isAuthenticated, isLoading, isUnreachable, retrySession, signOut } = useAuth()
   const router = useRouter()
 
@@ -29,13 +25,13 @@ export function ShellLayout({ children }: ShellLayoutProps) {
 
   if (isUnreachable) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+      <div className="flex min-h-screen items-center justify-center bg-page p-6">
         <div role="alert" className="max-w-md text-center space-y-3">
-          <h1 className="text-xl font-semibold">Can&apos;t reach the TradingOS server</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-xl font-bold">Can&apos;t reach the TradingOS server</h1>
+          <p className="text-sm text-ink-2">
             Your session is still saved. Retrying automatically every few seconds.
           </p>
-          <Button onClick={retrySession}>Retry now</Button>
+          <button type="button" className="btn btn-primary" onClick={retrySession}>Retry now</button>
         </div>
       </div>
     )
@@ -43,81 +39,26 @@ export function ShellLayout({ children }: ShellLayoutProps) {
 
   if (isLoading || !isAuthenticated) return null
 
+  const onLogout = () => {
+    void signOut()
+    router.replace('/login')
+  }
+
   return (
     <ConsoleStateProvider>
-      <ShellFrame
-        palette={palette}
-        setPalette={setPalette}
-        powerSave={powerSave}
-        setPowerSave={setPowerSave}
-        userName={user?.email ?? 'User'}
-        role={role}
-        onLogout={() => {
-          void signOut()
-          router.replace('/login')
-        }}
-      >
-        {children}
-      </ShellFrame>
-    </ConsoleStateProvider>
-  )
-}
-
-function ShellFrame({
-  palette,
-  setPalette,
-  powerSave,
-  setPowerSave,
-  userName,
-  role,
-  onLogout,
-  children,
-}: {
-  palette: string
-  setPalette: (palette: string) => void
-  powerSave: boolean
-  setPowerSave: (enabled: boolean) => void
-  userName: string
-  role: Role
-  onLogout: () => void
-  children: React.ReactNode
-}) {
-  const { marketHours, killSwitch, engineAlerts, loading } = useConsoleState()
-  // A switch we could not read is not a switch that is armed: show it as degraded, not healthy.
-  const systemHealth =
-    killSwitch.paper?.tripped || killSwitch.live?.tripped
-      ? 'critical'
-      : killSwitch.paper === null || killSwitch.live === null
-        ? loading
-          ? 'checking'
-          : 'degraded'
-        : 'healthy'
-
-  return (
-    <div className="shell-root min-h-screen bg-background">
-      {/* Top Bar */}
-      <TopBar
-        palette={palette}
-        onPaletteChange={setPalette}
-        powerSave={powerSave}
-        onPowerSaveChange={setPowerSave}
-        marketHours={marketHours === null ? (loading ? 'checking' : 'unknown') : marketHours.is_open ? 'open' : 'closed'}
-        systemHealth={systemHealth}
-        engineAlerts={engineAlerts}
-        userName={userName}
-        role={role}
-        onLogout={onLogout}
-      />
-
-      {/* The five sections and the current section's pages (the bottom tab bar on a phone). */}
-      <SectionNav />
-
-      <main className="shell-main">
-        <div className="shell-main-inner">
-          <KillSwitchBanner role={role} />
-          {children}
+      <div className="shell">
+        <a className="skip-link" href="#page">Skip to the page</a>
+        <Sidebar />
+        <div className="shell-body">
+          <TopBar userName={user?.email ?? 'User'} role={role} onLogout={onLogout} />
+          <main id="page" className="page">
+            <KillSwitchBanner role={role} />
+            <SectionTabs />
+            {children}
+          </main>
         </div>
-      </main>
-    </div>
+        <PhoneBar onLogout={onLogout} />
+      </div>
+    </ConsoleStateProvider>
   )
 }

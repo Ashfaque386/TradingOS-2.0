@@ -75,11 +75,11 @@ export function SigningKeyCard() {
         </div>
       </div>
 
-      {!isAdmin && <p className="text-xs text-muted-foreground">Read-only — SystemAdministrator role required.</p>}
-      {error && <div role="alert" className="mb-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-xs text-rose-200">{error}</div>}
+      {!isAdmin && <p className="text-xs text-ink-2">Read-only — SystemAdministrator role required.</p>}
+      {error && <div role="alert" className="mb-3 rounded-lg border border-down/30 bg-down/10 p-3 text-xs text-down">{error}</div>}
 
       {isAdmin && rotated !== null && (
-        <div role="status" className="mb-3 rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3 text-xs text-emerald-200">
+        <div role="status" className="mb-3 rounded-lg border border-up/30 bg-up/10 p-3 text-xs text-up">
           Rotated. {rotated} refresh token{rotated === 1 ? '' : 's'} revoked and every session — this one too — is now signed out.
           <div className="mt-2"><button className="set-btn set-btn-primary" onClick={signInAgain}>Sign in again</button></div>
         </div>
@@ -112,7 +112,7 @@ export function SigningKeyCard() {
               </button>
             </div>
           ) : (
-            <div className="mt-4 rounded-xl border border-rose-400/30 p-3" role="group" aria-label="Confirm rotation">
+            <div className="mt-4 rounded-xl border border-down/30 p-3" role="group" aria-label="Confirm rotation">
               <p className="text-xs"><KeyRound className="mr-1 inline size-3.5" />
                 This signs <strong>everyone</strong> out immediately, you included — every access token stops working and every refresh token is revoked. There is no grace period.
               </p>

@@ -29,7 +29,7 @@ const panel = (page: import('@playwright/test').Page) => page.getByLabel('Agent 
 test('the memory panel reports its real availability and the reason when it is off', async ({ page }) => {
   const status = await memoryStatus()
   await login(page, E2E_USERS.admin)
-  await page.goto('/mission-control')
+  await page.goto('/system')
   await expect(panel(page)).toBeVisible()
 
   if (status.available) {
@@ -48,7 +48,7 @@ test('the memory panel reports its real availability and the reason when it is o
 
 test('an admin can save the embedding choice, it persists across a reload, and can be reset', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/mission-control')
+  await page.goto('/system')
   const form = panel(page).getByLabel('Memory embedding settings')
   await expect(form).toBeVisible()
 
@@ -75,7 +75,7 @@ test('an admin can save the embedding choice, it persists across a reload, and c
 
 test('only an admin sees the embedding settings form', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/mission-control')
+  await page.goto('/system')
   await expect(panel(page)).toBeVisible()
   await expect(panel(page).getByLabel('Memory embedding settings')).toHaveCount(0)
 })
@@ -85,7 +85,7 @@ test('with memory online: add a note, find it by search, delete it', async ({ pa
 
   const note = `E2E memory note ${Date.now()}: momentum fails in sideways markets`
   await login(page, E2E_USERS.admin)
-  await page.goto('/mission-control')
+  await page.goto('/system')
 
   const newMemory = panel(page).getByLabel('New memory', { exact: true })
   await newMemory.fill(note)
@@ -108,7 +108,7 @@ test('with memory online: a read-only role can search but not add or delete', as
   test.skip(!(await memoryStatus()).available, 'no Qdrant + embedding provider in this environment')
 
   await login(page, E2E_USERS.risk)
-  await page.goto('/mission-control')
+  await page.goto('/system')
 
   await expect(panel(page).getByLabel('Memory search')).toBeVisible()
   await expect(panel(page).getByLabel('New memory', { exact: true })).toHaveCount(0)

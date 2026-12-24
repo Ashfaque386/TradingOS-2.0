@@ -35,12 +35,12 @@ export function ApprovalsHistory({
 
   return (
     <section className="pulse-panel p-5 xl:col-span-2" aria-label="Sign-off history">
-      <p className="eyebrow">SIGN-OFF HISTORY</p>
-      <p className="mt-1 text-xs text-muted-foreground">Approved and rejected requests, with who decided and why.</p>
+      <h2 className="text-base font-semibold">Sign-off history</h2>
+      <p className="mt-1 text-xs text-ink-2">Approved and rejected requests, with who decided and why.</p>
       {error && <ErrorNotice className="mt-3" message={`Could not load the history: ${error}`} onRetry={onRetry} />}
       <table className="mt-3 w-full text-left text-xs">
         <thead>
-          <tr className="text-muted-foreground">
+          <tr className="text-ink-2">
             <th className="py-1">Decided</th>
             <th>For</th>
             <th>Result</th>
@@ -51,17 +51,17 @@ export function ApprovalsHistory({
         </thead>
         <tbody>
           {decided.map((a) => (
-            <tr key={a.id} className="border-t border-white/5 align-top">
-              <td className="py-1 font-mono">{a.decided_at ? new Date(a.decided_at).toLocaleString() : '—'}</td>
+            <tr key={a.id} className="border-t border-line align-top">
+              <td className="py-1">{a.decided_at ? new Date(a.decided_at).toLocaleString() : '—'}</td>
               <td>{describeApproval(a)}</td>
-              <td className={a.status === 'approved' ? 'text-emerald-200' : 'text-rose-300'}>{a.status === 'approved' ? 'Approved' : 'Rejected'}</td>
+              <td className={a.status === 'approved' ? 'text-up' : 'text-down'}>{a.status === 'approved' ? 'Approved' : 'Rejected'}</td>
               <td>{a.requested_by_label ?? a.requested_by ?? 'unknown'}</td>
               <td>{a.decided_by_label ?? a.decided_by ?? 'unknown'}</td>
-              <td>{a.decision_reason ?? <span className="text-muted-foreground">none given</span>}</td>
+              <td>{a.decision_reason ?? <span className="text-ink-2">none given</span>}</td>
             </tr>
           ))}
           {data && decided.length === 0 && (
-            <tr><td colSpan={6} className="py-3 text-muted-foreground">Nothing has been decided yet.</td></tr>
+            <tr><td colSpan={6} className="py-3 text-ink-2">Nothing has been decided yet.</td></tr>
           )}
         </tbody>
       </table>

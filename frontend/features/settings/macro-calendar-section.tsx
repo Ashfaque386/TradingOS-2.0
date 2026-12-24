@@ -84,7 +84,7 @@ export function MacroCalendarSection() {
                 </tr>
               ))}
               {upcoming.length === 0 && (
-                <tr><td colSpan={canEdit ? 5 : 4} className="p-4 text-center text-xs text-muted-foreground">No upcoming date is entered yet.</td></tr>
+                <tr><td colSpan={canEdit ? 5 : 4} className="p-4 text-center text-xs text-ink-2">No upcoming date is entered yet.</td></tr>
               )}
             </tbody>
           </table>

@@ -14,3 +14,20 @@ export function sectionFromQuery(search: string): SectionId | null {
 export function sectionToUrl(section: SectionId): string {
   return section === 'gateway' ? '/settings' : `/settings?section=${section}`
 }
+
+/** What each section is called and what a person might type to find it (the search box). */
+export const SECTION_WORDS: Record<SectionId, { label: string; keywords: string }> = {
+  gateway: { label: 'Agent Gateway Config', keywords: 'agents defaults versions history rollback' },
+  llm: { label: 'LLM Providers', keywords: 'ai models keys openai anthropic gemini fallback' },
+  broker: { label: 'Broker Config', keywords: 'zerodha upstox kite sign in token login' },
+  notifications: { label: 'Notification Channels', keywords: 'alerts telegram discord slack test message' },
+  skills: { label: 'Skill Marketplace', keywords: 'tools agents grant' },
+  risk: { label: 'Risk Limits', keywords: 'loss position size drawdown exposure two person' },
+  users: { label: 'Users', keywords: 'accounts roles password lock' },
+  security: { label: 'Security', keywords: 'signing key encryption sign-in lockout' },
+  operating: { label: 'Operating values', keywords: 'trading desk capital trades a day playbooks futures options stop target expected r' },
+  holidays: { label: 'NSE holidays', keywords: 'market shut calendar muhurat special session' },
+  universe: { label: 'F&O universe', keywords: 'stocks lot size sectors list' },
+  macro: { label: 'Macro calendar', keywords: 'rbi cpi iip gdp economic dates' },
+  backups: { label: 'System and backups', keywords: 'database restore copy onedrive data lake' },
+}

@@ -63,7 +63,7 @@ export function ComponentBars({ bars }: { bars: ComponentBar[] }) {
 export function RankChangeText({ rank, previous }: { rank: number; previous: number | null }) {
   const change = rankChange({ rank, previous_rank: previous })
   return (
-    <span className={change.kind === 'up' ? 'text-bull' : change.kind === 'down' ? 'text-bear' : 'screener-muted'} title={change.label}>
+    <span className={change.kind === 'up' ? 'text-up' : change.kind === 'down' ? 'text-down' : 'screener-muted'} title={change.label}>
       <span aria-hidden="true">{change.short}</span>
       <span className="sr-only">{change.label}</span>
     </span>

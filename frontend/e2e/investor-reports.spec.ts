@@ -46,8 +46,8 @@ test.afterEach(async ({ page }) => {
 
 test('a portfolio manager generates a report and finds it in the history', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/investor-reports')
-  await expect(page.getByRole('heading', { name: 'Investor reporting' })).toBeVisible()
+  await page.goto('/trades/reports')
+  await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible()
 
   // A period of its own, so the entry cannot be confused with another spec's or the scheduler's.
   const start = '2019-03-04'
@@ -60,13 +60,13 @@ test('a portfolio manager generates a report and finds it in the history', async
   const entry = page.getByRole('button', { name: new RegExp(`${start} → ${end}`) }).first()
   await expect(entry).toBeVisible({ timeout: 20_000 })
   await entry.click()
-  await expect(page.getByText(/REPORT HISTORY · [1-9]/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^[1-9]\d* reports?$/ })).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: `Generated the weekly report for ${start} to ${end}.` })).toBeVisible()
 })
 
 test('the report is read as a document, says who generated it, and can be saved as a Markdown file', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
   const week = freshWeek()
   await page.getByLabel('Period start').fill(week.start)
   await page.getByLabel('Period end').fill(week.end)
@@ -90,7 +90,7 @@ test('the report is read as a document, says who generated it, and can be saved 
 
 test('the form opens on the week just ended, follows the cadence until the dates are edited, and names a period the server would refuse', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
   const today = todayInIndia(new Date())
   const week = defaultPeriod('weekly', today)
   const month = defaultPeriod('monthly', today)
@@ -126,7 +126,7 @@ test('the form opens on the week just ended, follows the cadence until the dates
 
 test('asking again for a period that has a report says so before it writes a second one', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
   const week = freshWeek()
   await page.getByLabel('Period start').fill(week.start)
   await page.getByLabel('Period end').fill(week.end)
@@ -139,7 +139,7 @@ test('asking again for a period that has a report says so before it writes a sec
 
 test('the report open is in the address, so a reload opens the same one', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
   const first = freshWeek()
   const second = freshWeek()
   const heading = (week: { start: string; end: string }) => page.getByRole('heading', { name: `Investor Report: ${week.start} to ${week.end} (weekly)` })
@@ -148,7 +148,7 @@ test('the report open is in the address, so a reload opens the same one', async 
   await page.getByLabel('Period end').fill(first.end)
   await page.getByRole('button', { name: 'Generate now' }).click()
   await expect(heading(first)).toBeVisible()
-  await expect(page).toHaveURL(/\/investor-reports\?report=[0-9a-f-]{36}$/)
+  await expect(page).toHaveURL(/\/trades\/reports\?report=[0-9a-f-]{36}$/)
 
   // the second report is the newest, so it is the one a bare address would open: the first, opened by
   // choosing it, and still open after a reload, is the proof that the address holds the choice
@@ -165,7 +165,7 @@ test('the report open is in the address, so a reload opens the same one', async 
 test('a report that cannot be written gives the server\'s reason and keeps the form', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/investor-reports/generate', (route) => respond(route, { detail: 'the report writer is down' }, 500))
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
   await page.getByRole('button', { name: 'Generate now' }).click()
 
   await expect(page.getByRole('alert').filter({ hasText: 'the report writer is down' })).toBeVisible()
@@ -174,10 +174,10 @@ test('a report that cannot be written gives the server\'s reason and keeps the f
 
 test('a read-only auditor can read reports but is not offered the form', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/investor-reports')
+  await page.goto('/trades/reports')
 
-  await expect(page.getByRole('heading', { name: 'Investor reporting' })).toBeVisible()
-  await expect(page.getByText(/REPORT HISTORY · \d+/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^\d+ reports?$/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Generate now' })).toHaveCount(0)
 })
 
@@ -190,7 +190,7 @@ for (const [who, user] of [
     await page.route('**/api/v1/investor-reports', (route) =>
       route.request().method() === 'GET' ? respond(route, { detail: 'the report store is down' }, 500) : route.fallback(),
     )
-    await page.goto('/investor-reports')
+    await page.goto('/trades/reports')
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the reports: the report store is down' })
     await expect(notice).toBeVisible()
@@ -201,7 +201,7 @@ for (const [who, user] of [
 
 test('a report that cannot be opened says so, with a way to try again', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/investor-reports?report=00000000-0000-4000-8000-000000000000')
+  await page.goto('/trades/reports?report=00000000-0000-4000-8000-000000000000')
 
   const notice = page.getByRole('alert').filter({ hasText: 'Could not open that report: no such investor report' })
   await expect(notice).toBeVisible()

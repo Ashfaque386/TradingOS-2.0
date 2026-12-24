@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { PAGES, THEMES, type ThemeName, themeOf, setTheme } from './pages'
 import { E2E_USERS, login } from './utils'
 
-// WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in both modes: dark (the default
-// palette) and light (the Light palette, lib/theme.ts). The colour-token test (e2e/screener-logic.spec.ts)
-// checks the tokens; this checks every visible text element against what is painted behind it, so a
+// WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in all four themes
+// (styles/themes.css). The colour test (e2e/colours-logic.spec.ts) checks the tokens; this checks every visible text element against what is painted behind it, so a
 // hard-coded colour that slips under 4.5:1 (3:1 for large text) fails here.
 //
 // Measured: elements with their own text, visible, at least 2 px, not disabled (WCAG exempts inactive
@@ -13,26 +13,6 @@ import { E2E_USERS, login } from './utils'
 // since text that crosses a gradient must be readable on all of it. Gradient text (background-clip:
 // text) is measured by its stops. Text on an image (url()) has no colour to compute and is left out.
 
-const PAGES = [
-  '/',
-  '/mission-control',
-  '/playbooks',
-  '/backtests',
-  '/portfolio',
-  '/agent-fleet',
-  '/analysis',
-  '/audit',
-  '/chat',
-  '/investor-reports',
-  '/settings',
-  '/settings?section=users',
-  '/settings?section=security',
-  '/screener',
-  '/screener/chart',
-  '/screener/overview',
-  '/screener/journal',
-  '/screener/method',
-]
 
 type Miss = { page: string; text: string; ratio: number; need: number; fg: string; bg: string; where: string }
 
@@ -149,27 +129,25 @@ async function misses(page: Page, path: string): Promise<{ checked: number; skip
   }, path)
 }
 
-for (const mode of ['dark', 'light'] as const) {
-  test(`every page meets WCAG AA text contrast in ${mode} mode`, async ({ page }) => {
+for (const theme of THEMES) {
+  test(`every page meets WCAG AA text contrast in the ${theme} theme`, async ({ page }) => {
     test.setTimeout(600_000) // the dev server compiles each page the first time it is visited
     await page.setViewportSize({ width: 1280, height: 900 })
     // Contrast is judged at rest: a blinking alert measured mid-fade would make the result depend on timing.
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await login(page, E2E_USERS.admin)
-    await page.evaluate((m) => localStorage.setItem('tradingos-theme-mode', m), mode)
-    await auditPages(page, mode)
+    await setTheme(page, theme)
+    await auditPages(page, theme)
   })
 }
 
-async function auditPages(page: Page, mode: 'dark' | 'light') {
+async function auditPages(page: Page, theme: ThemeName) {
   const all: Miss[] = []
   let checked = 0
   for (const path of PAGES) {
     await page.goto(path)
     await expect(page.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible({ timeout: 30_000 })
-    await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-palette'))).toBe(
-      mode === 'light' ? 'light' : 'nominal',
-    )
+    await expect.poll(() => themeOf(page)).toBe(theme)
     await page.waitForTimeout(2_000) // let the page's own requests fill it
     const result = await misses(page, path)
     checked += result.checked
