@@ -1,4 +1,4 @@
-"""`lib/permissions.generated.json` is the console's copy of the RBAC policy table.
+"""`frontend/lib/permissions.generated.json` is the console's copy of the RBAC policy table.
 
 The console asks `can(role, 'POST /api/v1/...')` from that file, so it must say exactly what the
 backend says. After changing any `register_policy` call, run `python scripts/export_permissions.py`
@@ -28,7 +28,7 @@ def test_the_generated_permissions_match_the_policy_table() -> None:
     committed = json.loads(script.OUTPUT.read_text(encoding="utf-8"))
 
     assert committed == script.build_permissions(), (
-        "lib/permissions.generated.json is out of date: "
+        "frontend/lib/permissions.generated.json is out of date: "
         "run `python scripts/export_permissions.py` from backend/ and commit it"
     )
 

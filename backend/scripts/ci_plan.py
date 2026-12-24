@@ -55,15 +55,15 @@ BACKEND_PREFIXES = ("backend/", "config/", "deploy/")
 # backend change.
 BACKEND_CONTRACT_FILES = frozenset(
     {
-        "lib/api.ts",
-        "lib/permissions.generated.json",
+        "frontend/lib/api.ts",
+        "frontend/lib/permissions.generated.json",
         "Dockerfile",
     }
 )
 BACKEND_CONTRACT_PREFIXES = ("docker-compose",)
 
 # Not part of any Docker image (so a change here needs no image build).
-NOT_IN_IMAGES_PREFIXES = ("backend/tests/", "e2e/", ".github/")
+NOT_IN_IMAGES_PREFIXES = ("backend/tests/", "frontend/e2e/", ".github/")
 
 # A change to the gate re-measures every mutation module; so does a change to the parts of
 # pyproject.toml that decide the baselines and how the tests run (below). A change to its
@@ -160,8 +160,8 @@ def plan(
         or f in BACKEND_CONTRACT_FILES
         or f.startswith(BACKEND_CONTRACT_PREFIXES)
     ]
-    # Everything else that is not CI plumbing is the frontend side (app, components, lib, e2e,
-    # package manifests, Dockerfiles, root scripts): conservative on purpose.
+    # Everything else that is not CI plumbing is the frontend side (frontend/, the
+    # Dockerfile, the base compose file, scripts/): conservative on purpose.
     frontend_files = [
         f for f in relevant if not f.startswith(BACKEND_PREFIXES) and not f.startswith(".github/")
     ]

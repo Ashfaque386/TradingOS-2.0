@@ -46,13 +46,14 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     && rm -f /tmp/ca-bundle.pem
 
 # ---- Web app: node_modules where the copied checkout will be, and Chromium ----
-WORKDIR /work
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+WORKDIR /work/frontend
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi \
     && pnpm install --frozen-lockfile \
     && pnpm exec playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
 
 COPY deploy/test/run.sh /usr/local/bin/tradingos-test
 RUN sed -i 's/\r$//' /usr/local/bin/tradingos-test && chmod +x /usr/local/bin/tradingos-test

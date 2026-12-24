@@ -1,19 +1,13 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-/node_modules
-
-# next.js
-/.next/
-/out/
-
-# production
-/build
+# frontend: packages and build output
+node_modules/
+/frontend/.next/
+/frontend/out/
+/frontend/build/
 
 # Python packaging output: `pip install .` regenerates backend/build/ on
-# every run. The root-anchored /build above doesn't match it, which is how
-# a stale copy of src/ got committed and then dirtied the working tree on
-# every install.
+# every run.
 backend/build/
 
 # debug
@@ -25,7 +19,6 @@ yarn-error.log*
 # env files
 .env*
 !.env.example
-!backend/.env.example
 
 # vercel
 .vercel
@@ -86,16 +79,16 @@ backend/data_lake_backups/
 backend/backups/
 
 # Playwright's own run artifacts (screenshots/traces/HTML report from
-# e2e/ -- see playwright.config.ts) -- local test output, not project
+# frontend/e2e/ -- see frontend/playwright.config.ts) -- local test output, not project
 # content.
-/test-results/
-/playwright-report/
+/frontend/test-results/
+/frontend/playwright-report/
 
 # Next.js 16 auto-generates these on every `next dev`/`next build` start
 # (framework tooling boilerplate, not project content) -- the real project
 # doc lives at docs/CLAUDE.md.
-/AGENTS.md
-/CLAUDE.md
+/frontend/AGENTS.md
+/frontend/CLAUDE.md
 # Machine-specific build inputs (e.g. .local/extra-ca.pem: an antivirus/proxy root for image
 # builds, read by scripts/docker-up.js).
 /.local/*

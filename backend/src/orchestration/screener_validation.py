@@ -444,10 +444,10 @@ def render_report(
         "# Screener validation",
         "",
         "Written by `backend/scripts/validate_screener.py` (gap V1; the plan is analysis section "
-        "2.12, the method is `docs/screener-method.md`). It replays kept sessions through the "
-        "same `analyze` the live board runs, with the clock injected as each minute's cutoff, and "
-        "measures what came after. **Analytics, not investment advice:** a positive result here "
-        "says the score ranked moves in the past sessions, not that it will.",
+        "2.12, the method is `docs/screener/screener-method.md`). It replays kept sessions through "
+        "the same `analyze` the live board runs, with the clock injected as each minute's cutoff, "
+        "and measures what came after. **Analytics, not investment advice:** a positive result "
+        "here says the score ranked moves in the past sessions, not that it will.",
         "",
     ]
     if not sessions:

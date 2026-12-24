@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Starts (or stops) the local stack the browser specs run against, set up as CI's e2e job sets it
-# up (.github/workflows/e2e.yml; e2e/README.md "Running locally").
+# up (.github/workflows/e2e.yml; frontend/e2e/README.md "Running locally").
 #
 #   scripts/e2e-stack.sh up      migrate, seed the fixture users and the dead pipeline run, start the
 #                                backend on :8000 and the frontend on :3010, wait until both answer
 #   scripts/e2e-stack.sh down    stop both and delete this stack's own secrets folder
 #   scripts/e2e-stack.sh status  say whether each is answering
 #
-# Then, from the repository root: npx playwright test (or one file: npx playwright test e2e/x.spec.ts)
+# Then, from frontend/: npx playwright test (or one file: npx playwright test e2e/x.spec.ts)
 #
 # It needs Postgres (a `tradingos` role and database) and Redis running on this machine, and
-# backend/.venv and node_modules installed. It writes fixture users whose passwords are in this
+# backend/.venv and frontend/node_modules installed. It writes fixture users whose passwords are in this
 # repository, so it refuses any database that is not on this machine.
 #
 # Every encrypted store (broker credentials, LLM keys, notification channels) goes to its own folder,
@@ -21,6 +21,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND="$ROOT/backend"
+FRONTEND="$ROOT/frontend"
 DATABASE_URL="${E2E_DATABASE_URL:-postgresql+asyncpg://tradingos:tradingos@localhost:5432/tradingos}"
 LOG_DIR="${E2E_LOG_DIR:-${TMPDIR:-/tmp}/tradingos-e2e}"
 SECRETS_DIR="secrets/e2e"  # relative to backend/, where the backend runs
@@ -57,8 +58,8 @@ wait_for() {  # url, name, seconds, log
 
 up() {
   check_database_is_local
-  [[ -x "$BACKEND/.venv/bin/python" ]] || die "backend/.venv is missing (see backend/README.md)"
-  [[ -d "$ROOT/node_modules" ]] || die "node_modules is missing (pnpm install)"
+  [[ -x "$BACKEND/.venv/bin/python" ]] || die "backend/.venv is missing (see README.md)"
+  [[ -d "$FRONTEND/node_modules" ]] || die "frontend/node_modules is missing (pnpm install in frontend/)"
   answers "http://localhost:$API_PORT/health" && die "something already answers on :$API_PORT (scripts/e2e-stack.sh down?)"
   answers "http://localhost:$WEB_PORT" && die "something already answers on :$WEB_PORT (scripts/e2e-stack.sh down?)"
   mkdir -p "$LOG_DIR"
@@ -89,14 +90,14 @@ up() {
     >"$LOG_DIR/backend.log" 2>&1 &
   echo $! >"$LOG_DIR/backend.pid"
 
-  cd "$ROOT"
+  cd "$FRONTEND"
   PORT="$WEB_PORT" NEXT_PUBLIC_API_URL="http://localhost:$API_PORT" \
     nohup node_modules/.bin/next dev >"$LOG_DIR/frontend.log" 2>&1 &
   echo $! >"$LOG_DIR/frontend.pid"
 
   wait_for "http://localhost:$API_PORT/health" backend 60 "$LOG_DIR/backend.log" || { down; exit 1; }
   wait_for "http://localhost:$WEB_PORT/login" frontend 120 "$LOG_DIR/frontend.log" || { down; exit 1; }
-  echo "Logs: $LOG_DIR. Run the specs from $ROOT: npx playwright test"
+  echo "Logs: $LOG_DIR. Run the specs from $FRONTEND: npx playwright test"
 }
 
 down() {

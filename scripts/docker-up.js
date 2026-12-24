@@ -23,6 +23,9 @@ const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
+// Compose reads docker-compose.yml and .env from the current folder; `pnpm docker:up` starts in frontend/.
+process.chdir(path.join(__dirname, '..'))
+
 // One entry per service this stack publishes a host port for. `envVar` is
 // what docker-compose.yml's `${...}` substitution reads; `composeService`
 // is the service name `docker compose rm -f <name>` takes.

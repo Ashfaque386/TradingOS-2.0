@@ -52,7 +52,7 @@ case "$cmd" in
         exec python scripts/mutation_gate.py "$@"
         ;;
     web)
-        cd /work
+        cd /work/frontend
         status=0
         pnpm exec tsc --noEmit -p . || status=1
         pnpm exec eslint . || status=1
@@ -74,7 +74,7 @@ case "$cmd" in
         LOGIN_RATE_LIMIT_PER_MINUTE=100000 PAPER_TRADING_SYNTHETIC=true COMPANY_DATA_FETCH=off FO_UNIVERSE_FETCH=off \
             nohup python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &
         for _ in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 1; done
-        cd /work
+        cd /work/frontend
         PORT=3010 NEXT_PUBLIC_API_URL=http://localhost:8000 nohup pnpm dev > /tmp/frontend.log 2>&1 &
         for _ in $(seq 1 120); do curl -sf http://localhost:3010 >/dev/null && break; sleep 1; done
         export PLAYWRIGHT_CHROMIUM_PATH="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"

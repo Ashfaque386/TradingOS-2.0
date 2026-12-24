@@ -1,11 +1,11 @@
-"""Write the console's copy of the RBAC policy table: `lib/permissions.generated.json`.
+"""Write the console's copy of the RBAC policy table: `frontend/lib/permissions.generated.json`.
 
 The backend's `register_policy` table is the only place that says which role may call which route.
 The console used to repeat those answers by hand (`role === 'SystemAdministrator' || ...`), and the
 copies drifted: a button shown to a role the server then refused. This exports the table so the
 console asks `can(role, 'POST /api/v1/...')` instead, and a test fails when the file is stale.
 
-    python scripts/export_permissions.py          # rewrite lib/permissions.generated.json
+    python scripts/export_permissions.py          # rewrite frontend/lib/permissions.generated.json
     python scripts/export_permissions.py --check  # exit 1 if the file is out of date
 """
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
-OUTPUT = REPO / "lib" / "permissions.generated.json"
+OUTPUT = REPO / "frontend" / "lib" / "permissions.generated.json"
 
 # Run as `python scripts/export_permissions.py`, only scripts/ is on the path: add the backend root.
 if str(BACKEND) not in sys.path:

@@ -8,8 +8,8 @@ name: tradingos-2-0
 #   FRONTEND_HOST_PORT (3000)  the web app
 #   API_HOST_PORT (8000; docker-up uses 8001)  the API, which the web app calls directly, so a
 #     broker sign-in callback registered against it keeps working
-# Postgres is published only with docker-compose.postgres-port.yml; HTTPS only with
-# docker-compose.proxy.yml.
+# Postgres is published only with deploy/docker-compose.postgres-port.yml; HTTPS only with
+# deploy/docker-compose.proxy.yml.
 
 services:
   app:
@@ -178,7 +178,7 @@ volumes:
 # Optional, build-time only: a PEM for a TLS-intercepting antivirus/proxy root (Norton Web/Mail
 # Shield, a corporate proxy) so `pip`/`pnpm` inside the image build trust the certificate it
 # re-signs npm/PyPI with. Unset (the default) changes nothing. It is mounted for the one RUN step
-# that needs it and is never stored in an image layer. See docs/CLAUDE.md.
+# that needs it and is never stored in an image layer. See README.md.
 #   EXTRA_CA_PEM="$(cat my-root.pem)" node scripts/docker-up.js -d
 secrets:
   extra_ca:

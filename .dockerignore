@@ -4,23 +4,23 @@
 .git/
 .github/
 
-node_modules
-.next/
-out/
-build
+**/node_modules
+**/.next
+frontend/out
+frontend/build
 
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/.pnpm-debug.log*
 
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
 
-.vercel
-*.tsbuildinfo
-next-env.d.ts
+**/.vercel
+**/*.tsbuildinfo
+frontend/next-env.d.ts
 
 docs/
 README.md
@@ -36,7 +36,7 @@ backend/tests
 backend/.pytest_cache
 backend/.ruff_cache
 backend/*.egg-info
-e2e/
-playwright-report/
-test-results/
+frontend/e2e/
+frontend/playwright-report/
+frontend/test-results/
 .local/

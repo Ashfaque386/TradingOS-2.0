@@ -1,6 +1,6 @@
 # Keeps what the build installs current: the GitHub Actions in .github/workflows/ci.yml, the Python
 # packages (backend/pyproject.toml and the lock beside it, backend/requirements.txt), the frontend
-# packages (package.json and pnpm-lock.yaml), and the Docker base images (the Dockerfiles and
+# packages (frontend/package.json and its lock), and the Docker base images (the Dockerfiles and
 # docker-compose.yml).
 #
 # Why this exists: an action's declared runtime (Node 16, then 20) is deprecated on GitHub's
@@ -57,7 +57,7 @@ updates:
       - dependency-name: "ruff"
 
   - package-ecosystem: npm
-    directory: /
+    directory: /frontend
     schedule:
       interval: weekly
       day: wednesday
@@ -76,7 +76,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /
-      - /backend
+      - /deploy/test
     schedule:
       interval: weekly
       day: thursday
@@ -98,7 +98,9 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
-    directory: /
+    directories:
+      - /
+      - /deploy
     schedule:
       interval: weekly
       day: thursday

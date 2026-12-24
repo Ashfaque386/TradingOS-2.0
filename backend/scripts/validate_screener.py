@@ -1,4 +1,4 @@
-"""The Screener's validation harness (gap V1; docs/screener-validation.md is what it writes).
+"""The Screener's validation harness (gap V1). It writes docs/screener/screener-validation.md.
 
 Run from backend/ (inside the backend container, or a checkout with the backend's .venv):
 
@@ -34,7 +34,8 @@ from src.orchestration.screener_validation import (
     write_report,
 )
 
-DEFAULT_REPORT = Path(__file__).resolve().parents[2] / "docs" / "screener-validation.md"
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+DEFAULT_REPORT = DOCS / "screener" / "screener-validation.md"
 
 
 def validation_store() -> ScreenerStore:

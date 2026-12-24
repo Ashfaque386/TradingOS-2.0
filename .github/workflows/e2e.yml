@@ -2,7 +2,7 @@ name: E2E (reusable)
 
 # The browser suite against a real backend + frontend + Postgres + Redis, called by ci.yml (the
 # smoke set on every push) and ci-nightly.yml (the whole suite, in shards). Every env var, port and
-# database name matches e2e/README.md's documented local setup.
+# database name matches frontend/e2e/README.md's documented local setup.
 on:
   workflow_call:
     inputs:
@@ -64,18 +64,23 @@ jobs:
             backend/requirements.txt
 
       - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install frontend deps
+        working-directory: frontend
         run: pnpm install --frozen-lockfile
 
       # Browsers are cached by Playwright's version, so a run reinstalls only the system libraries.
       - name: Playwright version
         id: pw
+        working-directory: frontend
         run: echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v6
@@ -86,10 +91,12 @@ jobs:
 
       - name: Install Playwright + Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
+        working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Install Chromium's system libraries
         if: steps.pw-cache.outputs.cache-hit == 'true'
+        working-directory: frontend
         run: pnpm exec playwright install-deps chromium
 
       # The nightly Postgres backup shells out to pg_dump and pg_restore (src/data/pg_backup.py).
@@ -163,6 +170,7 @@ jobs:
           echo "backend never became healthy"; cat /tmp/backend.log; exit 1
 
       - name: Start frontend (port 3010)
+        working-directory: frontend
         env:
           PORT: 3010
           NEXT_PUBLIC_API_URL: http://localhost:8000
@@ -175,10 +183,12 @@ jobs:
           echo "frontend never became healthy"; cat /tmp/frontend.log; exit 1
 
       - name: Resolve the installed Chromium path for playwright.config.ts
+        working-directory: frontend
         run: |
           echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
 
       - name: Playwright
+        working-directory: frontend
         env:
           E2E_BASE_URL: http://localhost:3010
           E2E_SMOKE: ${{ inputs.smoke && '1' || '' }}
@@ -191,8 +201,8 @@ jobs:
         with:
           name: playwright-report-${{ inputs.label }}
           path: |
-            playwright-report/
-            test-results/
+            frontend/playwright-report/
+            frontend/test-results/
             /tmp/backend.log
             /tmp/frontend.log
           retention-days: 7

@@ -57,7 +57,7 @@ def test_a_backend_source_change_runs_the_backend_and_the_stack_but_not_tsc():
 
 
 def test_a_frontend_change_skips_the_backend_and_the_mutation_jobs():
-    plan = cp.plan(["components/mission-control/agent-pipeline-panel.tsx", "app/page.tsx"], MODULES)
+    plan = cp.plan(["frontend/features/today/today-view.tsx", "frontend/app/layout.tsx"], MODULES)
 
     assert _jobs(plan) == {"frontend", "e2e", "images"}
     assert plan.mutation_modules == []
@@ -66,11 +66,9 @@ def test_a_frontend_change_skips_the_backend_and_the_mutation_jobs():
 @pytest.mark.parametrize(
     "path",
     [
-        "lib/api.ts",
-        "lib/permissions.generated.json",
+        "frontend/lib/api.ts",
+        "frontend/lib/permissions.generated.json",
         "docker-compose.yml",
-        "docker-compose.postgres-port.yml",
-        "docker-compose.proxy.yml",
         "Dockerfile",
     ],
 )
@@ -88,7 +86,7 @@ def test_a_test_only_change_does_not_build_images():
 
 
 def test_an_e2e_spec_change_runs_the_browser_suite_but_not_the_backend_or_images():
-    plan = cp.plan(["e2e/chat.spec.ts"], MODULES)
+    plan = cp.plan(["frontend/e2e/chat.spec.ts"], MODULES)
 
     assert _jobs(plan) == {"frontend", "e2e"}
 
@@ -128,12 +126,13 @@ def test_docs_mixed_with_code_do_not_hide_the_code():
 
 
 def test_deploy_and_config_changes_count_as_backend_changes():
-    assert "backend" in _jobs(cp.plan(["deploy/seccomp/backend.json"], MODULES))
+    assert "backend" in _jobs(cp.plan(["deploy/supervisord.conf"], MODULES))
+    assert "backend" in _jobs(cp.plan(["deploy/docker-compose.proxy.yml"], MODULES))
     assert "backend" in _jobs(cp.plan(["config/tradingos.config.json"], MODULES))
 
 
 def test_an_unknown_root_file_errs_towards_running_the_frontend_and_stack():
-    plan = cp.plan(["package.json"], MODULES)
+    plan = cp.plan(["Makefile"], MODULES)
 
     assert {"frontend", "e2e", "images"} <= _jobs(plan)
 

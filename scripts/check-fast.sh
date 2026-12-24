@@ -2,7 +2,7 @@
 # The push lane of CI (.github/workflows/ci.yml), run locally before a push: the backend's lint,
 # format, types and security checks, its suite in parallel, and the console's type check, lint and
 # logic specs. The browser smoke set needs the whole stack up (scripts/e2e-stack.sh, then
-# `E2E_SMOKE=1 pnpm test:e2e`).
+# `E2E_SMOKE=1 pnpm test:e2e` from frontend/).
 #
 #   scripts/check-fast.sh            # everything below
 #   scripts/check-fast.sh backend    # only the backend half
@@ -32,7 +32,7 @@ fi
 
 if [[ "$part" == "all" || "$part" == "frontend" ]]; then
   (
-    cd "$root"
+    cd "$root/frontend"
     echo "== console: typecheck, lint, logic specs"
     pnpm run typecheck
     pnpm run lint

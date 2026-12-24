@@ -3,14 +3,14 @@
 The minute Screener (Screener > Liquidity Board, Order Block Chart, Market Overview) has only run on
 fixture candles and recorded test data. This runbook is its first pass on a real session: what to switch
 on, what each status means, what to check at 09:16, 09:30, mid-session and after 15:30, and how to
-switch everything off. It closes item O2 of `docs/screener-gaps-plan-2026-12-06.md`.
+switch everything off. It closes item O2 of `docs/screener/screener-gaps-plan-2026-12-06.md`.
 
 **The Screener is analytics, not investment advice, and it places no order.** It reads quotes and
 candles; nothing in it calls an order method or `create_order_intent`, or changes a risk limit
 (`backend/tests/test_screener_import_closure.py`). Leave the strategy hand-off off for this pass (step
 1.4).
 
-The method (every formula and constant) is `docs/screener-method.md`, also at Screener > Method.
+The method (every formula and constant) is `docs/screener/screener-method.md`, also at Screener > Method.
 
 ## What you need
 
@@ -117,7 +117,7 @@ At the first close-job firing after the last session (every 5 minutes; by about 
 - If the backend was restarted after 15:30, the next firing rebuilds the same final board (marked
   `recovered`) as long as the broker is still connected.
 - The session file's bars carry each minute's futures OI (the 7th value of a bar row) for the minutes
-  the Screener sampled live: the validation replay (`docs/screener-validation.md`) needs it.
+  the Screener sampled live: the validation replay (`docs/screener/screener-validation.md`) needs it.
 
 That evening (18:20 IST) old snapshot files are pruned; nightly, the lake backup includes the session
 files. Neither needs anything from you.
@@ -187,5 +187,5 @@ token is refused at the handshake. Do this on a day after the first session went
 | Anything that looked wrong | | | |
 | Stream check (section 6): ticks, `futures_oi_in_full_mode`, median tick gap, `bars.all` | | | |
 
-Put the findings into `docs/screener-gaps-plan-2026-12-06.md` (O2) and, for anything wrong, a new row
+Put the findings into `docs/screener/screener-gaps-plan-2026-12-06.md` (O2) and, for anything wrong, a new row
 in its inventory.

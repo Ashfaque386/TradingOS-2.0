@@ -1,4 +1,4 @@
-# The opt-in TLS proxy (docker-compose.proxy.yml): one HTTPS origin in front of the console and
+# The opt-in TLS proxy (deploy/docker-compose.proxy.yml): one HTTPS origin in front of the console and
 # the API, so the stack can be reached from another device without sending passwords and session
 # cookies in the clear. The certificate comes from Caddy's own local authority (`tls internal`): no
 # public domain is needed, and each device that connects trusts Caddy's root once

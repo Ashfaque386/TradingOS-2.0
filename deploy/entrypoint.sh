@@ -51,7 +51,7 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
     echo "[entrypoint] Initializing Postgres data directory at $PGDATA"
     su postgres -c "$PGBIN/initdb -D $PGDATA --username=postgres --auth=trust"
 
-    # Reachable from outside the container only when docker-compose.postgres-port.yml publishes it,
+    # Reachable from outside the container only when deploy/docker-compose.postgres-port.yml publishes it,
     # and then only with the app role's password.
     echo "listen_addresses = '*'" >> "$PGDATA/postgresql.conf"
     echo "host all all 0.0.0.0/0 scram-sha-256" >> "$PGDATA/pg_hba.conf"

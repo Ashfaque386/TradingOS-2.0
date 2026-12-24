@@ -19,7 +19,7 @@
 FROM node:24-alpine AS web-deps
 WORKDIR /web
 RUN apk add --no-cache libc6-compat && corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 # extra_ca: a TLS-intercepting antivirus/proxy's root on this machine (scripts/docker-up.js passes
 # .local/extra-ca.pem); absent, nothing changes.
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -30,8 +30,8 @@ FROM node:24-alpine AS web-build
 WORKDIR /web
 RUN corepack enable
 COPY --from=web-deps /web/node_modules ./node_modules
-COPY . .
-# Empty (not unset) means "the page's own origin": lib/api.ts and lib/ws.ts fall back to
+COPY frontend/ ./
+# Empty (not unset) means "the page's own origin": frontend/lib/api.ts and lib/ws.ts fall back to
 # http://localhost:8000 only when the variable is missing altogether.
 ARG NEXT_PUBLIC_API_URL=""
 ARG NEXT_PUBLIC_WS_URL=""
@@ -130,7 +130,7 @@ RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod +x /app/entrypoint.sh
 
 # nginx listens on $PORT (hosting platforms set their own); 3000 is the web app and 8000 the API,
 # which docker-compose.yml publishes directly. Postgres (5432) is published only by
-# docker-compose.postgres-port.yml.
+# deploy/docker-compose.postgres-port.yml.
 ENV PORT=8080 \
     TRUSTED_PROXIES=127.0.0.1
 EXPOSE 8080 3000 8000

@@ -101,9 +101,9 @@ def test_no_hardcoded_0_0_0_0_in_any_ports_mapping():
 # -- but a bare "5432" publishes on a random host port bound to 0.0.0.0
 # (seen live: `0.0.0.0:53790->5432`). The checks above missed it: they
 # only looked at entries naming the known *_HOST_PORT variables.
-POSTGRES_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.postgres-port.yml"
+POSTGRES_OVERRIDE_PATH = COMPOSE_PATH.parent / "deploy" / "docker-compose.postgres-port.yml"
 # Opt-in override: the HTTPS proxy (Caddy) for reaching the stack from another device.
-PROXY_OVERRIDE_PATH = COMPOSE_PATH.parent / "docker-compose.proxy.yml"
+PROXY_OVERRIDE_PATH = COMPOSE_PATH.parent / "deploy" / "docker-compose.proxy.yml"
 
 
 def _ports_entries(text: str) -> list[str]:

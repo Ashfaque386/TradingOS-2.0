@@ -7,7 +7,7 @@ off until you start it.
 
 ## What it is
 
-`docker-compose.proxy.yml` adds a Caddy container (`TradingOS-2.0-Proxy`) that serves one HTTPS origin:
+`deploy/docker-compose.proxy.yml` adds a Caddy container (`TradingOS-2.0-Proxy`) that serves one HTTPS origin:
 
 | Path | Goes to |
 |---|---|
@@ -34,7 +34,7 @@ BIND_HOST=192.168.1.20        # this machine's LAN address: the only change that
 PROXY_HOSTNAME=192.168.1.20   # the name or address devices will type
 PROXY_HTTPS_PORT=8443
 COMPOSE_PATH_SEPARATOR=,
-COMPOSE_FILE=docker-compose.yml,docker-compose.proxy.yml
+COMPOSE_FILE=docker-compose.yml,deploy/docker-compose.proxy.yml
 ```
 
 then rebuild (the console is built with different addresses): `node scripts/docker-up.js -d`. The console is then
@@ -42,7 +42,7 @@ then rebuild (the console is built with different addresses): `node scripts/dock
 
 `BIND_HOST` applies to every published port, so the API (8001) and the console (3000) become
 reachable on the LAN too, unencrypted. If only the proxy should be, leave `BIND_HOST` at `127.0.0.1` and put the LAN
-address in the proxy's port mapping instead (`docker-compose.proxy.yml`, `ports:`).
+address in the proxy's port mapping instead (`deploy/docker-compose.proxy.yml`, `ports:`).
 
 ## Trusting the certificate on a device
 

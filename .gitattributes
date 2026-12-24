@@ -8,3 +8,5 @@
 Dockerfile text eol=lf
 docker-compose.yml text eol=lf
 *.conf text eol=lf
+# The web app carries a copy of this file, and a test compares the two byte for byte.
+docs/screener/screener-method.md text eol=lf
