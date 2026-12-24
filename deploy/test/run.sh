@@ -64,6 +64,8 @@ case "$cmd" in
         # `python -m` puts the working directory on the path; a script run by its file name does
         # not, and the seed script imports `src`.
         export PYTHONPATH=/work/backend
+        # The specs run the seed scripts with backend/.venv/bin/python, as CI does.
+        ln -sfn /opt/venv /work/backend/.venv
         cd /work/backend
         python -m alembic upgrade head
         TRADINGOS_E2E_SEED=1 JWT_SECRET_KEY=dev-only-secret-do-not-use-in-production python scripts/seed_e2e_users.py
