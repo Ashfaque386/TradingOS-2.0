@@ -108,3 +108,33 @@ DATA_FED_AGENTS: frozenset[str] = frozenset(
 )
 
 assert DATA_FED_AGENTS <= ROSTER_IDS, "DATA_FED_AGENTS must only name real roster agents"
+
+
+# What each agent does for the trading desk on a trading day, in the decision log under its name
+# (src.orchestrator.loop and .trading for the desk's steps, src.orchestrator.agent_work for the jobs
+# around it). An agent missing here works only when a person asks: the strategy pipeline, the chat,
+# the skill registry. The Agent Fleet shows "worked today", "idle today" or "on request" from this.
+DAILY_TASKS: dict[str, str] = {
+    "ceo-agent": "Writes the day's plan when the stocks are chosen.",
+    "screener-agent": "Chooses the stocks to watch from the first 15 minutes' turnover.",
+    "market-analyst": "Watches each stock's setups and sets each trade's stop and target.",
+    "backtesting-agent": "Replays each setup on past days for its odds after costs.",
+    "options-strategy-agent": "Chooses the instrument: the stock, its future or its options.",
+    "portfolio-manager-agent": "Sizes each trade within the position cap and the most it may lose.",
+    "risk-manager": "Checks each entry against the day's risk budget and the risk gate.",
+    "execution-agent": "Places the paper orders and manages each trade to its exit.",
+    "scheduler-agent": "Moves the desk through its states and writes the day's summary.",
+    "news-agent": "Reads company announcements on the watched stocks.",
+    "data-ingestion-agent": "Repairs the price history before the open and keeps the day's bars.",
+    "notification-agent": "Asks for a broker sign-in when needed and sends the daily summary.",
+    "macro-agent": "Notes a macro event on today's date beside the plan.",
+    "fundamentals-agent": "Notes the watched stocks that filed results since the last session.",
+    "post-trade-review-agent": "Checks the day's closed trades for mistakes, by rule.",
+    "evaluator": "Reviews the day's report in words.",
+    "memory-agent": "Keeps each day's lesson for the next reviews and the CEO chat.",
+    "optimization-agent": "Runs the evening research study and proposes a change when it helps.",
+    "audit-agent": "Checks the audit log against its archive.",
+    "investor-reporting-agent": "Writes the weekly investor report on Mondays.",
+}
+
+assert set(DAILY_TASKS) <= ROSTER_IDS, "DAILY_TASKS may only name fixed-roster agent ids"

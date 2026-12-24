@@ -239,6 +239,10 @@ class AgentSummaryResponse(BaseModel):
     # src.agents.data_sources. Every other agent is True, including ones with no pipeline node
     # at all, since this is about the agent's own subject having data, not about the pipeline.
     has_data_source: bool
+    # What the agent does for the desk on a trading day (src.agents.roster.DAILY_TASKS); None:
+    # it works only when a person asks. `worked_today`: its lines in today's decision log.
+    daily_task: str | None = None
+    worked_today: int = 0
     # The config version these settings are from: a console edit sends it back in If-Match,
     # and is refused if the config has moved on since.
     config_version_id: int | None = None

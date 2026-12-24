@@ -310,6 +310,10 @@ export type AgentSummary = {
   // whose subject matter (fundamentals, valuation, macro/economic
   // calendar) has no real backing data source anywhere in this codebase.
   has_data_source: boolean
+  // What it does for the desk on a trading day; null: it works only when a person asks
+  daily_task: string | null
+  // Its lines in today's decision log
+  worked_today: number
   // The gateway config version these settings are from; an edit sends it back (see `onConfigVersion`)
   config_version_id: number | null
 }

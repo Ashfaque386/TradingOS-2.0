@@ -432,7 +432,7 @@
   .fleet-node strong { display: block; overflow: hidden; font-size: .58rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .fleet-node small { display: flex; align-items: center; gap: .25rem; margin-top: .2rem; color: var(--subtle-foreground); font: .47rem 'JetBrains Mono', monospace; text-transform: uppercase; }
   .agent-status-dot { display: inline-block; width: .38rem; height: .38rem; border-radius: 50%; background: #64748b; box-shadow: 0 0 7px currentColor; }
-  .status-active { background: #34d399; color: #34d399; }.status-executing { background: #94a3b8; color: #94a3b8; animation: status-blink .8s ease-in-out infinite; }.status-degraded { background: #fbbf24; color: #fbbf24; }.status-disabled { background: #f87171; color: #f87171; }
+  .status-active { background: #34d399; color: #34d399; }.status-executing { background: #94a3b8; color: #94a3b8; animation: status-blink .8s ease-in-out infinite; }.status-degraded { background: #fbbf24; color: #fbbf24; }.status-disabled { background: #f87171; color: #f87171; }.status-worked { background: #34d399; color: #34d399; }.status-idle { background: #fbbf24; color: #fbbf24; }.status-on-request { background: #64748b; color: transparent; }
   .tree-legend { display: flex; flex-wrap: wrap; gap: 1rem; border-top: 1px solid rgba(255,255,255,.06); padding: .75rem 1rem; color: var(--subtle-foreground); font: .55rem 'JetBrains Mono', monospace; }
   .tree-legend span { display: inline-flex; align-items: center; gap: .35rem; }
   .fleet-workspace { position: static; width: 100%; max-height: none; }
