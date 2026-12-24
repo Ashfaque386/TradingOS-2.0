@@ -1,6 +1,6 @@
 import type { PlaybookBacktest } from './api'
 
-// Backtests of the playbooks (lib/api.ts PlaybookBacktest): their words and their curve.
+// Backtests of the playbooks (lib/api/research.ts PlaybookBacktest): their words and their curve.
 
 export const PLAYBOOK_IDS = ['orb', 'ob_retest', 'sweep_reversal'] as const
 

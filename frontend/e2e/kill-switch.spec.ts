@@ -6,7 +6,7 @@ import { E2E_USERS, login, API_BASE_URL } from './utils'
 // described in its own module docstring as "the single most important
 // safety primitive in this build." Writing this spec surfaced a real,
 // shipped gap: src/orchestration/kill_switch.py's resetKillSwitch API
-// client function (lib/api.ts) was exported but never called from
+// client function (lib/api) was exported but never called from
 // anywhere in the UI -- once tripped, an operator had no way to reset it
 // except by calling the API directly. Fixed alongside this spec (see
 // app/page.tsx's kill-switch-reset-controls, gated to

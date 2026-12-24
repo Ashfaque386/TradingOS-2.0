@@ -49,18 +49,17 @@ BACKEND_PREFIXES = ("backend/", "config/", "deploy/")
 # Files outside backend/ that the backend's own tests read. Changing one is a backend change even
 # though no backend file moved: the console's API client (checked against the routes by
 # tests/test_frontend_wiring.py), the RBAC export (tests/test_frontend_permissions.py), the
-# Dockerfile (tests/test_docker_compose_images.py), and by prefix the compose files (the
+# Dockerfile (tests/test_docker_compose_images.py), and the compose files (the
 # test_docker_compose_* files and test_container_settings_persistence.py). A compose-only image bump
 # once skipped the backend suite here, and the test that pins those images failed on the next
 # backend change.
 BACKEND_CONTRACT_FILES = frozenset(
     {
-        "frontend/lib/api.ts",
         "frontend/lib/permissions.generated.json",
         "Dockerfile",
     }
 )
-BACKEND_CONTRACT_PREFIXES = ("docker-compose",)
+BACKEND_CONTRACT_PREFIXES = ("docker-compose", "frontend/lib/api/")
 
 # Not part of any Docker image (so a change here needs no image build).
 NOT_IN_IMAGES_PREFIXES = ("backend/tests/", "frontend/e2e/", ".github/")

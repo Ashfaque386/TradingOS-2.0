@@ -66,7 +66,8 @@ def test_a_frontend_change_skips_the_backend_and_the_mutation_jobs():
 @pytest.mark.parametrize(
     "path",
     [
-        "frontend/lib/api.ts",
+        "frontend/lib/api/client.ts",
+        "frontend/lib/api/index.ts",
         "frontend/lib/permissions.generated.json",
         "docker-compose.yml",
         "Dockerfile",

@@ -31,7 +31,7 @@ WORKDIR /web
 RUN corepack enable
 COPY --from=web-deps /web/node_modules ./node_modules
 COPY frontend/ ./
-# Empty (not unset) means "the page's own origin": frontend/lib/api.ts and lib/ws.ts fall back to
+# Empty (not unset) means "the page's own origin": frontend/lib/api/client.ts and lib/ws.ts fall back to
 # http://localhost:8000 only when the variable is missing altogether.
 ARG NEXT_PUBLIC_API_URL=""
 ARG NEXT_PUBLIC_WS_URL=""

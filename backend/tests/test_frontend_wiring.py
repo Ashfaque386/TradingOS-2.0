@@ -2,7 +2,7 @@
 
 Two directions, both enforced:
 
-* every call in `frontend/lib/api.ts` matches a route that exists, by
+* every call in `frontend/lib/api/` matches a route that exists, by
   method and path -- a renamed or removed endpoint fails the build, not the operator's screen;
 * every backend HTTP route is either called by the client or listed in `NOT_CALLED_BY_THE_CONSOLE`
   below with a reason. A new endpoint therefore cannot land without a client function, and a
@@ -22,7 +22,8 @@ from src.main import app
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 API = "/api/v1"
 
-CLIENT_FILES = [FRONTEND / "lib" / "api.ts"]
+CLIENT = FRONTEND / "lib" / "api"
+CLIENT_FILES = sorted(CLIENT.glob("*.ts"))
 
 _HELPER_METHODS = {
     "apiGet": "GET",
@@ -180,14 +181,14 @@ def test_the_allowlist_has_no_stale_entries() -> None:
     ), f"allowlisted routes the console now calls (remove the entry): {now_called}"
 
 
-def test_lib_api_is_the_only_file_that_names_a_route() -> None:
-    """The wiring test reads one file; a second caller would escape it."""
+def test_lib_api_is_the_only_folder_that_names_a_route() -> None:
+    """The wiring test reads one folder; a caller outside it would escape."""
     quoted_route = re.compile(r"""['"`]/api/v1""")
     offenders = []
     for folder in ("app", "components", "features", "lib"):
         for file in (FRONTEND / folder).rglob("*"):
-            if file.suffix not in {".ts", ".tsx"} or file == FRONTEND / "lib" / "api.ts":
+            if file.suffix not in {".ts", ".tsx"} or file.parent == CLIENT:
                 continue
             if quoted_route.search(file.read_text(encoding="utf-8")):
                 offenders.append(str(file.relative_to(FRONTEND)))
-    assert not offenders, f"route paths outside lib/api.ts: {offenders}"
+    assert not offenders, f"route paths outside lib/api: {offenders}"

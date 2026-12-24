@@ -9,7 +9,7 @@
 # the browser never makes a cross-origin request, so there is no
 # NEXT_PUBLIC_API_URL/WS_URL to bake in at build time and no CORS_ORIGINS
 # to keep in sync with wherever the platform happens to publish this
-# service -- see frontend/lib/api.ts's/lib/ws.ts's same-origin fallback.
+# service -- see frontend/lib/api/client.ts's/lib/ws.ts's same-origin fallback.
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
