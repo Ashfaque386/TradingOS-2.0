@@ -170,9 +170,9 @@ test.describe('words', () => {
 
   test('the board link says where the stock stood, or why there is none', () => {
     const base = { as_of: '2026-12-04T10:03:00+05:30', day: '2026-12-04', final: false, rank: null, score: null, reason: null }
-    expect(contextText({ ...base, where: 'bullish', rank: 2, score: 64.5 }, null)).toBe('Bullish board, rank 2, score 65 (board of 10:03 IST)')
+    expect(contextText({ ...base, where: 'bullish', rank: 2, score: 64.5 }, null)).toBe('Bullish board, rank 2, score 65 (board of 10:03 AM)')
     expect(contextText({ ...base, final: true, where: 'off', reason: 'no clear direction' }, null)).toBe(
-      'On neither board: no clear direction (final board of 10:03 IST)',
+      'On neither board: no clear direction (final board of 10:03 AM)',
     )
     expect(contextText({ ...base, where: 'absent' }, 'ZZZ was not screened on that board.')).toBe('ZZZ was not screened on that board.')
     expect(contextText(null, 'No Screener board was kept for 10:03 IST on 04 Dec 2026 or earlier that day.')).toBe(

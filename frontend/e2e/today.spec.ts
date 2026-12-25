@@ -11,7 +11,7 @@ test.afterEach(async () => {
   await api(admin, '/api/v1/orchestrator/control', { method: 'PUT', body: { orchestrator: 'off' } })
 })
 
-test('Today is the first page: every section of the menu, the day, the floor and the safety strip', async ({ page }) => {
+test('Today is the first page: every section of the menu, the day, what was checked, the money and what is coming', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
 
@@ -22,45 +22,45 @@ test('Today is the first page: every section of the menu, the day, the floor and
   await expect(page.getByRole('region', { name: 'Where the day stands' }).getByRole('heading', { level: 1 })).toHaveText(
     /^(Pre-open|Open|Wind-down|After the close|Market shut)/,
   )
-  await expect(page.getByRole('heading', { name: 'The trading floor' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Agent chatter' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Money and safety' })).toContainText('Kill switch')
-  await expect(page.getByText(/Trading on paper|Playbooks off: watching only/)).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Paper trades' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'The day, step by step' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Stocks watched' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What the agents said' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Coming up' })).toBeVisible()
+  await expect(page.getByText('Kill switch', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^(On paper|Watching only)$/)).toBeVisible()
 })
 
 test('turning the trading day on and off is written to the decision log', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
-  const run = page.getByRole('group', { name: 'Run the trading day' })
+  const run = page.getByRole('switch', { name: 'Run the trading desk' })
 
-  await run.getByRole('button', { name: 'On' }).click()
-  await expect(run.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true')
+  await run.click()
+  await expect(run).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText(`Turned on by ${E2E_USERS.pm.email}.`)).toBeVisible({ timeout: 15_000 })
 
-  await run.getByRole('button', { name: 'Off' }).click()
-  await expect(run.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
+  await run.click()
+  await expect(run).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByText(`Turned off by ${E2E_USERS.pm.email}.`)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText('The orchestrator is off: it keeps the clock but watches nothing.')).toBeVisible()
+  await expect(page.getByText('The trading desk is off: it keeps the clock but watches nothing.')).toBeVisible()
 })
 
 test('a risk manager sees the day but may not turn it on, and is told why', async ({ page }) => {
   await login(page, E2E_USERS.risk)
   await page.goto('/')
-  const run = page.getByRole('group', { name: 'Run the trading day' })
-  await expect(run.getByRole('button', { name: 'On' })).toBeDisabled()
-  await expect(page.getByText('Only an administrator or a portfolio manager may turn the trading day on or off.')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Run the trading desk' })).toBeDisabled()
+  await expect(page.getByText('Only an administrator or a portfolio manager may turn the trading desk on or off.')).toBeVisible()
 })
 
 test('the replay offers the recorded sessions, or says there are none', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Replay a recorded day' }).click()
+  await page.getByRole('button', { name: 'Replay a day' }).click()
   await expect(
     page.getByLabel('Recorded session').or(page.getByText('No recorded session is kept yet')),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('button', { name: 'Replay a recorded day' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Replay a day' })).toBeVisible()
 })
 
 test('on a phone the sections are the bottom tab bar and the page does not scroll sideways', async ({ page }) => {

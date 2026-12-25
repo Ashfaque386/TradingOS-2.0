@@ -1,4 +1,5 @@
 import type { EquitySnapshot } from './api'
+import { rupeeTicks } from './journal'
 
 /**
  * Geometry and wording for the equity chart, kept free of React so a logic spec can check it.
@@ -106,10 +107,7 @@ export function buildGeometry(
     i = j
   }
 
-  const yTicks = [0, 0.5, 1].map((fraction) => {
-    const value = minValue + (maxValue - minValue) * fraction
-    return { y: y(value), value }
-  })
+  const yTicks = rupeeTicks(minValue, maxValue).map((value) => ({ y: y(value), value }))
 
   return { width, height, equityPaths, dots, tripPath, gaps, yTicks, domain: { minValue, maxValue, startMs, endMs } }
 }

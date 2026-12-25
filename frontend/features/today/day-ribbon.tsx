@@ -31,7 +31,7 @@ export function DayRibbon({
         {phases.map((p, i) => (
           <div
             key={p.state}
-            className={`day-band day-band-${p.state} ${nowMinute !== null && p.to <= nowMinute ? 'day-band-past' : ''}`}
+            className={`day-band day-band-${p.state}`}
             style={{ marginLeft: i === 0 ? `${((p.from - minutesOf(from)) / span) * 100}%` : undefined, width: `${((p.to - p.from) / span) * 100}%` }}
           >
             <span>{p.label}</span>
@@ -41,7 +41,7 @@ export function DayRibbon({
           <span
             key={d.id}
             className={`day-pin ${d.verdict === 'triggered' ? (d.details.side === 'sell' ? 'day-pin-down' : 'day-pin-up') : 'day-pin-info'}`}
-            style={{ left: `${at(d.at)}%` }}
+            style={{ left: `clamp(0.5rem, ${at(d.at)}%, calc(100% - 0.5rem))` }}
             title={`${clock12(d.at)}${d.symbol ? ` ${d.symbol}` : ''}`}
           />
         ))}

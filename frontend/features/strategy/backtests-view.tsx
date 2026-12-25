@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { PageHeader } from '@/components/ui/page-header'
 import { useAuth } from '@/components/shell/auth-provider'
-import { EquityCurve } from '@/features/trades/journal-view'
+import { ProfitChart } from '@/features/trades/profit-chart'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { type PlaybookBacktest, getRecordedDays, listPlaybookBacktests, startPlaybookBacktest } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
@@ -121,7 +121,7 @@ function Result({ bt }: { bt: PlaybookBacktest }) {
         <div className="journal-grid">
           <section aria-labelledby="bt-curve-title">
             <h3 id="bt-curve-title">Running P&amp;L after costs</h3>
-            <EquityCurve points={curvePoints(bt)} />
+            <ProfitChart points={curvePoints(bt)} />
           </section>
           <section aria-labelledby="bt-playbooks-title">
             <h3 id="bt-playbooks-title">By playbook</h3>

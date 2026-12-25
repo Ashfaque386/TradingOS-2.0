@@ -1,7 +1,7 @@
 'use client'
 
-import { useId } from 'react'
 import { ErrorNotice } from '@/components/ui/error-notice'
+import { Empty, Panel } from '@/components/ui/panel'
 import { getScreenerFeedQuality } from '@/lib/api'
 import { feedCheckRow, feedSummaries } from '@/lib/screener-feed-quality'
 import { useQuery } from '@/lib/use-query'
@@ -9,31 +9,27 @@ import { useQuery } from '@/lib/use-query'
 // How close the bars built during each kept session came to the official candles (bar_check), per
 // session and per feed. Read once when the page opens: a new session is kept once a day, after the close.
 export function FeedQuality() {
-  const headingId = useId()
   const query = useQuery('screener:feed-quality', getScreenerFeedQuality)
   const sessions = query.data?.sessions ?? []
   const rows = sessions.map(feedCheckRow)
   const summaries = feedSummaries(sessions)
 
   return (
-    <section className="screener-card" aria-labelledby={headingId} data-testid="feed-quality">
-      <h2 id={headingId}>Feed quality</h2>
-      <p>
-        After each close the bars built during the session are compared with the broker&apos;s official minute candles
-        (section 1, &ldquo;How close the bars came&rdquo;): the share of minutes whose high and low were caught exactly,
-        and by how much the official high was above, or the low below, as a percent of the price. It measures the feed
-        and changes no score.
-      </p>
+    <Panel
+      title="Feed quality"
+      note="After each close the bars built during the session are compared with the broker’s official minute candles: the share of minutes whose high and low were caught exactly, and by how much the rest were missed, as a percent of the price. It measures the feed and changes no score."
+    >
+      <div className="stack" data-testid="feed-quality">
       {query.error && !query.data && (
         <ErrorNotice message={`Feed quality could not be loaded: ${query.error}`} onRetry={() => void query.refresh()} />
       )}
-      {!query.data && !query.error && <p role="status" className="screener-muted mt-3 text-xs">Loading…</p>}
+      {!query.data && !query.error && <Empty role="status">Loading…</Empty>}
       {query.data && rows.length === 0 && (
-        <p className="screener-muted mt-3 text-xs">No session has been kept yet. The first check is written after the first close.</p>
+        <Empty>No session has been kept yet. The first check is written after the first close.</Empty>
       )}
       {summaries.length > 0 && (
-        <div className="screener-scroll mt-3" role="region" aria-label="Feed quality by feed, scrolls sideways" tabIndex={0}>
-          <table className="screener-table">
+        <div className="table-wrap" role="region" aria-label="Feed quality by feed, scrolls sideways" tabIndex={0}>
+          <table className="data-table">
             <caption className="sr-only">Feed quality by feed, weighted by the minutes compared</caption>
             <thead>
               <tr>
@@ -61,8 +57,8 @@ export function FeedQuality() {
         </div>
       )}
       {rows.length > 0 && (
-        <div className="screener-scroll mt-3" role="region" aria-label="Feed quality by session, scrolls sideways" tabIndex={0}>
-          <table className="screener-table">
+        <div className="table-wrap" role="region" aria-label="Feed quality by session, scrolls sideways" tabIndex={0}>
+          <table className="data-table">
             <caption className="sr-only">Feed quality of each kept session, newest first</caption>
             <thead>
               <tr>
@@ -84,7 +80,7 @@ export function FeedQuality() {
                     <>
                       <td>{row.feed}</td>
                       <td>{row.samples}</td>
-                      <td colSpan={5} className="screener-muted">{row.note}</td>
+                      <td colSpan={5} className="quiet">{row.note}</td>
                     </>
                   ) : (
                     <>
@@ -103,6 +99,7 @@ export function FeedQuality() {
           </table>
         </div>
       )}
-    </section>
+      </div>
+    </Panel>
   )
 }

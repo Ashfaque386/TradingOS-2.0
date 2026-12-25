@@ -23,10 +23,10 @@ test('the book reads the orchestrator: paper and live apart, after costs', async
   await page.goto('/trades/portfolio')
   await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible()
   const book = page.getByLabel("Today's book")
-  for (const label of ['Paper P&L today, after costs', 'Paper trades open', 'Live P&L today, after costs', 'Live trades open']) {
-    await expect(book.getByText(label)).toBeVisible()
+  for (const label of ['Paper, after costs', 'paper trades open', 'live, after costs', 'live trades open']) {
+    await expect(book.getByText(label, { exact: true })).toBeVisible()
   }
-  await expect(page.getByText(/As of \d{2} \w{3} \d{4}, \d{2}:\d{2}:\d{2} India time/)).toBeVisible()
+  await expect(page.getByText(/As of \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} [AP]M India time/)).toBeVisible()
   await expect(page.getByText('No trade is open.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Recommendations' })).toHaveCount(0)
 })
@@ -48,5 +48,5 @@ test('the open trades are listed with what each ties up', async ({ page }) => {
   const rows = page.getByRole('table').getByRole('row')
   await expect(rows.nth(1)).toContainText('SBIN')
   await expect(rows.nth(1)).toContainText('Opening-range breakout')
-  await expect(rows.nth(2)).toContainText('live')
+  await expect(rows.nth(2)).toContainText('Live')
 })

@@ -100,7 +100,7 @@ test.describe('the notices a board calls for', () => {
     expect(boardNotices(board({ status: status({ state: 'no_broker', detail: 'No broker is connected.' }), as_of: null, live: false }))[0].tone).toBe('error')
     const [notice] = boardNotices(board({ status: status({ state: 'token_expired', detail: '' }), as_of: null, live: false }))
     expect(notice).toMatchObject({ tone: 'error', title: 'Broker session expired' })
-    expect(notice.body).toContain('06:00 IST')
+    expect(notice.body).toContain('about 6 AM')
   })
 
   test('market closed with the final board: says so and names the day', () => {
@@ -112,7 +112,7 @@ test.describe('the notices a board calls for', () => {
   test('a board left over from an interrupted session is marked not live, with its time', () => {
     const b = board({ status: status({ state: 'token_expired', detail: 'The Zerodha session expired at 06:00 IST.' }), live: false, final: false })
     expect(ids(b)).toEqual(['state-token_expired', 'not-live'])
-    expect(boardNotices(b)[1].title).toBe('Last board, Fri, 4 Dec 2026 at 10:42 IST')
+    expect(boardNotices(b)[1].title).toBe('Last board, Fri, 4 Dec 2026 at 10:42 AM')
   })
 
   test('running with nothing written yet: waiting for the first minute', () => {
@@ -221,8 +221,8 @@ test.describe('formatting', () => {
   })
 
   test('times in IST whatever zone they were written in', () => {
-    expect(formatIstTime('2026-12-04T04:12:00Z')).toBe('09:42 IST')
-    expect(formatIstTime('2026-12-04T09:42:00+05:30')).toBe('09:42 IST')
+    expect(formatIstTime('2026-12-04T04:12:00Z')).toBe('9:42 AM')
+    expect(formatIstTime('2026-12-04T09:42:00+05:30')).toBe('9:42 AM')
     expect(formatIstTime(null)).toBe('—')
     expect(formatIstTime('not a time')).toBe('—')
     expect(formatDay('2026-12-04')).toBe('Fri, 4 Dec 2026')
@@ -301,7 +301,7 @@ test.describe('chart geometry', () => {
   })
 
   test('time ticks fall on whole half hours IST', () => {
-    expect(timeTicks(BARS)).toEqual([{ index: 2, label: '09:30' }])
+    expect(timeTicks(BARS)).toEqual([{ index: 2, label: '9:30 AM' }])
     expect(timeTicks(BARS, 60)).toEqual([])
   })
 
@@ -363,7 +363,7 @@ test.describe('chart geometry', () => {
     const layout = chartLayout({ bars: BARS, order_blocks: [], liquidity: [], support: [], resistance: [] }, 160, 200)!
     expect(layout.candles.map((c) => c.up)).toEqual([true, true, true, false, true])
     for (const c of layout.candles) expect(c.yLow).toBeGreaterThanOrEqual(c.yHigh)
-    expect(layout.timeTicks.map((t) => t.label)).toEqual(['09:30'])
+    expect(layout.timeTicks.map((t) => t.label)).toEqual(['9:30 AM'])
   })
 
   test('the summary a screen reader hears', () => {
@@ -397,7 +397,7 @@ test.describe('overview geometry', () => {
     expect(layout.dots[1].r).toBe(4)
     // A label near the right edge goes to the dot's left, so it is not cut off.
     expect(layout.dots.map((d) => d.labelSide)).toEqual(['left', 'right', 'right'])
-    expect(layout.dots[0].text).toBe('UP: +1.00 ATR, strength +80, relative volume 2.0')
+    expect(layout.dots[0].text).toBe('UP: +1.00 ATR, strength +80, volume 2.0×')
     expect(layout.xTicks.map((t) => t.label)).toEqual(['-1', '-0.5', '0', '+0.5', '+1'])
   })
 

@@ -5,6 +5,7 @@
 
 import type { ScreenerSymbol } from './api'
 import { istMinuteOfDay, formatPrice } from './screener-board'
+import { clock12 } from './today'
 
 export type ChartBar = ScreenerSymbol['bars'][number]
 export type Pad = { top: number; right: number; bottom: number; left: number }
@@ -55,13 +56,13 @@ export function priceTicks(domain: Domain, target = 5): number[] {
   return ticks
 }
 
-/** The bars that fall on a whole `everyMinutes` IST (09:30, 10:00, …), labelled HH:MM. */
+/** The bars that fall on a whole `everyMinutes` IST (09:30, 10:00, …), labelled 9:30 AM. */
 export function timeTicks(bars: ChartBar[], everyMinutes = 30): { index: number; label: string }[] {
   const out: { index: number; label: string }[] = []
   bars.forEach(([time], index) => {
     const minute = istMinuteOfDay(time)
     if (minute !== null && minute % everyMinutes === 0) {
-      out.push({ index, label: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}` })
+      out.push({ index, label: clock12(minute) })
     }
   })
   return out
@@ -194,8 +195,8 @@ export function chartLayout(detail: Pick<ScreenerSymbol, 'bars' | 'order_blocks'
     }
   }
 
-  // Half-hour labels need about 55 px between them; on a narrow chart, whole hours.
-  const every = slot * 30 >= 55 ? 30 : 60
+  // A label needs about 70 px; on a narrow chart, whole hours or every second one.
+  const every = slot * 30 >= 70 ? 30 : slot * 60 >= 70 ? 60 : 120
   return {
     width,
     height,

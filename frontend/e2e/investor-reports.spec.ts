@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Route } from '@playwright/test'
 import { addDays, todayInIndia } from '../lib/dates'
+import { dayShort } from '../lib/format'
 import { defaultPeriod } from '../lib/investor-report-period'
 import { E2E_USERS, login } from './utils'
 
@@ -57,11 +58,11 @@ test('a portfolio manager generates a report and finds it in the history', async
   await page.getByLabel('Cadence').selectOption('weekly')
   await page.getByRole('button', { name: 'Generate now' }).click()
 
-  const entry = page.getByRole('button', { name: new RegExp(`${start} → ${end}`) }).first()
+  const entry = page.getByRole('button', { name: '4 Mar 2019 to 10 Mar 2019' }).first()
   await expect(entry).toBeVisible({ timeout: 20_000 })
   await entry.click()
   await expect(page.getByRole('heading', { name: /^[1-9]\d* reports?$/ })).toBeVisible()
-  await expect(page.getByRole('status').filter({ hasText: `Generated the weekly report for ${start} to ${end}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Generated the weekly report for 4 Mar 2019 to 10 Mar 2019.' })).toBeVisible()
 })
 
 test('the report is read as a document, says who generated it, and can be saved as a Markdown file', async ({ page }) => {
@@ -133,7 +134,7 @@ test('asking again for a period that has a report says so before it writes a sec
   await expect(page.getByText(/already exists/)).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Generate now' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Generated the weekly report for ${week.start} to ${week.end}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Generated the weekly report for ${dayShort(week.start)} to ${dayShort(week.end)}.` })).toBeVisible()
   await expect(page.getByText(/A weekly report for this period already exists \(generated .* India time\)/)).toBeVisible()
 })
 
@@ -156,7 +157,7 @@ test('the report open is in the address, so a reload opens the same one', async 
   await page.getByLabel('Period end').fill(second.end)
   await page.getByRole('button', { name: 'Generate now' }).click()
   await expect(heading(second)).toBeVisible()
-  await page.getByRole('button', { name: new RegExp(`${first.start} → ${first.end}`) }).first().click()
+  await page.getByRole('button', { name: `${dayShort(first.start)} to ${dayShort(first.end)}` }).first().click()
   await expect(heading(first)).toBeVisible()
   await page.reload()
   await expect(heading(first)).toBeVisible()

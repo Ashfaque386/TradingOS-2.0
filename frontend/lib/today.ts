@@ -42,7 +42,7 @@ export interface RibbonPhase {
 
 const PHASE_LABEL: Record<DayState, string> = {
   pre_open: 'Pre-open',
-  open: 'Open',
+  open: 'Session open',
   wind_down: 'Wind-down',
   post: 'After the close',
   off: 'Market shut',
@@ -128,20 +128,7 @@ function opensWords(preOpen: string, now: string): string {
   return `Opens ${day.replace(',', '')}, ${at}`
 }
 
-// ---- the agent floor
-
-export const STAGES = [
-  { name: 'Scan', agent: 'screener-agent' },
-  { name: 'Watch', agent: 'screener-agent' },
-  { name: 'Entry', agent: 'market-analyst' },
-  { name: 'Exit plan', agent: 'market-analyst' },
-  { name: 'Odds', agent: 'backtesting-agent' },
-  { name: 'Size', agent: 'portfolio-manager-agent' },
-  { name: 'Risk gate', agent: 'risk-manager' },
-  { name: 'Order', agent: 'execution-agent' },
-] as const
-
-export const UNIVERSE = 218
+// ---- what was watched, and what broke out
 
 export interface Breakout {
   symbol: string
@@ -153,12 +140,10 @@ export interface Breakout {
 export interface Floor {
   watched: string[]
   breakouts: Breakout[]
-  counts: number[]
-  live: boolean[]
 }
 
-/** What the floor shows from the decisions so far (oldest or newest first, either). */
-export function floorFrom(decisions: OrchestratorDecision[], state: DayState): Floor {
+/** The stocks being watched and the ones that broke out, from the decisions so far (in either order). */
+export function floorFrom(decisions: OrchestratorDecision[]): Floor {
   const ordered = [...decisions].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
   const chosen = ordered.filter((d) => d.step === 'watchlist' && d.verdict === 'chosen').at(-1)
   const watched = Array.isArray(chosen?.details.symbols) ? (chosen.details.symbols as string[]) : []
@@ -170,27 +155,149 @@ export function floorFrom(decisions: OrchestratorDecision[], state: DayState): F
     const trigger = (d.details.trigger ?? {}) as { price?: number }
     breakouts.push({ symbol: d.symbol, side: d.details.side === 'sell' ? 'sell' : 'buy', at: d.at, price: trigger.price ?? null })
   }
-  const inSession = state === 'open' || state === 'wind_down'
-  // the playbooks' steps, each counted once a stock and playbook: what passed it
-  const passed = (step: string, verdict: string) =>
-    new Set(ordered.filter((d) => d.step === step && d.verdict === verdict).map((d) => `${d.symbol}/${d.playbook}`)).size
-  const signals = passed('signal', 'seen')
-  const counts = [
-    watched.length ? UNIVERSE : 0,
-    watched.length,
-    signals || breakouts.length,
-    passed('exit_plan', 'set'),
-    passed('odds', 'pass'),
-    passed('size', 'pass'),
-    passed('risk', 'pass'),
-    passed('order', 'filled'),
-  ]
-  return {
-    watched,
-    breakouts,
-    counts,
-    live: STAGES.map((_, i) => inSession && (i < 2 || (i === 2 && watched.length > 0) || (i > 2 && signals > 0))),
+  return { watched, breakouts }
+}
+
+// ---- the day's funnel: from every stock to the few that are traded
+
+/** One setup the desk worked the odds of, and what they said. */
+export interface OddsCheck {
+  symbol: string
+  playbook: Playbook | null
+  at: string
+  passed: boolean
+  /** What a trade of it was expected to make after costs, in R; null when it could not be worked out. */
+  afterCosts: number | null
+  reason: string
+}
+
+export type FunnelStepId = 'scanned' | 'watched' | 'setups' | 'checked' | 'passed' | 'traded'
+export interface FunnelStep {
+  id: FunnelStepId
+  label: string
+  /** Null while it is not known. */
+  count: number | null
+  /** The agent whose job the step is. */
+  agent: string
+}
+
+export interface Funnel {
+  steps: FunnelStep[]
+  /** Setups seen, by playbook, most first. */
+  setups: { playbook: Playbook; count: number }[]
+  checks: OddsCheck[]
+  /** Setups that passed the odds and were stopped after them, with the reason. */
+  stopped: { symbol: string; playbook: Playbook | null; at: string; reason: string }[]
+  /** The least a setup had to be expected to make, as the desk's own words gave it; null if none did. */
+  needs: number | null
+  /** The check that came closest; null when none has a figure. */
+  best: OddsCheck | null
+}
+
+const asPlaybook = (name: string | null): Playbook | null => (name !== null && name in PLAYBOOK_LABEL ? (name as Playbook) : null)
+
+/** What a day's decisions (oldest or newest first) say about how its setups were narrowed down.
+ * `listed` is how many stocks the F&O list holds, null while it is not known. */
+export function funnelFrom(decisions: OrchestratorDecision[], floor: Floor, listed: number | null = null): Funnel {
+  const ordered = [...decisions].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+  // the last word on each stock and playbook at a step: a setup is weighed again if it is seen again
+  const last = (step: string) => {
+    const kept = new Map<string, OrchestratorDecision>()
+    for (const d of ordered) if (d.step === step && d.symbol) kept.set(`${d.symbol}/${d.playbook}`, d)
+    return kept
   }
+  const seen = last('signal')
+  const byPlaybook = new Map<Playbook, number>()
+  for (const d of seen.values()) {
+    const playbook = asPlaybook(d.playbook)
+    if (playbook) byPlaybook.set(playbook, (byPlaybook.get(playbook) ?? 0) + 1)
+  }
+  const checks = [...last('odds').values()].map((d) => {
+    const figure = d.details.avg_R_after_costs
+    return {
+      symbol: d.symbol as string,
+      playbook: asPlaybook(d.playbook),
+      at: d.at,
+      passed: d.verdict === 'pass',
+      afterCosts: typeof figure === 'number' && Number.isFinite(figure) ? figure : null,
+      reason: d.reason,
+    }
+  })
+  const traded = last('order')
+  const filled = [...traded.values()].filter((d) => d.verdict === 'filled').length
+  const after = ['size', 'instrument', 'risk', 'order'].flatMap((step) => [...last(step).entries()])
+  const stopped = checks
+    .filter((c) => c.passed && traded.get(`${c.symbol}/${c.playbook}`)?.verdict !== 'filled')
+    .map((c) => {
+      const why = after.filter(([key, d]) => key === `${c.symbol}/${c.playbook}` && d.verdict !== 'pass').at(-1)?.[1]
+      return { symbol: c.symbol, playbook: c.playbook, at: c.at, reason: why?.reason ?? 'Not traded; no reason was written down.' }
+    })
+  const needs = ordered.map((d) => (d.step === 'odds' ? /([+-]?[\d.]+)R least average R/.exec(d.reason)?.[1] : undefined)).filter((x) => x !== undefined).at(-1)
+  const known = checks.filter((c) => c.afterCosts !== null)
+  return {
+    steps: [
+      { id: 'scanned', label: 'Scanned', count: floor.watched.length ? listed : 0, agent: 'screener-agent' },
+      { id: 'watched', label: 'Watched', count: floor.watched.length, agent: 'screener-agent' },
+      { id: 'setups', label: 'Setups', count: seen.size || floor.breakouts.length, agent: 'market-analyst' },
+      { id: 'checked', label: 'Checked', count: checks.length, agent: 'backtesting-agent' },
+      { id: 'passed', label: 'Passed', count: checks.filter((c) => c.passed).length, agent: 'risk-manager' },
+      { id: 'traded', label: 'Traded', count: filled, agent: 'execution-agent' },
+    ],
+    setups: [...byPlaybook.entries()].map(([playbook, count]) => ({ playbook, count })).sort((a, b) => b.count - a.count),
+    checks,
+    stopped,
+    needs: needs === undefined || !Number.isFinite(Number(needs)) ? null : Number(needs),
+    best: known.length ? known.reduce((a, b) => ((b.afterCosts as number) > (a.afterCosts as number) ? b : a)) : null,
+  }
+}
+
+/** The day before `day` that the exchange was open on, stepping over weekends and `shut` days; null if
+ * none is found in three weeks. */
+export function previousSession(day: string, shut: ReadonlySet<string>): string | null {
+  const at = new Date(`${day}T00:00:00Z`)
+  for (let i = 0; i < 21; i++) {
+    at.setUTCDate(at.getUTCDate() - 1)
+    const iso = at.toISOString().slice(0, 10)
+    if (at.getUTCDay() !== 0 && at.getUTCDay() !== 6 && !shut.has(iso)) return iso
+  }
+  return null
+}
+
+/** What the agents said, newest first, with the same words from the same agent told once: a restart
+ * repeats where the day stands, and six copies of it hide what happened. */
+export function foldRepeats(decisions: OrchestratorDecision[]): { decision: OrchestratorDecision; times: number }[] {
+  const out = new Map<string, { decision: OrchestratorDecision; times: number }>()
+  for (const d of decisions) {
+    const key = `${d.agent}|${d.reason}`
+    const had = out.get(key)
+    if (had) had.times += 1
+    else out.set(key, { decision: d, times: 1 })
+  }
+  return [...out.values()]
+}
+
+/** `market-analyst` as a person would write it: `Market analyst`. */
+export function agentName(agent: string | null): string {
+  if (!agent) return 'A person'
+  const words = agent.replace(/-agent$/, '').replace(/-/g, ' ')
+  return words === 'ceo' ? 'CEO' : words[0].toUpperCase() + words.slice(1)
+}
+
+/** The same inside a sentence: `the market analyst`, `the backtesting agent`. */
+export function agentRole(agent: string): string {
+  const words = agent.replace(/-/g, ' ')
+  return words === 'ceo agent' ? 'CEO agent' : words
+}
+
+/** Swarmed dots: each check at its figure along `width`, stacked where they would touch. */
+export function swarm<T>(items: { item: T; x: number }[], floor: number, size = 12.5): { item: T; x: number; y: number }[] {
+  const placed: { item: T; x: number; y: number }[] = []
+  for (const { item, x } of [...items].sort((a, b) => a.x - b.x)) {
+    let y = floor
+    while (placed.some((p) => Math.hypot(p.x - x, p.y - y) < size)) y -= 1.5
+    placed.push({ item, x, y })
+  }
+  return placed
 }
 
 /** The decisions a replay has reached by `minute` of its day. */
@@ -233,6 +340,8 @@ export function inr(x: number): string {
 
 // ---- the playbooks' trades
 
+/** Short enough for a table's column. */
+export const PLAYBOOK_SHORT: Record<Playbook, string> = { orb: 'Opening range', ob_retest: 'Order block', sweep_reversal: 'Sweep' }
 export const PLAYBOOK_LABEL: Record<Playbook, string> = {
   orb: 'Opening-range breakout',
   ob_retest: 'Order-block retest',
@@ -298,8 +407,8 @@ export function tradeWhat(t: Pick<OrchestratorTrade, 'instrument' | 'quantity' |
 
 // ---- the range radar
 
-// labels sit between the spokes' ends and the clock ring, with room for a ten-letter symbol
-export const RADAR = { mid: 145, half: 36, min: 32, max: 222, labels: 236, clock: 302 }
+// the clock ring closes the spokes, and the names stand outside it, so neither runs into the other
+export const RADAR = { mid: 145, half: 36, min: 32, max: 222, clock: 238, labels: 256 }
 
 /** How far from the centre a price sits: the ring is the opening range (its inner edge the low, its
  * outer edge the high), so a breakout above lies outside the ring and one below inside its hole. */

@@ -100,7 +100,7 @@ test('find a stock: its rank, or why it is on neither board', async ({ page }) =
   await page.goto('/markets')
   const finder = page.getByRole('region', { name: 'Find a stock' })
   await expect(finder).toContainText('3 stocks are on neither board this minute.')
-  await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText('insufficient data: 1')
+  await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText(/insufficient data\s*1/)
 
   await finder.getByRole('searchbox', { name: 'Symbol' }).fill('chop')
   const results = finder.getByRole('list', { name: 'Matching stocks' })
@@ -111,7 +111,7 @@ test('find a stock: its rank, or why it is on neither board', async ({ page }) =
   await finder.getByRole('searchbox', { name: 'Symbol' }).fill('wave')
   await expect(results).toContainText('E2EWAVE')
   await expect(results).toContainText('On neither board: choppy')
-  await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText('choppy: 1')
+  await expect(finder.getByRole('list', { name: 'Why stocks are on neither board' })).toContainText(/choppy\s*1/)
 
   await finder.getByRole('searchbox', { name: 'Symbol' }).fill('e2edn')
   await expect(results.getByRole('listitem')).toHaveCount(2)
@@ -126,34 +126,54 @@ test('the chart: a stock from the board, its candles and levels, and stepping to
   await page.goto('/markets')
   await page.getByRole('region', { name: 'Bullish board, scrolls sideways' }).getByRole('link', { name: 'E2EUPA' }).click()
   await expect(page).toHaveURL('/markets/stock?symbol=E2EUPA')
-  await expect(page.getByRole('heading', { level: 1, name: 'Stock' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'E2EUPA' })).toBeVisible()
 
-  const detail = page.getByRole('region', { name: /^E2EUPA/ })
-  await expect(detail).toContainText(`Session of ${formatDay(seed.day)}, not live`)
-  await expect(detail.getByRole('img', { name: /^E2EUPA, 375 one-minute candles/ })).toBeVisible()
-  await expect(detail.locator('svg rect.zone-demand').first()).toBeAttached()
-  await expect(detail.getByRole('region', { name: 'Order blocks' }).getByRole('row').nth(1)).toContainText('Demand block')
-  await expect(detail.getByRole('region', { name: 'Liquidity' })).toContainText('Previous high')
-  await expect(detail.getByRole('region', { name: 'Structure' })).toContainText('Break of structure')
+  const chart = page.getByRole('region', { name: `Session of ${formatDay(seed.day)}, not live` })
+  await expect(chart.getByRole('img', { name: /^E2EUPA, 375 one-minute candles/ })).toBeVisible()
+  await expect(chart.locator('svg rect.zone-demand').first()).toBeAttached()
+  // Each kind of level can be taken off the drawing.
+  await chart.getByRole('button', { name: 'Order blocks' }).click()
+  await expect(chart.locator('svg rect.zone-demand')).toHaveCount(0)
+
+  const levels = page.getByRole('region', { name: 'More on E2EUPA' })
+  await expect(levels.getByRole('region', { name: 'Order blocks' }).getByRole('row').nth(1)).toContainText('Demand')
+  await expect(levels.getByRole('region', { name: 'Liquidity' })).toContainText('Previous high')
+  await expect(levels.getByRole('region', { name: 'Structure' })).toContainText('Break of structure')
 
   await page.getByRole('navigation', { name: 'Previous and next stock' }).getByRole('link', { name: 'Next stock: E2EUPB' }).click()
   await expect(page).toHaveURL('/markets/stock?symbol=E2EUPB')
-  await expect(page.getByRole('region', { name: /^E2EUPB/ })).toBeVisible()
-  await expect(page.getByRole('searchbox', { name: 'Stock' }).or(page.getByRole('combobox', { name: 'Stock' }))).toHaveValue('E2EUPB')
+  await expect(page.getByRole('heading', { level: 1, name: 'E2EUPB' })).toBeVisible()
+})
+
+test('a stock is found by typing part of its symbol, with the keyboard alone, and its part stays open', async ({ page }) => {
+  await login(page, E2E_USERS.pm)
+  await page.goto('/markets/stock?symbol=E2EUPA&view=results')
+  const search = page.getByRole('combobox', { name: 'Find a stock' })
+  await search.fill('e2eup')
+  await expect(page.getByRole('listbox', { name: 'Stocks found' }).getByRole('option', { name: /Fixture/i })).toHaveCount(2)
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(page).toHaveURL('/markets/stock?symbol=E2EUPB&view=results')
+  await expect(page.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
+
+  // One on no list can still be opened; the page then says what it lacks.
+  await search.fill('zznotlisted')
+  await page.getByRole('option', { name: /ZZNOTLISTED/ }).click()
+  await expect(page).toHaveURL('/markets/stock?symbol=ZZNOTLISTED&view=results')
 })
 
 test('the chart says in words why there is nothing to draw', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/markets/stock')
-  await expect(page.getByRole('region', { name: 'No stock chosen' })).toContainText('Type a symbol above')
-  await expect(page.getByRole('list', { name: 'On the boards now' })).toContainText('E2EUPA')
+  await expect(page.getByRole('region', { name: 'Choose a stock' })).toContainText('Type a name or a symbol above')
+  await expect(page.getByRole('group', { name: 'On the boards now' })).toContainText('E2EUPA')
 
   await page.goto('/markets/stock?symbol=NOTASTOCK')
   await expect(page.getByRole('alert').filter({ hasText: 'NOTASTOCK' })).toContainText('NOTASTOCK is not a stock in the F&O universe')
 
   // On neither board, yet charted: the reason is the score's own.
   await page.goto('/markets/stock?symbol=E2ENOHIST')
-  await expect(page.getByRole('region', { name: /^E2ENOHIST/ })).toContainText('insufficient data')
+  await expect(page.getByLabel('E2ENOHIST now')).toContainText('insufficient data')
 })
 
 test('the overview: breadth, the scatter with the unplotted counted, and sectors', async ({ page }) => {
@@ -198,8 +218,7 @@ test('the method page shows each kept session\'s feed check, and says why the fi
   // no in-session samples, so there was nothing to compare: the row says so instead of showing numbers.
   await login(page, E2E_USERS.auditor)
   await page.goto('/markets/method')
-  const panel = page.getByTestId('feed-quality')
-  await expect(panel.getByRole('heading', { level: 2, name: 'Feed quality' })).toBeVisible()
+  const panel = page.getByRole('region', { name: 'Feed quality', exact: true })
   const row = panel.getByRole('row', { name: new RegExp(formatDay(seed.day)) })
   await expect(row).toContainText('No samples')
   await expect(row).toContainText('No minute was both sampled and in the official candles.')
@@ -210,6 +229,7 @@ test('the journal: add a trade linked to the board, close it, see its charges an
   await removeJournalResidue()
   await login(page, E2E_USERS.pm)
   await page.goto('/trades/mine')
+  await page.getByRole('button', { name: 'Write down a trade' }).click()
   const form = page.getByRole('region', { name: 'Write down a trade' })
 
   // Nothing filled in: each problem is named on its field, and nothing is sent.
@@ -227,11 +247,11 @@ test('the journal: add a trade linked to the board, close it, see its charges an
   await form.getByRole('button', { name: 'Add to journal' }).click()
   await expect(form.getByRole('status')).toContainText('Saved: long 40 E2EUPA. Bullish board, rank 1')
 
-  const entries = page.getByRole('region', { name: 'Journal entries, scrolls sideways' })
+  const entries = page.getByRole('region', { name: 'Journal entries' })
   const row = entries.getByRole('row').filter({ hasText: 'E2EUPA' })
   await expect(row).toContainText('Open')
   // The session's final board: its time is the close's minute.
-  await expect(row).toContainText(/Bullish board, rank 1, score \d+ \(final board of 15:3\d IST\)/)
+  await expect(row).toContainText(/Bullish board, rank 1, score \d+ \(final board of 3:3\d PM\)/)
   await expect(row).toContainText('fixture, final-board')
   await expect(row).toContainText('Cash market (shares)')
 
@@ -241,7 +261,7 @@ test('the journal: add a trade linked to the board, close it, see its charges an
   await edit.getByLabel('Exit time (IST)').fill(`${seed.day}T15:55`)
   await edit.getByRole('textbox', { name: 'Exit price (₹)' }).fill('103')
   await edit.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByRole('region', { name: 'Write down a trade' })).toBeVisible()
+  await expect(edit).toHaveCount(0)
   await expect(row).toContainText('+₹60.00')
   // Charges estimated from the cost model (cash, intraday: in and out the same IST day), and the net.
   await expect(row).toContainText('₹4.35 estimated (cash, intraday)')
@@ -275,22 +295,25 @@ test('the auditor reads the journal and cannot change it; watching is for the wr
   await login(page, E2E_USERS.auditor)
   await page.goto('/trades/mine')
   await expect(page.getByRole('note')).toContainText('Your role reads the journal')
-  await expect(page.getByRole('region', { name: 'Write down a trade' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Write down a trade' })).toHaveCount(0)
 
   await page.goto('/markets/stock?symbol=E2EUPB')
-  await expect(page.getByRole('region', { name: /^E2EUPB/ })).toContainText('Not watched.')
-  await expect(page.getByRole('button', { name: 'Watch E2EUPB' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Watchlist' })).toContainText('E2EUPB is not watched')
+  await expect(page.getByRole('switch', { name: 'Watch E2EUPB' })).toHaveCount(0)
 })
 
 test('watching a stock from its chart', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/markets/stock?symbol=E2EUPB')
-  const detail = page.getByRole('region', { name: /^E2EUPB/ })
-  await detail.getByRole('button', { name: 'Watch E2EUPB' }).click()
-  await expect(detail.getByRole('button', { name: 'Stop watching E2EUPB' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(detail).toContainText('Watched: a Screener alert when the price reaches one of its order blocks')
-  await detail.getByRole('button', { name: 'Stop watching E2EUPB' }).click()
-  await expect(detail.getByRole('button', { name: 'Watch E2EUPB' })).toHaveAttribute('aria-pressed', 'false')
+  const panel = page.getByRole('region', { name: 'Watchlist' })
+  const watch = panel.getByRole('switch', { name: 'Watch E2EUPB' })
+  await expect(watch).toHaveAttribute('aria-checked', 'false')
+  await watch.click()
+  await expect(watch).toHaveAttribute('aria-checked', 'true')
+  await expect(panel).toContainText('An alert is sent when its price reaches one of its order blocks')
+  await watch.click()
+  await expect(watch).toHaveAttribute('aria-checked', 'false')
+  await expect(panel).toContainText('E2EUPB is not watched')
 })
 
 test.describe('on a phone', () => {

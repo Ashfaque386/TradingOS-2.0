@@ -14,8 +14,8 @@ import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 //   reach 3:1 against what surrounds the control.
 //
 // A fresh test database draws few charts, so a second test per theme seeds data and visits each chart
-// the console has that seeded data draws (Market Analysis with every overlay, the Screener's
-// order-block chart), and requires each to have drawn something before judging it. The playbook
+// the console has that seeded data draws (a stock's indicators with every overlay, its
+// one-minute chart), and requires each to have drawn something before judging it. The playbook
 // charts (Trades, Backtests, Today) are judged in tests of their own with stubbed answers.
 //
 // Disabled controls are exempt, as WCAG allows. Colours are read through a canvas, so oklch() and
@@ -122,7 +122,7 @@ async function graphicsAndControls(page: Page, path: string): Promise<{ checked:
     const found: Miss[] = []
     let checked = 0
     const DECOR = /grid|axis|tick|reference|cartesian-axis|guide|zone|background|cursor|tooltip|legend/i
-    const charts = Array.from(document.querySelectorAll('svg[role="img"], svg.recharts-surface, svg.screener-svg'))
+    const charts = Array.from(document.querySelectorAll('svg[role="img"], svg.recharts-surface, svg.market-svg'))
     for (const svg of charts) {
       const bgs = p.behind(svg.parentElement)
       for (const shape of Array.from(svg.querySelectorAll('path, line, polyline, polygon, rect, circle, ellipse'))) {
@@ -257,19 +257,19 @@ for (const theme of THEMES) {
 
     const stops: Array<{ label: string; open: () => Promise<void> }> = [
       {
-        label: 'Market Analysis, every overlay',
+        label: 'Indicators, every overlay',
         open: async () => {
-          await page.goto(`/markets/analysis?tab=technical&symbol=${s.analysisSymbol}`)
+          await page.goto(`/markets/stock?symbol=${s.analysisSymbol}&view=indicators`)
           await expect(page.getByRole('heading', { name: 'RSI(14)' })).toBeVisible({ timeout: 30_000 })
           const bollinger = page.getByRole('button', { name: 'Bollinger', exact: true })
           if ((await bollinger.getAttribute('aria-pressed')) !== 'true') await bollinger.click()
         },
       },
       {
-        label: 'Screener order-block chart',
+        label: 'One stock, minute by minute',
         open: async () => {
           await page.goto('/markets/stock?symbol=E2EUPA')
-          await expect(page.locator('svg.screener-svg')).toBeVisible({ timeout: 30_000 })
+          await expect(page.locator('svg.market-svg')).toBeVisible({ timeout: 30_000 })
         },
       },
     ]

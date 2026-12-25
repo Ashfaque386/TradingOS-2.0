@@ -7,8 +7,9 @@ import { formatRatio } from './screener-board'
 
 export type ScatterPad = { top: number; right: number; bottom: number; left: number }
 export const SCATTER_PAD: ScatterPad = { top: 14, right: 14, bottom: 34, left: 44 }
-/** Room a symbol label needs beside its dot, in px (10 px monospace, up to ~10 characters). */
-const LABEL_ROOM = 70
+/** Room a symbol label needs beside its dot, in px (12 px text, up to ~10 characters). */
+const LABEL_ROOM = 90
+const LABEL_LINE = 14
 
 /** Symmetric around 0, at least ±1 ATR, rounded up to the next half ATR. */
 export function moveDomain(points: Pick<ScreenerOverviewPoint, 'x'>[]): number {
@@ -72,8 +73,14 @@ export function scatterLayout(points: ScreenerOverviewPoint[], width: number, he
       tone: y > 0 ? ('bull' as const) : y < 0 ? ('bear' as const) : ('chop' as const),
       labelled: labelled.has(p.symbol),
       labelSide: cx > plot.right - LABEL_ROOM ? ('left' as const) : ('right' as const),
-      text: `${p.symbol}: ${moveText(p.x)}, strength ${y > 0 ? '+' : ''}${y}${p.rvol !== null ? `, relative volume ${formatRatio(p.rvol, 1)}` : ''}`,
+      text: `${p.symbol}: ${moveText(p.x)}, strength ${y > 0 ? '+' : ''}${Math.round(y)}${p.rvol !== null ? `, volume ${formatRatio(p.rvol, 1)}×` : ''}`,
     }
+  })
+
+  // Two names on top of each other read as neither: the stronger keeps its label, the other has its dot.
+  const named = dots.filter((d) => d.labelled).sort((a, b) => Math.abs(b.cy - yOf(0)) - Math.abs(a.cy - yOf(0)))
+  named.forEach((dot, i) => {
+    dot.labelled = !named.slice(0, i).some((d) => d.labelled && Math.abs(d.cy - dot.cy) < LABEL_LINE && Math.abs(d.cx - dot.cx) < LABEL_ROOM)
   })
 
   const step = span <= 2 ? 0.5 : span <= 5 ? 1 : 2

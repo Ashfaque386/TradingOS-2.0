@@ -4,4 +4,7 @@
 @import './legacy.css';
 @import './base.css';
 @import './parts.css';
+@import './today.css';
+@import './trades.css';
+@import './markets.css';
 @import './shell.css';

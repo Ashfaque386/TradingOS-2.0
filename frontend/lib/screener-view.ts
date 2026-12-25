@@ -17,19 +17,19 @@ export const SCREENER_VIEWS: readonly ScreenerView[] = [
     id: 'board',
     label: 'Boards',
     href: '/markets',
-    summary: 'F&O stocks ranked by strength today, bullish and bearish, refreshed every minute.',
+    summary: 'F&O stocks ranked by strength, rising and falling, worked out every minute of the session.',
   },
   {
     id: 'overview',
     label: 'Overview',
     href: '/markets/overview',
-    summary: 'Every F&O stock at once: its move, its strength, breadth, and the sectors leading and lagging.',
+    summary: 'The whole market at once: how nervous it is, how many stocks rise and fall, and which sectors lead.',
   },
   {
     id: 'stock',
     label: 'Stock',
     href: '/markets/stock',
-    summary: "One stock's minute candles with its order blocks, liquidity levels, support and resistance.",
+    summary: 'One stock in one place: its chart, levels, indicators, option chain and results.',
   },
   {
     id: 'method',

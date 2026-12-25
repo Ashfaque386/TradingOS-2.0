@@ -1,45 +1,39 @@
-// What Markets > Analysis is showing, kept in its address (`/markets/analysis?tab=technical&symbol=RELIANCE`) so a
-// reload, a bookmark or a link lands on the same view. Anything in the address that is not a view the
-// page knows is ignored, not obeyed.
+// What Markets > Data is showing, kept in its address (`/markets/analysis?tab=freshness&symbol=RELIANCE`)
+// so a reload, a bookmark or a link lands on the same view. Anything in the address that is not a view the
+// page knows is ignored, not obeyed. The views that were about one stock are on Markets > Stock and the
+// market pulse is on Markets > Overview; next.config.mjs sends their old addresses there.
 
-export const ANALYSIS_TABS = ['pulse', 'technical', 'freshness', 'datalake', 'holidays', 'providers', 'chain', 'fundamentals', 'macro', 'brokers'] as const
-export type AnalysisTab = (typeof ANALYSIS_TABS)[number]
+import { isSymbol } from './stock-view'
 
-export interface AnalysisView {
-  tab: AnalysisTab
-  /** The share the Technical Indicators and Data Freshness tabs show; null until one is chosen. */
+export const DATA_TABS = ['datalake', 'freshness', 'providers', 'holidays', 'macro', 'brokers'] as const
+export type DataTab = (typeof DATA_TABS)[number]
+
+export interface DataView {
+  tab: DataTab
+  /** The share the Freshness view shows; null until one is chosen. */
   symbol: string | null
-  /** The year the Holiday Calendar shows. */
+  /** The year the Holidays view shows. */
   year: number
 }
 
-// A listed share's symbol: letters, digits and the few marks one can hold (M&M, BAJAJ-AUTO).
-const SYMBOL = /^[A-Za-z0-9&_.-]{1,32}$/
-
-export function viewFromQuery(search: string, thisYear: number): AnalysisView {
+export function viewFromQuery(search: string, thisYear: number): DataView {
   const params = new URLSearchParams(search)
   const tab = params.get('tab')
   const symbol = params.get('symbol')
   const year = Number(params.get('year'))
   return {
-    tab: (ANALYSIS_TABS as readonly string[]).includes(tab ?? '') ? (tab as AnalysisTab) : 'pulse',
-    symbol: symbol !== null && SYMBOL.test(symbol) ? symbol.toUpperCase() : null,
+    tab: (DATA_TABS as readonly string[]).includes(tab ?? '') ? (tab as DataTab) : 'datalake',
+    symbol: symbol !== null && isSymbol(symbol) ? symbol.trim().toUpperCase() : null,
     year: Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : thisYear,
   }
 }
 
 /** `?tab=holidays&year=2027`, or an empty string for the view the page opens on. */
-export function viewToQuery(view: AnalysisView, thisYear: number): string {
+export function viewToQuery(view: DataView, thisYear: number): string {
   const params = new URLSearchParams()
-  if (view.tab !== 'pulse') params.set('tab', view.tab)
-  if (view.symbol && (view.tab === 'technical' || view.tab === 'freshness')) params.set('symbol', view.symbol)
+  if (view.tab !== 'datalake') params.set('tab', view.tab)
+  if (view.symbol && view.tab === 'freshness') params.set('symbol', view.symbol)
   if (view.tab === 'holidays' && view.year !== thisYear) params.set('year', String(view.year))
   const text = params.toString()
   return text ? `?${text}` : ''
-}
-
-/** Whether `text` can be opened as a share symbol, whether or not the instrument list holds it (the
- * lake can hold bars for one the list does not). */
-export function isSymbol(text: string): boolean {
-  return SYMBOL.test(text.trim())
 }

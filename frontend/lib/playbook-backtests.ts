@@ -5,7 +5,7 @@ import type { PlaybookBacktest } from './api'
 export const PLAYBOOK_IDS = ['orb', 'ob_retest', 'sweep_reversal'] as const
 
 export function curvePoints(bt: PlaybookBacktest): { at: string; symbol: string; equity: number }[] {
-  return (bt.results.curve ?? []).map((c) => ({ at: `${c.day}T00:00:00`, symbol: c.symbol, equity: c.total }))
+  return (bt.results.curve ?? []).map((c) => ({ at: c.day, symbol: c.symbol, equity: c.total }))
 }
 
 export function verdict(bt: PlaybookBacktest): string {

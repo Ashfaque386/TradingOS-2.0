@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PAGES } from './pages'
+import { PAGES, emptyPages, fillPages } from './pages'
 import { E2E_USERS, login } from './utils'
 
 // Every page lays out from a phone (390 px) to a wide screen (1920 px) without these faults. The themes
@@ -119,6 +119,12 @@ async function faults(page: Page, label: string): Promise<string[]> {
   )
 }
 
+let filled: string[] = []
+test.beforeAll(() => {
+  filled = fillPages()
+})
+test.afterAll(emptyPages)
+
 for (const size of WIDTHS) {
   test(`every page lays out at ${size.width} px`, async ({ page }) => {
     test.setTimeout(900_000)
@@ -126,7 +132,7 @@ for (const size of WIDTHS) {
     await login(page, E2E_USERS.admin)
     const all: string[] = []
     await page.setViewportSize(size)
-    for (const path of PAGES) {
+    for (const path of [...PAGES, ...filled]) {
       await page.goto(path)
       await expect(page.locator('main, [role="main"]').first()).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(1_500) // let the page's own requests fill it

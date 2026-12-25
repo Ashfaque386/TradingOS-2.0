@@ -19,7 +19,7 @@ test('a backtest says what it found, ran or why it failed', () => {
   expect(verdict(bt({ status: 'running' }))).toBe('Running: about a minute a day.')
   expect(verdict(bt({ status: 'failed', error: 'no recorded day' }))).toBe('Failed: no recorded day')
   expect(verdict(bt({ days: 1, results: { score: { trades: 0, won: 0, net: 0, avg_r: null, by_playbook: {} } } }))).toBe('No trade over 1 day.')
-  expect(curvePoints(bt())).toEqual([{ at: '2026-11-03T00:00:00', symbol: 'A', equity: 50 }])
+  expect(curvePoints(bt())).toEqual([{ at: '2026-11-03', symbol: 'A', equity: 50 }])
 })
 
 test('the settings a backtest changed are said in words', () => {

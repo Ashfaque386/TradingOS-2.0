@@ -1,12 +1,13 @@
 import { Suspense } from 'react'
-import { OrderBlockChartView } from '@/features/markets/order-block-chart'
+import { Empty } from '@/components/ui/panel'
+import { StockView } from '@/features/markets/stock/stock-view'
 
 // The stock comes from the address (?symbol=), read on the client; Suspense lets the rest of the
 // page render first (Next.js: useSearchParams in a statically rendered route).
-export default function OrderBlockChartPage() {
+export default function StockPage() {
   return (
-    <Suspense fallback={<p role="status" className="screener-muted text-sm">Loading the chart…</p>}>
-      <OrderBlockChartView />
+    <Suspense fallback={<Empty role="status">Loading the stock…</Empty>}>
+      <StockView />
     </Suspense>
   )
 }

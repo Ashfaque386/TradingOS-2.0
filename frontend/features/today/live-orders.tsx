@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ErrorNotice } from '@/components/ui/error-notice'
+import { Empty } from '@/components/ui/panel'
 import { type LiveOrder, approveLiveOrder, declineLiveOrder } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
 import { countdown, ordered, outcome, secondsLeft, wordsMatch } from '@/lib/live-orders'
@@ -28,7 +29,7 @@ export function LiveOrders({
   return (
     <div className="live-orders">
       {waiting.length === 0 ? (
-        <p className="chatter-empty">No live order is waiting for you.</p>
+        <Empty>No live order is waiting for you.</Empty>
       ) : (
         <ul className="live-waiting">
           {waiting.map((o) => (
@@ -104,23 +105,24 @@ function WaitingOrder({
           </label>
           <input
             id={inputId}
+            className="field-box"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             autoComplete="off"
             spellCheck={false}
             disabled={busy || late}
           />
-          <div className="research-actions">
-            <button type="submit" className="today-button today-button-primary" disabled={!matches || busy || late}>
+          <div className="live-actions">
+            <button type="submit" className="btn btn-primary" disabled={!matches || busy || late}>
               Send to the broker
             </button>
-            <button type="button" className="today-button" disabled={busy || late} onClick={() => void act(false)}>
+            <button type="button" className="btn" disabled={busy || late} onClick={() => void act(false)}>
               Don&apos;t send
             </button>
           </div>
         </form>
       ) : (
-        <p className="today-sub">An administrator or a risk manager approves or declines it.</p>
+        <p className="note">An administrator or a risk manager approves or declines it.</p>
       )}
       {error && <ErrorNotice message={error} />}
     </li>

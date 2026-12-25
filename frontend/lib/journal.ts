@@ -143,3 +143,20 @@ export function intensity(net: number, largest: number): number {
   if (!largest) return 0
   return Math.min(1, Math.abs(net) / largest)
 }
+
+/** The Monday of `day`'s week. */
+export function weekStart(day: string): string {
+  const at = new Date(`${day}T00:00:00Z`)
+  at.setUTCDate(at.getUTCDate() - ((at.getUTCDay() + 6) % 7))
+  return at.toISOString().slice(0, 10)
+}
+
+/** Round rupee lines across a chart: at most five, zero always among them. */
+export function rupeeTicks(low: number, high: number): number[] {
+  const span = high - low || 1
+  const unit = 10 ** Math.floor(Math.log10(span / 4))
+  const step = [1, 2, 2.5, 5, 10, 20].map((n) => n * unit).find((s) => span / s <= 4.6) ?? unit * 20
+  const ticks: number[] = []
+  for (let v = Math.ceil(low / step) * step; v <= high + step * 1e-6; v += step) ticks.push(Math.round(v * 100) / 100 + 0)
+  return ticks
+}

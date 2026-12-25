@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ShieldAlert } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { type KillSwitchMode, type KillSwitchState, type Role, resetKillSwitch } from '@/lib/api'
+import { momentShort } from '@/lib/format'
 import { can } from '@/lib/permissions'
 import { useConsoleState } from './console-state'
 
@@ -25,7 +26,7 @@ function Tripped({ mode, state, canReset, onReset }: {
         <strong>The {mode} kill switch is tripped. {mode === 'live' ? 'No live order will be sent' : 'No paper order will be placed'} until it is reset.</strong>
         <small>
           {state.trip_reason ?? 'No reason was recorded.'} Drawdown {percent(state.last_drawdown_pct)} against a {percent(state.threshold_pct)} limit
-          {state.tripped_at ? `, since ${new Date(state.tripped_at).toLocaleString()}` : ''}.
+          {state.tripped_at ? `, since ${momentShort(state.tripped_at)}` : ''}.
         </small>
       </div>
       {canReset && (

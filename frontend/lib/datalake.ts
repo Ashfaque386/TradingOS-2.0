@@ -1,13 +1,29 @@
 // The data lake's status said in words: a pipeline's name, its light, and how far behind the newest
 // daily data is. The figures come from `GET /market-data/datalake/status`.
 
-/** `incremental_daily` -> `Incremental Daily`. */
-export function pipelineLabel(pipeline: string): string {
-  return pipeline
-    .split('_')
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(' ')
+const PIPELINES: Record<string, string> = {
+  incremental_daily: 'Daily prices',
+  intraday_minute: 'Minute prices',
+  corporate_actions: 'Splits and dividends',
+  instrument_master: 'List of instruments',
+  bhavcopy_fallback: 'NSE’s own daily file, when the broker fails',
+  catalog_refresh: 'Index of the price files',
+  data_lake_backup: 'Backup of the price files',
+  history_backfill: 'Older history',
+  history_gap_repair: 'Missing days filled in',
+  fo_universe: 'F&O stock list',
 }
+
+/** What a download fetches, in words; one this list does not know keeps its own name, spaced out. */
+export function pipelineLabel(pipeline: string): string {
+  const spaced = pipeline.replaceAll('_', ' ').trim()
+  return PIPELINES[pipeline] ?? spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+const SOURCES: Record<string, string> = { broker_market_data: 'Broker', local_filesystem: 'This computer', duckdb_catalog: 'This computer' }
+
+/** Where a run's data came from, in words. */
+export const sourceLabel = (source: string) => SOURCES[source] ?? source
 
 export type Light = 'green' | 'amber' | 'red' | 'gray'
 

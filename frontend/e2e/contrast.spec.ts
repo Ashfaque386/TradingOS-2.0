@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PAGES, THEMES, type ThemeName, themeOf, setTheme } from './pages'
+import { PAGES, THEMES, type ThemeName, emptyPages, fillPages, themeOf, setTheme } from './pages'
 import { E2E_USERS, login } from './utils'
 
 // WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in all four themes
@@ -141,10 +141,16 @@ for (const theme of THEMES) {
   })
 }
 
+let filled: string[] = []
+test.beforeAll(() => {
+  filled = fillPages()
+})
+test.afterAll(emptyPages)
+
 async function auditPages(page: Page, theme: ThemeName) {
   const all: Miss[] = []
   let checked = 0
-  for (const path of PAGES) {
+  for (const path of [...PAGES, ...filled]) {
     await page.goto(path)
     await expect(page.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible({ timeout: 30_000 })
     await expect.poll(() => themeOf(page)).toBe(theme)

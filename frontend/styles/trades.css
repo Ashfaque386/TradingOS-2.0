@@ -1,0 +1,436 @@
+/* Trades: the journal, the calendar, one trade in full, the reports, and the trades written by hand. */
+
+@layer components {
+  /* ---- the running profit ---- */
+  .profit-chart {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .profit-chart svg {
+    display: block;
+  }
+  .profit-chart text {
+    fill: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .chart-grid,
+  .chart-zero,
+  .chart-hair {
+    stroke: var(--line);
+    stroke-dasharray: 3 5;
+  }
+  .chart-zero {
+    stroke: var(--ink-3);
+    stroke-dasharray: none;
+  }
+  .chart-hair {
+    stroke: var(--ink-2);
+  }
+  .profit-line-up,
+  .profit-line-down {
+    fill: none;
+    stroke: var(--up);
+    stroke-linejoin: round;
+    stroke-width: 2.25;
+  }
+  .profit-line-down {
+    stroke: var(--down);
+  }
+  .profit-fill-up {
+    fill: var(--up-soft);
+  }
+  .profit-fill-down {
+    fill: var(--down-soft);
+  }
+  .profit-dot-up,
+  .profit-dot-down {
+    fill: var(--up);
+    stroke: var(--panel);
+    stroke-width: 2;
+  }
+  .profit-dot-down {
+    fill: var(--down);
+  }
+  .profit-chart b {
+    font-weight: 650;
+  }
+
+  /* ---- a month, weekday by weekday ---- */
+  .month-steps {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .month-steps strong {
+    min-width: 8.5rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  .month {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .month small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .month button {
+    display: grid;
+    align-content: space-between;
+    min-height: 3.25rem;
+    padding: 0.35rem 0.5rem;
+    overflow: hidden;
+    border-radius: var(--rs);
+    background: var(--raised);
+    color: var(--ink-2);
+    font-size: var(--t1);
+    text-align: left;
+  }
+  .month button b {
+    color: var(--ink);
+    font-size: var(--t2);
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .month button[aria-current] {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .month .month-up,
+  .month .month-down {
+    background: color-mix(in srgb, var(--up) var(--strength), var(--panel));
+    color: var(--ink);
+  }
+  .month .month-down {
+    background: color-mix(in srgb, var(--down) var(--strength), var(--panel));
+  }
+  .month button[aria-pressed='true'] {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+  .month button:enabled:hover {
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+
+  /* ---- every trade ---- */
+  .row-pick {
+    cursor: pointer;
+  }
+  .row-pick:hover > * {
+    background: var(--hover);
+  }
+  .row-pick[data-picked] > * {
+    background: var(--accent-soft);
+  }
+  .trade-table td {
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .trade-table tbody th {
+    white-space: nowrap;
+  }
+  .trade-table th button {
+    font-weight: 650;
+  }
+  .trade-table .tag {
+    margin-left: 0.35rem;
+  }
+  .trade-table b {
+    font-weight: 650;
+  }
+  .trade-table td.up {
+    color: var(--up);
+  }
+  .trade-table td.down {
+    color: var(--down);
+  }
+  .trade-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.1rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--rs);
+    background: var(--raised);
+  }
+  .trade-detail > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .trade-detail h3 {
+    font-size: var(--t4);
+  }
+  .trade-detail .btn {
+    background: var(--panel);
+  }
+  .trade-detail .trade-bar {
+    background: var(--panel);
+  }
+  .trade-facts {
+    gap: 0.55rem 2.5rem;
+    font-size: var(--t2);
+  }
+  .trail {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+  }
+  .trail li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 1rem;
+  }
+  .trail b {
+    font-weight: 600;
+  }
+  .trail time {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .trail p {
+    grid-column: 1 / -1;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .shares {
+    display: grid;
+    gap: 1rem;
+  }
+  .shares li {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .shares li > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .shares b {
+    font-weight: 600;
+  }
+  .shares p {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+
+  /* ---- reports ---- */
+  .reports {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .reports > * {
+    min-width: 0;
+  }
+  .pick-list {
+    margin: 0.5rem -0.6rem 0;
+  }
+  .pick-list button {
+    display: grid;
+    width: 100%;
+    padding: 0.5rem 0.6rem;
+    border-radius: var(--rs);
+    text-align: left;
+  }
+  .pick-list button:hover {
+    background: var(--hover);
+  }
+  .pick-list button[aria-current] {
+    background: var(--accent-soft);
+  }
+  .pick-list b {
+    font-weight: 600;
+  }
+  .pick-list span {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .as-written {
+    margin-top: 0.6rem;
+    padding: 0.9rem 1rem;
+    overflow-x: auto;
+    border-radius: var(--rs);
+    background: var(--page);
+    font-size: var(--t1);
+    white-space: pre-wrap;
+  }
+  .notes li {
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .notes li:first-child {
+    border-top: 0;
+  }
+  .notes summary {
+    font-weight: 600;
+  }
+  .notes p {
+    max-width: 85ch;
+    margin-top: 0.4rem;
+    color: var(--ink-2);
+  }
+
+  /* ---- trades written by hand ---- */
+  .write-down {
+    justify-self: start;
+  }
+  .entry-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    gap: 1rem 1.25rem;
+    align-items: start;
+  }
+  .entry-field {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    font-size: var(--t2);
+    font-weight: 600;
+  }
+  .entry-field:has(textarea) {
+    grid-column: 1 / -1;
+  }
+  .entry-field :is(input, select, textarea) {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.375rem;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--page);
+    color: var(--ink);
+    font-size: var(--t3);
+    font-weight: 400;
+  }
+  .entry-field [aria-invalid='true'] {
+    border-color: var(--down);
+  }
+  .entry-field small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+    font-weight: 400;
+  }
+  .entry-field small.down {
+    color: var(--down);
+  }
+  .entry-foot {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 0.75rem;
+    justify-items: start;
+  }
+  .month-sum {
+    margin-bottom: 0.9rem;
+    color: var(--ink-2);
+  }
+  .month-table {
+    width: 100%;
+    min-width: 34rem;
+    border-collapse: separate;
+    border-spacing: 0.375rem;
+    table-layout: fixed;
+  }
+  .month-table[data-empty] {
+    min-width: 0;
+  }
+  .month-table th {
+    color: var(--ink-2);
+    font-size: var(--t1);
+    font-weight: 500;
+    text-align: left;
+  }
+  .month-table td {
+    height: 4.5rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: var(--rs);
+    background: var(--raised);
+    color: var(--ink-2);
+    font-size: var(--t1);
+    vertical-align: top;
+  }
+  .month-table td[data-pad] {
+    background: none;
+  }
+  .month-table td[data-made] {
+    color: var(--ink);
+  }
+  .month-table td[data-made='gain'] {
+    background: color-mix(in srgb, var(--up) 22%, var(--panel));
+  }
+  .month-table td[data-made='loss'] {
+    background: color-mix(in srgb, var(--down) 22%, var(--panel));
+  }
+  .month-table td > * {
+    display: block;
+  }
+  .month-table b {
+    margin-top: 0.15rem;
+    font-size: var(--t2);
+    font-weight: 650;
+  }
+  .entries td {
+    white-space: nowrap;
+  }
+  .entries td > small {
+    display: block;
+    max-width: 20rem;
+    color: var(--ink-2);
+    white-space: normal;
+  }
+  .entries td.entry-words {
+    min-width: 13rem;
+    color: var(--ink-2);
+    white-space: normal;
+  }
+  .entries a {
+    font-weight: 650;
+  }
+  .entries a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .entry-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  @media (min-width: 1180px) {
+    .reports {
+      grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 720px) {
+    .wide-only {
+      display: none;
+    }
+    .trade-table :is(td, th) {
+      padding-right: 0.5rem;
+    }
+    .trade-table td:first-child {
+      font-size: var(--t1);
+    }
+    .trade-table .tag {
+      padding-inline: 0.4rem;
+    }
+    .month-table {
+      min-width: 27rem;
+    }
+    .month-table[data-empty] td {
+      height: 3rem;
+    }
+    .month {
+      gap: 0.25rem;
+    }
+    .month button {
+      padding: 0.3rem 0.35rem;
+    }
+    .month button b {
+      font-size: var(--t1);
+    }
+  }
+}

@@ -39,7 +39,7 @@ test('kill switch trips on a real drawdown and a risk manager can reset it from 
   await login(page, E2E_USERS.risk)
   await page.goto('/')
 
-  await expect(page.getByText('TRIPPED', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('region', { name: 'Money and safety' }).getByText('Tripped, paper', { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // The banner is on every page, not only Today, and says why and by how much.
   await openPage(page, '/trades/reports')
@@ -59,7 +59,7 @@ test('kill switch trips on a real drawdown and a risk manager can reset it from 
 
   await expect(banner).toHaveCount(0, { timeout: 15_000 })
   await openPage(page, '/')
-  await expect(page.getByText('OFF · ARMED', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('region', { name: 'Money and safety' }).getByText('Ready', { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // The reset must be truthfully attributed -- never self-clears, always
   // records who and when (src/orchestration/kill_switch.py's own module
@@ -89,7 +89,7 @@ test('an operator without reset rights sees the tripped state but no reset contr
 
   await login(page, E2E_USERS.pm)
   await page.goto('/')
-  await expect(page.getByText('TRIPPED', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('region', { name: 'Money and safety' }).getByText('Tripped, paper', { exact: true })).toBeVisible({ timeout: 15_000 })
   // PortfolioManager is not in the backend's kill-switch reset RBAC roles
   // (SystemAdministrator, RiskManager only) -- the console must not offer
   // a control this role can't actually use. It still sees the banner.

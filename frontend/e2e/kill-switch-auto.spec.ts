@@ -22,8 +22,8 @@ test('the monitor trips the paper switch on a real drawdown, the banner says why
 
   await login(page, E2E_USERS.risk)
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Equity and drawdown · paper' })).toBeVisible()
-  await page.getByRole('region', { name: 'paper equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
+  await expect(page.getByRole('heading', { name: 'Equity and drawdown' })).toBeVisible()
+  await page.getByRole('region', { name: 'Equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
 
   const banner = page.getByRole('alert').filter({ hasText: 'The paper kill switch is tripped' })
   await expect(banner).toBeVisible({ timeout: 15_000 })
@@ -50,7 +50,7 @@ test('the monitor trips the paper switch on a real drawdown, the banner says why
   await dialog.getByRole('button', { name: 'Reset paper kill switch' }).click()
   await expect(banner).toHaveCount(0, { timeout: 15_000 })
 
-  await page.getByRole('region', { name: 'paper equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
+  await page.getByRole('region', { name: 'Equity and drawdown' }).getByRole('button', { name: 'Measure now' }).click()
   await expect(page.getByText('Measured now: within the limit.')).toBeVisible({ timeout: 15_000 })
   const after = await api<KillSwitch>(riskToken, '/api/v1/kill-switch/paper')
   expect(after.body.tripped).toBe(false)
@@ -60,10 +60,11 @@ test('Today shows the equity panel for the paper account', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/')
 
-  await expect(page.getByRole('region', { name: 'paper equity and drawdown' })).toBeVisible()
-  await expect(page.getByText(/The kill switch trips when equity falls 15% below/).first()).toBeVisible()
-  // The live account says why it cannot be measured, rather than showing nothing.
-  await expect(page.getByRole('region', { name: 'live equity and drawdown' })).toBeVisible()
+  const panel = page.getByRole('region', { name: 'Equity and drawdown' })
+  await expect(panel).toContainText('The kill switch trips when paper equity falls 15% below')
+  // The live account is one press away, and says why it cannot be measured rather than showing nothing.
+  await panel.getByRole('group', { name: 'Which equity' }).getByRole('button', { name: 'Live' }).click()
+  await expect(panel).toContainText('The kill switch trips when live equity falls 15% below')
   // A portfolio manager may read the history but is not offered the measurement.
   await expect(page.getByRole('button', { name: 'Measure now' })).toHaveCount(0)
 })

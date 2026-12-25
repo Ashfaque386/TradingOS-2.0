@@ -41,6 +41,7 @@ export function IndicatorForm({ applied, onApply }: { applied: IndicatorParams; 
           {(id) => (
             <input
               id={id}
+              className="field-box"
               inputMode={field.integer ? 'numeric' : 'decimal'}
               value={draft[field.key]}
               aria-invalid={problems[field.key] ? true : undefined}
@@ -50,8 +51,8 @@ export function IndicatorForm({ applied, onApply }: { applied: IndicatorParams; 
         </Field>
       ))}
       <div className="indicator-form-actions">
-        <button type="submit" className="button-primary" disabled={!parsed || !changed}>Apply</button>
-        <button type="button" className="button-secondary" onClick={reset} disabled={atDefaults}>
+        <button type="submit" className="btn btn-primary" disabled={!parsed || !changed}>Apply</button>
+        <button type="button" className="btn" onClick={reset} disabled={atDefaults}>
           Reset to defaults
         </button>
       </div>

@@ -412,14 +412,340 @@
     color: var(--warn);
   }
 
+  .tag-up {
+    background: var(--up-soft);
+    color: var(--up);
+  }
+  .tag-down {
+    background: var(--down-soft);
+    color: var(--down);
+  }
+  .tag-accent {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .tag-small {
+    padding: 0.1rem 0.55rem;
+    font-size: var(--t1);
+  }
+
+  /* ---- a titled part of a page, and pages made of them ---- */
+  .view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .view > .page-head,
+  .view > .tabs {
+    margin-bottom: 0;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    min-width: 0;
+  }
+  @media (min-width: 1180px) {
+    .cols {
+      grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    }
+    .cols-even:not(.cols-loose) {
+      align-items: stretch;
+    }
+    .cols-half {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .panel {
+    min-width: 0;
+    padding: 1.25rem 1.375rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--panel);
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    margin-bottom: 1rem;
+  }
+  .panel-head > div:first-child {
+    flex: 1 1 13rem;
+    min-width: 0;
+  }
+  .panel-head :is(h2, h3) {
+    font-size: var(--t4);
+    letter-spacing: -0.005em;
+    line-height: 1.35;
+  }
+  .panel-head p {
+    max-width: 75ch;
+    margin-top: 0.15rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .empty {
+    max-width: 65ch;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .note {
+    max-width: 80ch;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .up {
+    color: var(--up);
+  }
+  .down {
+    color: var(--down);
+  }
+  .warn {
+    color: var(--warn);
+  }
+
+  /* ---- a long list scrolls where it is ---- */
+  .scroll-box {
+    max-height: 21rem;
+    margin: 0 -1.375rem -1.25rem;
+    padding: 0 1.375rem 0.5rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--line);
+  }
+  .scroll-box-tall {
+    max-height: 34rem;
+  }
+  .scroll-box:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* ---- a table of figures: names on the left, numbers in columns on the right ---- */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .data-table th {
+    padding: 0.65rem 0.75rem 0.55rem 0;
+    color: var(--ink-2);
+    font-size: var(--t1);
+    font-weight: 550;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .scroll-box .data-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .data-table td,
+  .data-table tbody th {
+    padding: 0.6rem 0.75rem 0.6rem 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--t2);
+    vertical-align: middle;
+  }
+  .data-table tbody th {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .scroll-box .data-table tbody tr:first-child > * {
+    border-top: 0;
+  }
+  /* This font's fixed-width figures come with a comma and a point as wide as a digit, which pulls a price apart. */
+  .data-table .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .data-table .when {
+    white-space: nowrap;
+  }
+  .data-table > * > tr > .num + :not(.num) {
+    padding-left: 1.25rem;
+  }
+  .data-table > * > tr > :last-child {
+    padding-right: 0;
+  }
+  .table-wrap {
+    overflow-x: auto;
+  }
+  .table-wrap:focus-visible {
+    outline-offset: 2px;
+  }
+
+  /* ---- figures ---- */
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1.25rem 2.75rem;
+  }
+  .stats > div {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  .stats dt {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .stats dd {
+    font-size: var(--t5);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  .stats .stat-lead {
+    flex-direction: column;
+  }
+  .stats .stat-lead dd {
+    font-size: var(--t7);
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+  .pairs {
+    display: grid;
+    gap: 0.55rem;
+  }
+  .pairs > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .pairs dt {
+    flex: none;
+    max-width: 60%;
+    color: var(--ink-2);
+  }
+  .pairs dd {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .meter {
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 1rem;
+    background: var(--raised);
+  }
+  .meter i {
+    display: block;
+    height: 100%;
+    border-radius: 1rem;
+    background: var(--accent);
+  }
+  .meter i.up {
+    background: var(--up);
+  }
+  .meter i.down {
+    background: var(--down);
+  }
+
+  /* ---- one of a few, all in view ---- */
+  .seg {
+    display: inline-flex;
+    gap: 0.125rem;
+    max-width: 100%;
+    padding: 0.1875rem;
+    overflow-x: auto;
+    border-radius: var(--rs);
+    background: var(--raised);
+    scrollbar-width: none;
+  }
+  .seg button {
+    min-height: 1.875rem;
+    padding: 0.2rem 0.8rem;
+    border-radius: 0.375rem;
+    color: var(--ink-2);
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .seg button:hover {
+    color: var(--ink);
+  }
+  .seg button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 650;
+  }
+  .seg-calm button[aria-pressed='true'] {
+    background: var(--panel);
+    box-shadow: 0 0 0 1px var(--edge);
+    color: var(--ink);
+  }
+  .seg button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* ---- tabs inside a panel ---- */
+  .panel-tabs {
+    display: flex;
+    gap: 1.5rem;
+    margin-bottom: 1.1rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-tabs [role='tab'] {
+    padding: 0.35rem 0 0.6rem;
+    border-bottom: 2px solid transparent;
+    color: var(--ink-2);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .panel-tabs [role='tab']:hover {
+    color: var(--ink);
+  }
+  .panel-tabs [role='tab']:focus-visible {
+    outline-offset: -2px;
+  }
+  .panel-tabs [role='tab'][aria-selected='true'] {
+    border-color: var(--accent);
+    color: var(--ink);
+    font-weight: 650;
+  }
+
+  /* ---- a line of small fields ---- */
+  .fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem 1rem;
+  }
+  .fields ~ .note {
+    margin-top: 0.75rem;
+  }
+  .fields label {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .field-box {
+    min-height: 2.25rem;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--page);
+    color: var(--ink);
+    font-size: var(--t3);
+  }
+
   /* ---- tabs inside a page (the section's own tabs are links: shell.css) ---- */
   .table-scroll,
   [role='tablist'] {
     scrollbar-width: thin;
-  }
-
-  /* ---- older names that mean one of the parts above ---- */
-  .eyebrow {
-    display: none;
   }
 }

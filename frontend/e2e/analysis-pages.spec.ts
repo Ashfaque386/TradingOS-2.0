@@ -1,8 +1,9 @@
 import { expect, test, type Route } from '@playwright/test'
+import { dayShort } from '../lib/format'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
-// Market Analysis against a real backend: the holiday calendar, the indicator periods, the data lake's
-// lag, and the provider health. Answers that cannot be arranged in the database (a lake that is behind,
+// Markets > Data and a stock's indicators against a real backend: the holiday calendar, the indicator
+// periods, the data lake's lag, and the provider health. Answers that cannot be arranged in the database (a lake that is behind,
 // a provider that failed) are stated to the page by a stubbed route.
 
 function respond(route: Route, body: unknown, status = 200) {
@@ -30,19 +31,29 @@ test.describe('the view is in the address', () => {
   test('a tab opened from a link is the one shown, and a tab chosen is kept across a reload', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.goto('/markets/analysis?tab=holidays&year=2026')
-    const tabs = page.getByRole('tablist', { name: 'Market analysis views' })
-    await expect(tabs.getByRole('tab', { name: 'Holiday Calendar' })).toHaveAttribute('aria-selected', 'true')
+    const tabs = page.getByRole('tablist', { name: 'Data views' })
+    await expect(tabs.getByRole('tab', { name: 'Holidays' })).toHaveAttribute('aria-selected', 'true')
 
-    await tabs.getByRole('tab', { name: 'Datalake Status' }).click()
-    await expect(page).toHaveURL(/\/markets\/analysis\?tab=datalake$/)
+    await tabs.getByRole('tab', { name: 'Connections' }).click()
+    await expect(page).toHaveURL(/\/markets\/analysis\?tab=providers$/)
     await page.reload()
-    await expect(tabs.getByRole('tab', { name: 'Datalake Status' })).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('an address that names a tab or a share the page does not know opens the Pulse, not an error', async ({ page }) => {
+  test('a tab that has moved to another page opens there from its old address', async ({ page }) => {
+    await login(page, E2E_USERS.pm)
+    await page.goto('/markets/analysis?tab=technical&symbol=INFY')
+    await expect(page).toHaveURL(/\/markets\/stock\?/)
+    await expect(page.getByRole('heading', { level: 1, name: 'INFY' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Indicators' })).toHaveAttribute('aria-selected', 'true')
+    await page.goto('/markets/analysis?tab=pulse')
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+  })
+
+  test('an address that names a tab or a share the page does not know opens the downloads, not an error', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.goto('/markets/analysis?tab=admin&symbol=%3Cscript%3E')
-    await expect(page.getByRole('tab', { name: 'Pulse' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Downloads' })).toHaveAttribute('aria-selected', 'true')
   })
 })
 
@@ -53,7 +64,7 @@ test.describe('the holiday calendar', () => {
 
     const table = page.getByRole('table', { name: 'Trading holidays in 2026' })
     const republicDay = table.getByRole('row', { name: /Republic Day/ })
-    await expect(republicDay).toContainText('2026-01-26')
+    await expect(republicDay).toContainText('26 Jan 2026')
     await expect(republicDay).toContainText('Monday')
     await expect(republicDay).toContainText('Exchange shut')
     // 15 August 2026 is a Saturday
@@ -101,19 +112,20 @@ test.describe('the holiday calendar', () => {
 test.describe('the indicator periods', () => {
   const open = async (page: import('@playwright/test').Page) => {
     await login(page, E2E_USERS.pm)
-    await page.goto(`/markets/analysis?tab=technical&symbol=${bars.symbol}`)
-    await expect(page.getByRole('heading', { name: /SMA\(20\) · EMA\(20\) · Bollinger\(20, 2\)/ })).toBeVisible()
+    await page.goto(`/markets/stock?symbol=${bars.symbol}&view=indicators`)
+    await expect(page.getByRole('heading', { name: /SMA\(20\), EMA\(20\), Bollinger\(20, 2\)/ })).toBeVisible()
   }
 
   test('the charts are titled with the periods used, and the bars drawn are named', async ({ page }) => {
     await open(page)
     await expect(page.getByRole('heading', { name: 'RSI(14)' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'MACD(12, 26, 9)' })).toBeVisible()
-    await expect(page.getByText(`80 daily bars, ${bars.first} to ${bars.last}`)).toBeVisible()
+    await expect(page.getByText(`80 daily bars, ${dayShort(bars.first)} to ${dayShort(bars.last)}`)).toBeVisible()
   })
 
   test('new periods are applied, asked of the server, and shown in every title', async ({ page }) => {
     await open(page)
+    await page.getByRole('button', { name: 'Change the periods' }).click()
     const form = page.getByRole('form', { name: 'Indicator settings' })
     await form.getByLabel('SMA window').fill('50')
     await form.getByLabel('RSI period').fill('7')
@@ -125,13 +137,14 @@ test.describe('the indicator periods', () => {
     const url = (await asked).url()
     for (const part of ['rsi_period=7', 'macd_fast=5', 'bollinger_std=1.5', 'lookback_days=250']) expect(url).toContain(part)
 
-    await expect(page.getByRole('heading', { name: /SMA\(50\) · EMA\(20\) · Bollinger\(20, 1.5\)/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /SMA\(50\), EMA\(20\), Bollinger\(20, 1.5\)/ })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'RSI(7)' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'MACD(5, 26, 9)' })).toBeVisible()
   })
 
   test('a period the server would refuse is refused in its box, and Apply waits', async ({ page }) => {
     await open(page)
+    await page.getByRole('button', { name: 'Change the periods' }).click()
     const form = page.getByRole('form', { name: 'Indicator settings' })
 
     await form.getByLabel('SMA window').fill('1')
@@ -150,6 +163,7 @@ test.describe('the indicator periods', () => {
 
   test('an average longer than the history is named, not drawn as if it had numbers', async ({ page }) => {
     await open(page)
+    await page.getByRole('button', { name: 'Change the periods' }).click()
     const form = page.getByRole('form', { name: 'Indicator settings' })
     await form.getByLabel('SMA window').fill('90')
     await form.getByRole('button', { name: 'Apply' }).click()
@@ -157,24 +171,30 @@ test.describe('the indicator periods', () => {
     await expect(page.getByText(new RegExp(`SMA\\(90\\) needs 90 bars, and ${bars.symbol} has 80 in the last 250 days`))).toBeVisible()
     // and Reset puts the usual periods back
     await form.getByRole('button', { name: 'Reset to defaults' }).click()
-    await expect(page.getByRole('heading', { name: /SMA\(20\) · EMA\(20\)/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /SMA\(20\), EMA\(20\)/ })).toBeVisible()
     await expect(page.getByText(/needs 90 bars/)).toHaveCount(0)
+  })
+
+  test('a stock with no daily prices held says so', async ({ page }) => {
+    await login(page, E2E_USERS.pm)
+    await page.goto('/markets/stock?symbol=ZZNOTLISTED&view=indicators')
+    await expect(page.getByText('No daily prices are held for ZZNOTLISTED yet')).toBeVisible()
   })
 
   test('a share that is not in the instrument list can be opened by typing it, and an empty lake is said to be empty', async ({ page }) => {
     await login(page, E2E_USERS.pm)
-    await page.goto('/markets/analysis?tab=technical')
-    await page.getByLabel('Search symbol').fill('zznotlisted')
-    await page.getByRole('button', { name: 'Open ZZNOTLISTED (not in the instrument list)' }).click()
+    await page.goto('/markets/analysis?tab=freshness')
+    await page.getByLabel('Symbol').fill('zznotlisted')
+    await page.getByRole('button', { name: 'Open ZZNOTLISTED not on the list' }).click()
 
     await expect(page).toHaveURL(/symbol=ZZNOTLISTED/)
-    await expect(page.getByText('No ingested OHLCV history for this symbol yet')).toBeVisible()
+    await expect(page.getByText('Nothing is held for ZZNOTLISTED.')).toBeVisible()
   })
 
   test('an instrument list that cannot be loaded says so, with a way to try again', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/market-data/instruments*', (route) => respond(route, { detail: 'the master is down' }, 500))
-    await page.goto('/markets/analysis?tab=technical')
+    await page.goto('/markets/analysis?tab=freshness')
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the instrument list: the master is down' })
     await expect(notice).toBeVisible()
@@ -187,7 +207,7 @@ test.describe('the data lake', () => {
     await login(page, E2E_USERS.pm)
     await page.goto('/markets/analysis?tab=datalake')
 
-    await expect(page.getByText('Backtests require daily data for')).toBeVisible()
+    await expect(page.getByText('Backtests need daily prices to')).toBeVisible()
     await expect(page.getByTestId('lake-behind')).toContainText(/current|\d+ trading days? behind|no daily data in the lake/)
   })
 
@@ -233,11 +253,12 @@ test.describe('the data lake', () => {
     await page.goto('/markets/analysis?tab=datalake')
 
     await expect(page.getByTestId('lake-behind')).toContainText('2 trading days behind')
-    await expect(page.getByText('2026-10-30', { exact: true })).toBeVisible()
+    await expect(page.getByText('30 Oct 2026', { exact: true })).toBeVisible()
     // 01:00 UTC is 06:30 in India
-    await expect(page.getByText('02 Nov 2026, 06:30:00').first()).toBeVisible()
-    await expect(page.getByText('02 Nov 2026, 09:30:00')).toBeVisible() // the status's own "as of", 04:00 UTC
-    await expect(page.getByRole('row', { name: /Incremental Daily/ }).getByText('the broker refused the token')).toBeVisible()
+    await expect(page.getByText('Failed, 2 Nov 2026, 6:30 AM')).toBeVisible()
+    await expect(page.getByText('Last done 30 Oct 2026, 5:30 PM')).toBeVisible()
+    await expect(page.getByText('Checked 2 Nov 2026, 9:30 AM.')).toBeVisible() // the status's own "as of", 04:00 UTC
+    await expect(page.getByRole('row', { name: /Daily prices/ }).getByText('the broker refused the token')).toBeVisible()
   })
 
   test('a lake status that cannot be read says so, with a way to try again', async ({ page }) => {
@@ -274,11 +295,11 @@ test.describe('the provider health', () => {
     )
     await page.goto('/markets/analysis?tab=providers')
 
-    await expect(page.getByTestId('llm-health-anthropic')).toHaveText('last answered 02 Nov 2026, 09:30:00')
+    await expect(page.getByTestId('llm-health-anthropic')).toHaveText('Last answered 2 Nov 2026, 9:30 AM')
     await expect(page.getByTestId('llm-health-openai')).toHaveText(
-      'last answered 01 Nov 2026, 09:30:00 · last failed 02 Nov 2026, 08:30:00 · has served as the fallback',
+      'Last answered 1 Nov 2026, 9:30 AM; last failed 2 Nov 2026, 8:30 AM; has taken over before',
     )
-    await expect(page.getByText('ACTIVE', { exact: true })).toHaveCount(1)
+    await expect(page.getByText(/^In use/)).toHaveCount(1)
   })
 
   test('a provider that has not answered since the backend started says so', async ({ page }) => {
@@ -289,7 +310,7 @@ test.describe('the provider health', () => {
     )
     await page.goto('/markets/analysis?tab=providers')
 
-    await expect(page.getByTestId('llm-health-anthropic')).toHaveText('has not answered since the backend started')
+    await expect(page.getByTestId('llm-health-anthropic')).toHaveText('Has not answered since the app started')
   })
 
   test('when the health cannot be read the credentials still show, and the failure is named', async ({ page }) => {
@@ -299,7 +320,7 @@ test.describe('the provider health', () => {
     await page.goto('/markets/analysis?tab=providers')
 
     await expect(page.getByRole('alert').filter({ hasText: 'Could not load the provider health: vitals are down' })).toBeVisible()
-    await expect(page.getByText('configured · in fallback chain').first()).toBeVisible()
+    await expect(page.getByText('Ready to take over').first()).toBeVisible()
     await expect(page.getByTestId('llm-health-anthropic')).toHaveCount(0)
   })
 })
@@ -314,7 +335,7 @@ test('the pulse says when its figures are from, in India time', async ({ page })
       global_indices_change_pct: { SP500: -0.2 },
     }),
   )
-  await page.goto('/markets/analysis')
+  await page.goto('/markets/overview')
 
-  await expect(page.getByText('As of 02 Nov 2026, 09:30:00 India time, refreshed every 30 seconds')).toBeVisible()
+  await expect(page.getByText('As of 2 Nov 2026, 9:30 AM, refreshed every 30 seconds')).toBeVisible()
 })

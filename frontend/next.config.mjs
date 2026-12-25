@@ -19,6 +19,9 @@ const securityHeaders = [
 // browser that kept a permanent one would go on using it after a rollback.
 const oldAddresses = JSON.parse(readFileSync(new URL('./lib/old-addresses.json', import.meta.url), 'utf8'))
 
+// Views of one stock, and the market pulse, that were tabs of /markets/analysis until 25 December 2026.
+const oldTabs = JSON.parse(readFileSync(new URL('./lib/old-tabs.json', import.meta.url), 'utf8'))
+
 const nextConfig = {
   // Only for the root Dockerfile's build — Vercel (which sets VERCEL=1
   // during its own builds) manages its own serverless output and this
@@ -33,7 +36,10 @@ const nextConfig = {
   // The framework announces itself on every response; nothing needs to know which one it is.
   poweredByHeader: false,
   async redirects() {
-    return oldAddresses.map(({ from, to }) => ({ source: from, destination: to, permanent: false }))
+    return [
+      ...oldAddresses.map(({ from, to }) => ({ source: from, destination: to, permanent: false })),
+      ...oldTabs.map(({ tab, to }) => ({ source: '/markets/analysis', has: [{ type: 'query', key: 'tab', value: tab }], destination: to, permanent: false })),
+    ]
   },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]

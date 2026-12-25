@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { ANALYSIS_TABS, isSymbol, viewFromQuery, viewToQuery } from '../lib/analysis-view'
+import { DATA_TABS, viewFromQuery, viewToQuery } from '../lib/analysis-view'
 import { addDays, daysBetween, todayInIndia, utcOf } from '../lib/dates'
-import { behindWords, pipelineLabel, statusLight } from '../lib/datalake'
+import { behindWords, pipelineLabel, sourceLabel, statusLight } from '../lib/datalake'
 import { holidayCounts, nextClosure, whenWords, yearChoices } from '../lib/holidays'
 import {
   DEFAULT_PARAMS,
@@ -20,7 +20,7 @@ import { parseInline, parseMarkdown, reportFilename } from '../lib/markdown'
 import { decisionWords, money, netOfCosts } from '../lib/portfolio-view'
 import type { HolidayEntry } from '../lib/api'
 
-// What the Market Analysis, Investor Reports and Portfolio pages decide, with no browser and no backend:
+// What the Data, Investor Reports and Portfolio pages decide, with no browser and no backend:
 // each case states the answer worked out by hand.
 
 test.describe('the indicator parameters', () => {
@@ -115,44 +115,38 @@ test.describe('the indicator parameters', () => {
   })
 })
 
-test.describe('the view Market Analysis is showing, kept in its address', () => {
-  test('an empty address opens the Pulse, this year, no share', () => {
-    expect(viewFromQuery('', 2026)).toEqual({ tab: 'pulse', symbol: null, year: 2026 })
+test.describe('the view Markets > Data is showing, kept in its address', () => {
+  test('an empty address opens the downloads, this year, no share', () => {
+    expect(viewFromQuery('', 2026)).toEqual({ tab: 'datalake', symbol: null, year: 2026 })
   })
 
-  test('a tab, a share (upper-cased) and a year are read from the address', () => {
-    expect(viewFromQuery('?tab=technical&symbol=reliance', 2026)).toEqual({ tab: 'technical', symbol: 'RELIANCE', year: 2026 })
+  test('a view, a share (upper-cased) and a year are read from the address', () => {
+    expect(viewFromQuery('?tab=freshness&symbol=reliance', 2026)).toEqual({ tab: 'freshness', symbol: 'RELIANCE', year: 2026 })
     expect(viewFromQuery('?tab=holidays&year=2027', 2026)).toEqual({ tab: 'holidays', symbol: null, year: 2027 })
     expect(viewFromQuery('?symbol=M%26M', 2026).symbol).toBe('M&M')
   })
 
   test('anything the page does not know is ignored, not obeyed', () => {
-    expect(viewFromQuery('?tab=admin', 2026).tab).toBe('pulse')
+    expect(viewFromQuery('?tab=admin', 2026).tab).toBe('datalake')
     expect(viewFromQuery('?symbol=%3Cscript%3Ealert(1)%3C%2Fscript%3E', 2026).symbol).toBeNull()
     expect(viewFromQuery(`?symbol=${'A'.repeat(33)}`, 2026).symbol).toBeNull()
     for (const year of ['abc', '1999', '2101', '2027.5', '']) expect(viewFromQuery(`?year=${year}`, 2026).year).toBe(2026)
   })
 
   test('the address holds only what the view needs, and nothing for the view it opens on', () => {
-    expect(viewToQuery({ tab: 'pulse', symbol: 'X', year: 2027 }, 2026)).toBe('')
-    expect(viewToQuery({ tab: 'technical', symbol: 'RELIANCE', year: 2026 }, 2026)).toBe('?tab=technical&symbol=RELIANCE')
+    expect(viewToQuery({ tab: 'datalake', symbol: 'X', year: 2027 }, 2026)).toBe('')
+    expect(viewToQuery({ tab: 'freshness', symbol: 'M&M', year: 2026 }, 2026)).toBe('?tab=freshness&symbol=M%26M')
     expect(viewToQuery({ tab: 'freshness', symbol: null, year: 2026 }, 2026)).toBe('?tab=freshness')
-    expect(viewToQuery({ tab: 'datalake', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=datalake')
+    expect(viewToQuery({ tab: 'providers', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=providers')
     expect(viewToQuery({ tab: 'holidays', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=holidays')
     expect(viewToQuery({ tab: 'holidays', symbol: null, year: 2027 }, 2026)).toBe('?tab=holidays&year=2027')
-    expect(viewToQuery({ tab: 'technical', symbol: 'M&M', year: 2026 }, 2026)).toBe('?tab=technical&symbol=M%26M')
   })
 
   test('every view survives a round trip through the address', () => {
-    for (const tab of ANALYSIS_TABS) {
-      const view = { tab, symbol: tab === 'technical' || tab === 'freshness' ? 'BAJAJ-AUTO' : null, year: tab === 'holidays' ? 2028 : 2026 }
+    for (const tab of DATA_TABS) {
+      const view = { tab, symbol: tab === 'freshness' ? 'BAJAJ-AUTO' : null, year: tab === 'holidays' ? 2028 : 2026 }
       expect(viewFromQuery(viewToQuery(view, 2026), 2026)).toEqual(view)
     }
-  })
-
-  test('a share symbol is letters, digits and the few marks a listed name holds', () => {
-    for (const ok of ['RELIANCE', 'M&M', 'BAJAJ-AUTO', 'NIFTY_50', 'A.B']) expect(isSymbol(ok)).toBe(true)
-    for (const bad of ['', '  ', 'two words', 'a/b', 'x;y', 'A'.repeat(33)]) expect(isSymbol(bad)).toBe(false)
   })
 })
 
@@ -227,8 +221,9 @@ test.describe('calendar days', () => {
 
 test.describe('the data lake in words', () => {
   test('a pipeline is named and lit by its last run', () => {
-    expect(pipelineLabel('incremental_daily')).toBe('Incremental Daily')
-    expect(pipelineLabel('history_gap_repair')).toBe('History Gap Repair')
+    expect(pipelineLabel('incremental_daily')).toBe('Daily prices')
+    expect(pipelineLabel('some_new_job')).toBe('Some new job')
+    expect([sourceLabel('broker_market_data'), sourceLabel('NSE fo_mktlots.csv')]).toEqual(['Broker', 'NSE fo_mktlots.csv'])
     expect(statusLight('success')).toBe('green')
     expect(statusLight('partial')).toBe('amber')
     expect(statusLight('failed')).toBe('red')

@@ -1,0 +1,6 @@
+[
+  { "tab": "pulse", "to": "/markets/overview" },
+  { "tab": "technical", "to": "/markets/stock?view=indicators" },
+  { "tab": "chain", "to": "/markets/stock?view=options" },
+  { "tab": "fundamentals", "to": "/markets/stock?view=results" }
+]

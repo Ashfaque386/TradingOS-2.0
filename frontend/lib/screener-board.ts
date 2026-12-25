@@ -3,6 +3,7 @@
 // times are written. The pages only lay these out. docs/screener/screener-method.md is the method itself.
 
 import type { ScreenerBoard, ScreenerBoardRow, ScreenerState, ScreenerStatus } from './api'
+import { clock12 } from './today'
 
 export const IST_ZONE = 'Asia/Kolkata'
 
@@ -71,7 +72,7 @@ export function boardNotices(board: BoardFacts): ScreenerNotice[] {
       id: 'first-minute',
       tone: 'info',
       title: 'Waiting for the first board',
-      body: 'The first board is written at the first minute close of the session. Scores start at 09:30 IST, after 15 bars.',
+      body: 'The first board is written at the first minute close of the session. Scores start at 9:30 AM, after 15 bars.',
     })
   }
 
@@ -80,7 +81,7 @@ export function boardNotices(board: BoardFacts): ScreenerNotice[] {
     const warming = reasons.length > 0 && reasons.every((reason) => reason.startsWith(WARMING_UP))
     notices.push(
       warming
-        ? { id: 'warming-up', tone: 'info', title: 'Warming up', body: 'Scores start at 09:30 IST, after 15 one-minute bars. Until then no stock is ranked.' }
+        ? { id: 'warming-up', tone: 'info', title: 'Warming up', body: 'Scores start at 9:30 AM, after 15 one-minute bars. Until then no stock is ranked.' }
         : { id: 'no-rows', tone: 'info', title: 'No stock is ranked this minute', body: 'Every stock is off both boards; search below to see why for each one.' },
     )
   }
@@ -121,7 +122,7 @@ export function stateTone(state: ScreenerState): NoticeTone {
 function stateBody(status: ScreenerStatus): string {
   if (status.detail) return status.detail
   return status.state === 'token_expired'
-    ? 'Broker sessions end every day at about 06:00 IST. Reconnect the broker in Settings.'
+    ? 'Broker sessions end every day at about 6 AM. Reconnect the broker in Settings.'
     : 'The Screener is not computing right now.'
 }
 
@@ -246,11 +247,10 @@ export function formatRatio(value: number | null | undefined, digits = 2): strin
 
 const IST_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: IST_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-/** "10:42 IST" from an ISO time in any zone; a dash when there is none. */
+/** "10:42 AM", India time, from an ISO time in any zone; a dash when there is none. */
 export function formatIstTime(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  const at = new Date(iso)
-  return Number.isNaN(at.getTime()) ? '—' : `${IST_TIME.format(at)} IST`
+  const minute = iso ? istMinuteOfDay(iso) : null
+  return minute === null ? '—' : clock12(minute)
 }
 
 /** Minutes after midnight IST, for the chart's time axis. */

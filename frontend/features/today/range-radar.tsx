@@ -8,7 +8,7 @@ const C = 2 * Math.PI * RADAR.clock
 
 // The range radar: a spoke for each watched stock. The ring is each stock's opening range, so a dot
 // outside it has broken out above and one in its hole has broken below; the last half-hour trails
-// behind it. A ripple marks a breakout as it happens. The outer arc fills as the session runs.
+// behind it. A ripple marks a breakout as it happens. The arc around them fills as the session runs.
 export function RangeRadar({ lanes, uptoMinute, breakouts }: { lanes: Lane[]; uptoMinute: number; breakouts: Breakout[] }) {
   const hit = new Map(breakouts.filter((b) => minutesOf(b.at) <= uptoMinute).map((b) => [b.symbol, b]))
   const rows = lanes.map((lane, i) => {
@@ -23,7 +23,7 @@ export function RangeRadar({ lanes, uptoMinute, breakouts }: { lanes: Lane[]; up
   return (
     <figure className="radar">
       <svg
-        viewBox="-310 -310 620 620"
+        viewBox="-400 -290 800 580"
         role="img"
         aria-label={`Each watched stock against its opening range at ${clock12(uptoMinute)}: ${counts.above} above, ${counts.below} below, ${counts.inside} inside`}
       >
@@ -65,8 +65,8 @@ export function RangeRadar({ lanes, uptoMinute, breakouts }: { lanes: Lane[]; up
             </g>
           )
         })}
-        <text className="radar-time" y={4} textAnchor="middle">{clock12(uptoMinute)}</text>
-        <text className="radar-share" y={26} textAnchor="middle">{Math.round(sessionDone(uptoMinute) * 100)}% of the session</text>
+        <text className="radar-time" x={-396} y={-262}>{clock12(uptoMinute)}</text>
+        <text className="radar-share" x={-396} y={-236}>{Math.round(sessionDone(uptoMinute) * 100)}% of the session</text>
       </svg>
       <figcaption className="radar-key">
         <span><i className="radar-key-ring" />The ring: the opening range</span>

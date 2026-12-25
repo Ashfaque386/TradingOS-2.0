@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
 // Gap G28 in the console: Settings > Macro calendar (an administrator adds an upcoming date, which
-// Market Analysis > Macro then shows, and removes it), and Market Analysis > Fundamentals saying
+// Markets > Data then shows, and removes it), and a stock's Results saying
 // plainly that nothing has been fetched (this test backend never calls NSE, MOSPI or RBI).
 // Everything added here is removed afterwards.
 
@@ -23,7 +23,7 @@ function inDays(days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-test('an administrator adds an upcoming macro date, Market Analysis shows it, and it is removed', async ({ page }) => {
+test('an administrator adds an upcoming macro date, Markets > Data shows it, and it is removed', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.goto('/settings?section=macro')
 
@@ -60,11 +60,11 @@ test('another role reads the calendar but cannot change it', async ({ page }) =>
   await expect(section.getByRole('form', { name: 'Add a macro date' })).toHaveCount(0)
 })
 
-test('the Fundamentals tab says what has been fetched and where it comes from', async ({ page }) => {
+test('the results of a stock say what has been fetched and where it comes from', async ({ page }) => {
   await login(page, E2E_USERS.auditor)
-  await page.goto('/markets/analysis?tab=fundamentals')
+  await page.goto('/markets/stock?symbol=INFY&view=results')
 
-  const tab = page.getByTestId('fundamentals-tab')
+  const tab = page.getByTestId('fundamentals')
   await expect(tab.getByTestId('fundamentals-fetch')).toContainText('Company results: not fetched yet.')
   await expect(tab.getByTestId('fundamentals-fetch')).toContainText('integrated filing on NSE')
   await page.screenshot({ path: 'test-results/fundamentals-tab.png', fullPage: true })

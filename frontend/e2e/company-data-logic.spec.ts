@@ -5,7 +5,7 @@ import { crore, fetchSummary, indicatorLine, macroDraftProblem, quarterName, rev
 
 test.describe('company results and macro figures, in words', () => {
   test('rupees as filed read in crore, and a missing figure says it was not filed', () => {
-    expect(crore('492440000000.00')).toBe('₹49,244.00 cr')
+    expect([crore('492440000000.00'), crore('423400000.00')]).toEqual(['₹49,244 cr', '₹42.34 cr'])
     expect(crore(null)).toBe('Not filed')
     expect(crore('not a number')).toBe('Not filed')
     expect(rupees('1485.6')).toBe('₹1,485.60')
@@ -22,18 +22,18 @@ test.describe('company results and macro figures, in words', () => {
   test('the last fetch is described as it went', () => {
     const base = { pipeline: 'fundamentals', completed_at: '2026-12-05T02:15:00+00:00', failed: [], error: null }
     expect(fetchSummary({ ...base, status: null, completed_at: null }, 'Company results')).toBe('Company results: not fetched yet.')
-    expect(fetchSummary({ ...base, status: 'success' }, 'Company results')).toBe('Company results: last fetched 2026-12-05 02:15 UTC.')
+    expect(fetchSummary({ ...base, status: 'success' }, 'Company results')).toBe('Company results: last fetched 5 Dec 2026, 7:45 AM.')
     expect(fetchSummary({ ...base, status: 'partial', failed: ['TCS'] }, 'Company results')).toBe(
-      'Company results: last fetched 2026-12-05 02:15 UTC; some sources refused (TCS).',
+      'Company results: last fetched 5 Dec 2026, 7:45 AM; some sources refused (TCS).',
     )
     expect(fetchSummary({ ...base, status: 'failed', failed: ['cpi', 'iip'] }, 'Macro data')).toBe(
-      'Macro data: the last fetch failed, 2026-12-05 02:15 UTC (cpi, iip).',
+      'Macro data: the last fetch failed, 5 Dec 2026, 7:45 AM (cpi, iip).',
     )
   })
 
   test('an old figure says it is the newest published and old', () => {
     const cpi = { indicator: 'cpi_inflation' as const, month: '2025-12', value_pct: '1.33', base_year: '2012', stale: true }
-    expect(indicatorLine(cpi)).toBe('CPI inflation: 1.33% year on year, December 2025 (base 2012) — the newest MOSPI has published, and it is old')
+    expect(indicatorLine(cpi)).toBe('CPI inflation: 1.33% year on year, December 2025 (base 2012). The newest MOSPI has published, and it is old')
     expect(indicatorLine({ ...cpi, indicator: 'iip_growth', month: '2026-10', value_pct: '13.2', base_year: '2022-23', stale: false })).toBe(
       'IIP growth: 13.20% year on year, October 2026 (base 2022-23)',
     )

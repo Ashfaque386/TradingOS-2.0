@@ -1,0 +1,812 @@
+/* Today: where the day stands, how it was narrowed down, the stocks watched, the trades and the money. */
+
+@layer components {
+  .today-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+  }
+  .today-state > p {
+    margin-bottom: 0.25rem;
+    color: var(--ink-2);
+  }
+  .today-state h1 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.9rem;
+    font-size: var(--t7);
+    letter-spacing: -0.03em;
+  }
+  .today-state h1 span {
+    color: var(--ink-2);
+    font-size: var(--t4);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .today-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .today-desk {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 600;
+  }
+  .today-which {
+    color: var(--ink-2);
+  }
+  .today-which b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .panel-asks {
+    border-color: var(--accent);
+  }
+  .panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  /* ---- the trading day ---- */
+  .day-ribbon {
+    position: relative;
+  }
+  .day-ribbon:has(.day-now) {
+    padding-top: 1.4rem;
+  }
+  .day-bands {
+    position: relative;
+    display: flex;
+    gap: 3px;
+    height: 3.25rem;
+  }
+  .day-band {
+    min-width: 0;
+    padding: 0.35rem 0.7rem;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--rs);
+    background: var(--panel);
+    color: var(--ink-2);
+    font-size: var(--t1);
+    white-space: nowrap;
+  }
+  .day-band-open {
+    border-color: transparent;
+    background: var(--accent-2-soft);
+    color: var(--ink);
+  }
+  .day-pin {
+    position: absolute;
+    bottom: 0.5rem;
+    width: 0.5625rem;
+    height: 0.5625rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--page);
+    transform: translateX(-50%);
+  }
+  .day-pin-up {
+    background: var(--up);
+  }
+  .day-pin-down {
+    background: var(--down);
+  }
+  .day-pin-info {
+    background: var(--info);
+  }
+  .day-now {
+    position: absolute;
+    top: 0;
+    bottom: 1.65rem;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--ink);
+  }
+  .day-now span {
+    position: absolute;
+    top: -0.1rem;
+    left: 0.45rem;
+    font-size: var(--t1);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .day-now-end span {
+    right: 0.45rem;
+    left: auto;
+  }
+  .day-scale {
+    position: relative;
+    height: 1.25rem;
+    margin-top: 0.4rem;
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .day-scale span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .day-scale .first {
+    transform: none;
+  }
+  .day-scale .last {
+    transform: translateX(-100%);
+  }
+
+  /* ---- step by step ---- */
+  .funnel {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .funnel button {
+    min-width: 0;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid transparent;
+    border-radius: var(--rs);
+    background: var(--raised);
+    text-align: left;
+    transition: border-color 0.15s;
+  }
+  .funnel button:hover {
+    border-color: var(--edge);
+  }
+  .funnel button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .funnel strong {
+    display: block;
+    font-size: var(--t5);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .funnel span {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .funnel button[aria-pressed='true'] span {
+    color: var(--ink);
+  }
+  .funnel-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin-top: 1.1rem;
+    color: var(--ink-2);
+  }
+  .funnel-agent {
+    font-size: var(--t2);
+  }
+  .funnel-list {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    font-size: var(--t2);
+  }
+  .funnel-list b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .chips a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .odds-strip {
+    display: block;
+    max-width: 100%;
+  }
+  .odds-strip text {
+    fill: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .odds-pass {
+    fill: var(--up-soft);
+  }
+  .odds-rule {
+    stroke: var(--up);
+    stroke-width: 1.5;
+  }
+  .odds-axis {
+    stroke: var(--line);
+  }
+  .odds-dot {
+    fill: var(--ink-3);
+  }
+  .odds-dot-pass {
+    fill: var(--up);
+  }
+  .odds-dot-best {
+    fill: var(--accent);
+  }
+  .odds-picked b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .more {
+    margin-top: 0.6rem;
+    font-size: var(--t2);
+  }
+  .more summary {
+    width: fit-content;
+    color: var(--ink-2);
+  }
+  .more summary:hover {
+    color: var(--ink);
+  }
+  .more-link {
+    justify-self: start;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .more-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* ---- a stock against its opening range ---- */
+  .lanes li {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr) 6rem 8.75rem;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .lanes li:first-child {
+    border-top: 0;
+  }
+  .lanes a {
+    overflow: hidden;
+    font-weight: 650;
+    text-overflow: ellipsis;
+  }
+  .lanes a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .lane-price {
+    text-align: right;
+  }
+  .lane-where {
+    display: grid;
+    color: var(--ink-2);
+    font-size: var(--t1);
+    text-align: right;
+  }
+  .lane-where b {
+    font-weight: 600;
+  }
+  .lane-chart {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lane-chart svg {
+    display: block;
+  }
+  .lane-chart text {
+    fill: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .lane-range {
+    fill: var(--accent-soft);
+  }
+  .lane-line {
+    fill: none;
+    stroke: var(--ink-3);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+  }
+  .lane-line.lane-up {
+    stroke: var(--up);
+  }
+  .lane-line.lane-down {
+    stroke: var(--down);
+  }
+  .lane-dot-up {
+    fill: var(--up);
+  }
+  .lane-dot-down {
+    fill: var(--down);
+  }
+  .lane-ringed {
+    stroke: var(--panel);
+    stroke-width: 1.5;
+  }
+  .lane-exit-won,
+  .lane-exit-lost {
+    fill: var(--panel);
+    stroke: var(--up);
+    stroke-width: 2;
+  }
+  .lane-exit-lost {
+    stroke: var(--down);
+  }
+  .lane-stop,
+  .lane-target {
+    stroke: var(--down);
+    stroke-dasharray: 4 4;
+    stroke-width: 1.2;
+  }
+  .lane-target {
+    stroke: var(--up);
+  }
+
+  /* ---- all of them at once ---- */
+  .radar svg {
+    display: block;
+    width: min(100%, 40rem);
+    height: auto;
+    margin: 0 auto;
+  }
+  .radar-band {
+    fill: var(--accent-soft);
+  }
+  .radar-hole {
+    fill: var(--panel);
+  }
+  .radar-edge {
+    fill: none;
+    stroke: var(--ink-3);
+    stroke-dasharray: 2 4;
+  }
+  .radar-clock {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 6;
+  }
+  .radar-progress {
+    fill: none;
+    stroke: var(--accent);
+    stroke-linecap: round;
+    stroke-width: 6;
+    transition: stroke-dashoffset 0.5s linear;
+  }
+  .radar-spoke {
+    stroke: var(--line);
+  }
+  .radar-label {
+    fill: var(--ink-2);
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .radar-label.radar-up,
+  .radar-fill-up {
+    fill: var(--up);
+  }
+  .radar-label.radar-down,
+  .radar-fill-down {
+    fill: var(--down);
+  }
+  .radar-fill-flat {
+    fill: var(--ink);
+  }
+  .radar-stroke-up {
+    stroke: var(--up);
+  }
+  .radar-stroke-down {
+    stroke: var(--down);
+  }
+  .radar-dot {
+    transition: cx 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), cy 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .radar-trail {
+    opacity: 0.3;
+  }
+  .radar-ripple {
+    fill: none;
+    stroke-width: 2;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: radar-ripple 1.1s ease-out;
+  }
+  @keyframes radar-ripple {
+    from {
+      opacity: 0.9;
+      transform: scale(0.3);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.6);
+    }
+  }
+  .radar-time {
+    fill: var(--ink);
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+  .radar-share {
+    fill: var(--ink-2);
+    font-size: 1rem;
+  }
+  .radar-key {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.25rem;
+    margin-top: 0.75rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .radar-key i {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    margin-right: 0.4rem;
+    border-radius: 50%;
+  }
+  .radar-key-ring {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--ink-3);
+  }
+  .radar-key-up {
+    background: var(--up);
+  }
+  .radar-key-down {
+    background: var(--down);
+  }
+
+  /* ---- a trade between its stop and its target ---- */
+  .trade-sum {
+    margin-bottom: 0.5rem;
+    color: var(--ink-2);
+  }
+  .trade-sum b {
+    font-weight: 650;
+  }
+  .trade-list > li {
+    padding: 0.9rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .trade-list p {
+    margin: 0.25rem 0 0.7rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .trade-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+  }
+  .trade-name {
+    font-size: var(--t4);
+    font-weight: 650;
+  }
+  .trade-made {
+    display: grid;
+    margin-left: auto;
+    text-align: right;
+  }
+  .trade-made strong {
+    font-size: var(--t4);
+    font-weight: 650;
+  }
+  .trade-made small {
+    color: var(--ink-2);
+  }
+  .trade-bar {
+    position: relative;
+    height: 0.5rem;
+    border-radius: 1rem;
+    background: var(--raised);
+  }
+  .trade-risk,
+  .trade-reward {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+  }
+  .trade-risk {
+    left: 0;
+    border-radius: 1rem 0 0 1rem;
+    background: color-mix(in srgb, var(--down) 35%, transparent);
+  }
+  .trade-reward {
+    border-radius: 0 1rem 1rem 0;
+    background: color-mix(in srgb, var(--up) 35%, transparent);
+  }
+  .trade-in {
+    position: absolute;
+    top: -0.2rem;
+    bottom: -0.2rem;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--ink);
+  }
+  .trade-now {
+    position: absolute;
+    top: 50%;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin: -0.4375rem 0 0 -0.4375rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--panel);
+    transition: left 0.4s ease-out;
+  }
+  .trade-now-up {
+    background: var(--up);
+  }
+  .trade-now-down {
+    background: var(--down);
+  }
+  .trade-ends {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.1rem 0.75rem;
+    margin-top: 0.45rem;
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .trade-ends span:nth-child(2) {
+    color: var(--ink);
+  }
+  .trade-odds {
+    margin-top: 0.7rem;
+  }
+  .trade-odds > div {
+    position: relative;
+    height: 0.3rem;
+    overflow: hidden;
+    border-radius: 1rem;
+    background: var(--raised);
+  }
+  .trade-odds i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--ink-3);
+  }
+  .trade-odds i.up {
+    background: var(--up);
+  }
+  .trade-odds i.down {
+    background: var(--down);
+  }
+  .trade-odds p {
+    margin: 0.35rem 0 0;
+    font-size: var(--t1);
+  }
+
+  /* ---- the money ---- */
+  .money {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .money h2 {
+    color: var(--ink-2);
+    font-size: var(--t3);
+    font-weight: 500;
+  }
+  .money-big {
+    font-size: var(--t7);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+
+  /* ---- what the agents said ---- */
+  .feed li {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .feed li:first-child {
+    border-top: 0;
+  }
+  .feed-who {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.6rem;
+    background: var(--accent-2-soft);
+    color: var(--accent-2);
+    font-size: var(--t1);
+    font-weight: 700;
+  }
+  .feed-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .feed-head b {
+    font-weight: 600;
+  }
+  .feed-head b span,
+  .feed-head time {
+    color: var(--ink-2);
+    font-weight: 400;
+  }
+  .feed-head time {
+    flex: none;
+    font-size: var(--t1);
+    line-height: 1.75;
+  }
+  .feed p {
+    color: var(--ink-2);
+    font-size: var(--t2);
+    overflow-wrap: anywhere;
+  }
+  .feed .tag {
+    margin-left: 0.4rem;
+  }
+
+  /* ---- live entries waiting for a yes ---- */
+  .live-waiting,
+  .live-done {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .live-done {
+    gap: 0.35rem;
+    margin-top: 0.8rem;
+    font-size: var(--t2);
+  }
+  .live-done li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--line);
+  }
+  .live-done-how,
+  .live-ticket-clock {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .live-ticket,
+  .live-ticket-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .live-ticket-result {
+    font-weight: 600;
+  }
+  .live-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  /* ---- a recorded day, played again ---- */
+  .replay-pick {
+    display: grid;
+    gap: 1rem;
+    justify-items: start;
+  }
+  .replay-player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .replay-player input {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .replay-clock {
+    min-width: 5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- equity ---- */
+  .eq-box {
+    margin-top: 1rem;
+  }
+  .eq-chart {
+    display: block;
+    max-width: 100%;
+    overflow: visible;
+  }
+  .eq-grid {
+    stroke: var(--line);
+    stroke-dasharray: 3 5;
+  }
+  .eq-tick {
+    fill: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .eq-line {
+    stroke: var(--accent);
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .eq-dot {
+    fill: var(--accent);
+  }
+  .eq-trip {
+    stroke: var(--down);
+    stroke-dasharray: 5 4;
+    stroke-width: 1.5;
+  }
+  .eq-gap-band {
+    fill: var(--warn-soft);
+  }
+  .eq-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.5rem;
+    margin-top: 0.6rem;
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .eq-key {
+    display: inline-block;
+    width: 1.1rem;
+    height: 0;
+    border-top: 2px solid var(--accent);
+  }
+  .eq-key-trip {
+    margin-left: 0.6rem;
+    border-top: 2px dashed var(--down);
+  }
+  .eq-key-gap {
+    height: 0.6rem;
+    margin-left: 0.6rem;
+    border: 0;
+    background: var(--warn-soft);
+  }
+  .eq-note {
+    margin-bottom: 0.75rem;
+    color: var(--accent);
+    font-size: var(--t2);
+  }
+  .eq-gap {
+    margin-top: 1rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--rs);
+    background: var(--warn-soft);
+    color: var(--ink);
+    font-size: var(--t2);
+  }
+
+  @media (max-width: 720px) {
+    .funnel {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .day-scale span:not(.first, .last) {
+      display: none;
+    }
+    .day-band:not(.day-band-open) {
+      color: transparent;
+    }
+    .lanes li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.25rem 1rem;
+      padding: 0.75rem 0;
+    }
+    .lanes .lane-chart {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+    .lanes .lane-where {
+      grid-column: 1 / -1;
+      grid-row: 3;
+      display: flex;
+      justify-content: space-between;
+    }
+  }
+}

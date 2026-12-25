@@ -1,8 +1,7 @@
 import { expect, test, type Route } from '@playwright/test'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
-// Market Analysis: the view tabs, and the Provider Status tab saying what the broker said, not what the
-// clock says. (The 503 on the Pulse tab is covered in wiring-fixes.spec.ts.)
+// Markets > Data: the view tabs, and the connections saying what the broker said, not what the clock says.
 
 function respond(route: Route, body: unknown, status = 200) {
   const origin = route.request().headers()['origin'] ?? '*'
@@ -17,27 +16,26 @@ function respond(route: Route, body: unknown, status = 200) {
 test('the view tabs are a tab list: arrow keys move between them and open them', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/markets/analysis')
-  const tabs = page.getByRole('tablist', { name: 'Market analysis views' })
+  const tabs = page.getByRole('tablist', { name: 'Data views' })
   await expect(tabs).toBeVisible()
 
-  const pulse = tabs.getByRole('tab', { name: 'Pulse' })
-  await expect(pulse).toHaveAttribute('aria-selected', 'true')
-  await pulse.focus()
+  const first = tabs.getByRole('tab', { name: 'Downloads' })
+  await expect(first).toHaveAttribute('aria-selected', 'true')
+  await first.focus()
   await page.keyboard.press('End')
 
-  await expect(tabs.getByRole('tab', { name: 'Broker Check' })).toHaveAttribute('aria-selected', 'true')
-  await expect(pulse).toHaveAttribute('aria-selected', 'false')
+  await expect(tabs.getByRole('tab', { name: 'Broker check' })).toHaveAttribute('aria-selected', 'true')
+  await expect(first).toHaveAttribute('aria-selected', 'false')
 })
 
-test('the Provider Status tab lists the LLM providers and the broker connections', async ({ page }) => {
+test('the connections list the brokers and the AI models', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/markets/analysis')
 
-  await page.getByRole('tab', { name: 'Provider Status' }).click()
+  await page.getByRole('tab', { name: 'Connections' }).click()
 
-  await expect(page.getByText('LLM providers', { exact: true })).toBeVisible()
-  await expect(page.getByText('Broker connections', { exact: true })).toBeVisible()
-  await expect(page.getByText(/circuit closed/).first()).toBeVisible()
+  await expect(page.getByRole('region', { name: 'AI models' }).getByRole('listitem').first()).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Brokers' })).toContainText('Orders can be sent')
 })
 
 test('a broker that refused its token is shown as refused, not as valid by the clock', async ({ page }) => {
@@ -53,17 +51,18 @@ test('a broker that refused its token is shown as refused, not as valid by the c
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, refused))
   await page.goto('/markets/analysis')
-  await page.getByRole('tab', { name: 'Provider Status' }).click()
+  await page.getByRole('tab', { name: 'Connections' }).click()
 
-  await expect(page.getByText(`${name} refused the stored token (HTTP 401), so live quotes are not flowing`)).toBeVisible()
-  await expect(page.getByText('token valid (by the clock)')).toHaveCount(0)
+  const broker = page.getByRole('region', { name: 'Brokers' }).getByRole('listitem').filter({ hasText: new RegExp(name, 'i') })
+  await expect(broker).toContainText('Refused the stored sign-in (HTTP 401), so live prices are not flowing.')
+  await expect(broker).not.toContainText('Signed in')
 })
 
 test('a provider status that cannot be read says so, with a way to try again', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, { detail: 'down' }, 500))
   await page.goto('/markets/analysis')
-  await page.getByRole('tab', { name: 'Provider Status' }).click()
+  await page.getByRole('tab', { name: 'Connections' }).click()
 
   const notice = page.getByRole('alert').filter({ hasText: 'Could not load the provider status' })
   await expect(notice).toBeVisible()

@@ -2,9 +2,10 @@
 
 import Link from 'next/link'
 import { useId, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useAuth } from '@/components/shell/auth-provider'
 import { ErrorNotice } from '@/components/ui/error-notice'
+import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import {
   ApiError,
   type JournalEntry,
@@ -13,6 +14,7 @@ import {
   removeJournalEntry,
   replaceJournalEntry,
 } from '@/lib/api'
+import { tone } from '@/lib/format'
 import { can } from '@/lib/permissions'
 import { formatPrice } from '@/lib/screener-board'
 import {
@@ -42,6 +44,7 @@ export default function JournalPage() {
   const canWrite = can(user?.role, 'POST /api/v1/screener/journal')
   const [month, setMonth] = useState(() => monthOf(new Date()))
   const [editing, setEditing] = useState<JournalEntry | null>(null)
+  const [writing, setWriting] = useState(false)
 
   const entries = useQuery('screener:journal', () => listJournalEntries({ limit: 200 }))
   const bounds = monthBounds(month)
@@ -57,17 +60,26 @@ export default function JournalPage() {
   return (
     <>
       {canWrite ? (
-        <EntryForm
-          key={editing?.id ?? 'new'}
-          editing={editing}
-          onDone={() => {
-            setEditing(null)
-            changed()
-          }}
-          onCancel={() => setEditing(null)}
-        />
+        editing || writing ? (
+          <EntryForm
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            onDone={() => {
+              setEditing(null)
+              changed()
+            }}
+            onCancel={() => {
+              setEditing(null)
+              setWriting(false)
+            }}
+          />
+        ) : (
+          <button type="button" className="btn btn-primary write-down" onClick={() => setWriting(true)}>
+            <Plus className="size-4" aria-hidden="true" />Write down a trade
+          </button>
+        )
       ) : (
-        <p className="screener-card screener-muted text-sm" role="note">
+        <p className="note" role="note">
           Your role reads the journal; adding, changing and removing trades is for a System Administrator, Portfolio
           Manager or Risk Manager.
         </p>
@@ -115,15 +127,15 @@ function Field({
   const id = useId()
   const messageId = `${id}-${name}-message`
   return (
-    <label className="journal-field" htmlFor={id}>
+    <label className="entry-field" htmlFor={id}>
       <span>{label}</span>
       {children({ id, 'aria-invalid': Boolean(error), 'aria-describedby': error || hint ? messageId : undefined })}
       {error ? (
-        <small id={messageId} className="journal-error">
+        <small id={messageId} className="down">
           {error}
         </small>
       ) : hint ? (
-        <small id={messageId} className="screener-muted">
+        <small id={messageId}>
           {hint}
         </small>
       ) : null}
@@ -170,15 +182,12 @@ function EntryForm({ editing, onDone, onCancel }: { editing: JournalEntry | null
   }
 
   return (
-    <section className="screener-card" aria-labelledby={headingId}>
-      <h2 id={headingId}>{editing ? `Edit the trade in ${editing.symbol}` : 'Write down a trade'}</h2>
-      <p>
-        Times are IST. Each entry keeps a copy of where the stock stood on the Screener&apos;s board at the entry time.
-        The gross P&amp;L is the price difference times the quantity. Charges (brokerage, STT, exchange and SEBI fees,
-        stamp duty, GST) are estimated from the app&apos;s Indian cost model once the trade is closed, unless you enter
-        the actual charges from the contract note; the net P&amp;L is the gross less those charges.
-      </p>
-      <form className="journal-form" onSubmit={submit} noValidate aria-describedby={failure ? `${headingId}-failure` : undefined}>
+    <Panel
+      title={editing ? `Edit the trade in ${editing.symbol}` : 'Write down a trade'}
+      note="Times are India time. Where the stock stood on the Screener’s board at the entry is kept with it."
+      actions={<button type="button" className="btn btn-small" onClick={onCancel} disabled={busy}>{editing ? 'Cancel' : 'Close'}</button>}
+    >
+      <form className="entry-form" onSubmit={submit} noValidate aria-describedby={failure ? `${headingId}-failure` : undefined}>
         <Field label="Symbol" name="symbol" error={errors.symbol}>
           {(p) => <input {...p} value={form.symbol} onChange={set('symbol')} autoComplete="off" spellCheck={false} placeholder="e.g. RELIANCE" />}
         </Field>
@@ -230,28 +239,20 @@ function EntryForm({ editing, onDone, onCancel }: { editing: JournalEntry | null
         <Field label="Notes" name="notes" error={errors.notes}>
           {(p) => <textarea {...p} value={form.notes} onChange={set('notes')} rows={3} />}
         </Field>
-        <div className="journal-actions">
-          <button type="submit" className="screener-button primary" disabled={busy}>
+        <div className="entry-foot">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Saving…' : editing ? 'Save changes' : 'Add to journal'}
           </button>
-          {editing && (
-            <button type="button" className="screener-button" onClick={onCancel} disabled={busy}>
-              Cancel
-            </button>
-          )}
+          <p className="note">
+            The gross P&amp;L is the price difference times the quantity. Charges (brokerage, STT, exchange and SEBI fees,
+            stamp duty, GST) are estimated once the trade is closed, unless you enter the actual ones; the net is the gross
+            less those charges.
+          </p>
         </div>
       </form>
-      {failure && (
-        <p id={`${headingId}-failure`} role="alert" className="journal-error mt-2 text-sm">
-          {failure}
-        </p>
-      )}
-      {saved && (
-        <p role="status" className="screener-muted mt-2 text-xs">
-          {saved}
-        </p>
-      )}
-    </section>
+      {failure && <p id={`${headingId}-failure`} role="alert" className="note down">{failure}</p>}
+      {saved && <p role="status" className="note up">{saved}</p>}
+    </Panel>
   )
 }
 
@@ -270,36 +271,30 @@ function PnlCalendarCard({
   onRetry: () => void
   capped: boolean
 }) {
-  const headingId = useId()
   const label = monthLabel(month)
   const calendar = entries ? pnlCalendar(entries, month) : null
+  // Saturday and Sunday are shown only for a month that traded on one: a special session.
+  const days = calendar?.weeks.some((week) => week.slice(5).some((cell) => cell && cell.trades > 0)) ? 7 : 5
+  const weeks = (calendar?.weeks ?? []).map((week) => week.slice(0, days)).filter((week) => week.some(Boolean))
 
   return (
-    <section className="screener-card" aria-labelledby={headingId}>
-      <h2 id={headingId}>P&amp;L calendar</h2>
-      <p>
-        Closed trades by the IST day of their exit: gross P&amp;L, and net after charges where every trade of the day has
-        charges (actual or estimated). A day without a closed trade is blank.
-      </p>
-      <div className="journal-month" role="group" aria-label="Month">
-        <button type="button" className="screener-button" onClick={() => onMonth(shiftMonth(month, -1))}>
-          <ChevronLeft className="size-4" aria-hidden="true" />
-          <span className="sr-only">Previous month: </span>
-          {monthLabel(shiftMonth(month, -1))}
-        </button>
-        <strong aria-live="polite">{label}</strong>
-        <button type="button" className="screener-button" onClick={() => onMonth(shiftMonth(month, 1))}>
-          <span className="sr-only">Next month: </span>
-          {monthLabel(shiftMonth(month, 1))}
-          <ChevronRight className="size-4" aria-hidden="true" />
-        </button>
-      </div>
+    <Panel
+      title="P&L calendar"
+      note="Closed trades by the day they closed: gross, and net after charges where every trade of the day has them."
+      actions={
+        <div className="month-steps" role="group" aria-label="Month">
+          <button type="button" className="icon-btn" aria-label={`Previous month: ${monthLabel(shiftMonth(month, -1))}`} onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeft aria-hidden="true" /></button>
+          <strong aria-live="polite">{label}</strong>
+          <button type="button" className="icon-btn" aria-label={`Next month: ${monthLabel(shiftMonth(month, 1))}`} onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRight aria-hidden="true" /></button>
+        </div>
+      }
+    >
       {error && <ErrorNotice message={`The month could not be loaded: ${error}`} onRetry={onRetry} />}
       {!calendar ? (
-        !error && <p role="status" className="screener-muted mt-3 text-xs">Loading {label}…</p>
+        !error && <Empty role="status">Loading {label}…</Empty>
       ) : (
         <>
-          <p className="journal-summary" role="status" aria-label={`${label} summary`}>
+          <p className="month-sum" role="status" aria-label={`${label} summary`}>
             {calendar.trades === 0
               ? `No trade closed in ${label}.`
               : `${calendar.trades} closed ${calendar.trades === 1 ? 'trade' : 'trades'}: ${calendar.winners} gaining, ${calendar.losers} losing (by gross). Gross ${formatPnl(calendar.total)}; ${
@@ -309,12 +304,12 @@ function PnlCalendarCard({
                 }`}
             {capped && ' Only the first 1,000 closed trades of the month are counted.'}
           </p>
-          <div className="screener-scroll" role="region" aria-label={`${label}, scrolls sideways`} tabIndex={0}>
-            <table className="journal-calendar">
+          <div className="table-wrap" role="region" aria-label={`${label}, scrolls sideways`} tabIndex={0}>
+            <table className="month-table" data-empty={calendar.trades === 0 || undefined}>
               <caption className="sr-only">{label}: gross and net P&amp;L of the trades closed each day</caption>
               <thead>
                 <tr>
-                  {WEEKDAYS.map((day) => (
+                  {WEEKDAYS.slice(0, days).map((day) => (
                     <th key={day} scope="col">
                       {day}
                     </th>
@@ -322,24 +317,24 @@ function PnlCalendarCard({
                 </tr>
               </thead>
               <tbody>
-                {calendar.weeks.map((week, i) => (
+                {weeks.map((week, i) => (
                   <tr key={i}>
                     {week.map((cell, j) =>
                       cell ? (
-                        <td key={cell.day} className={cell.pnl === null ? undefined : `pnl-${pnlTone(cell.pnl)}`}>
-                          <span className="journal-date">{cell.date}</span>
+                        <td key={cell.day} data-made={cell.pnl === null ? undefined : pnlTone(cell.pnl)}>
+                          <span>{cell.date}</span>
                           {cell.pnl !== null && (
                             <>
-                              <span className="journal-pnl">{formatPnl(cell.pnl)}</span>
-                              <span className="journal-count">{cell.net !== null ? `net ${formatPnl(cell.net)}` : 'net: no charges'}</span>
-                              <span className="journal-count">
+                              <b>{formatPnl(cell.pnl)}</b>
+                              <small>{cell.net !== null ? `net ${formatPnl(cell.net)}` : 'net: no charges'}</small>
+                              <small>
                                 {cell.trades} {cell.trades === 1 ? 'trade' : 'trades'}
-                              </span>
+                              </small>
                             </>
                           )}
                         </td>
                       ) : (
-                        <td key={`pad-${j}`} aria-hidden="true" className="journal-pad" />
+                        <td key={`pad-${j}`} aria-hidden="true" data-pad />
                       ),
                     )}
                   </tr>
@@ -349,7 +344,7 @@ function PnlCalendarCard({
           </div>
         </>
       )}
-    </section>
+    </Panel>
   )
 }
 
@@ -364,7 +359,7 @@ const ENTERED = new Intl.DateTimeFormat('en-GB', {
 })
 
 function istWhen(iso: string | null): string {
-  return iso ? `${ENTERED.format(new Date(iso))} IST` : '—'
+  return iso ? ENTERED.format(new Date(iso)) : '—'
 }
 
 function EntriesCard({
@@ -384,22 +379,19 @@ function EntriesCard({
   onEdit: (entry: JournalEntry) => void
   onRemoved: (id: string) => void
 }) {
-  const headingId = useId()
   return (
-    <section className="screener-card" aria-labelledby={headingId}>
-      <h2 id={headingId}>Entries</h2>
-      <p>
-        Newest first{entries && total > entries.length ? `: the latest ${entries.length} of ${total}` : ''}. &ldquo;Board at
-        entry&rdquo; is where the stock stood on the Screener&apos;s board then, kept with the entry.
-      </p>
+    <Panel
+      title="Entries"
+      note={`Newest first${entries && total > entries.length ? `: the latest ${entries.length} of ${total}` : ''}. “Board at entry” is where the stock stood on the Screener’s board then.`}
+    >
       {error && <ErrorNotice message={`The journal could not be loaded: ${error}`} onRetry={onRetry} />}
       {!entries ? (
-        !error && <p role="status" className="screener-muted mt-3 text-xs">Loading the journal…</p>
+        !error && <Empty role="status">Loading the journal…</Empty>
       ) : entries.length === 0 ? (
-        <p className="screener-muted mt-3 text-xs">No trade written down yet.</p>
+        <Empty>No trade written down yet.</Empty>
       ) : (
-        <div className="screener-scroll" role="region" aria-label="Journal entries, scrolls sideways" tabIndex={0}>
-          <table className="screener-table">
+        <ScrollBox label="Journal entries" tall>
+          <table className="data-table entries">
             <caption className="sr-only">
               Journal entries: entry time, stock, side and instrument, quantity, prices, gross P&amp;L, charges, net P&amp;L,
               board at entry, tags
@@ -426,9 +418,9 @@ function EntriesCard({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
-    </section>
+    </Panel>
   )
 }
 
@@ -465,11 +457,11 @@ function EntryRow({
       <td>{istWhen(entry.entered_at)}</td>
       <td>
         <Link href={`/markets/stock?symbol=${encodeURIComponent(entry.symbol)}`}>{entry.symbol}</Link>
-        {entry.notes && <span className="journal-notes">{entry.notes}</span>}
+        {entry.notes && <small>{entry.notes}</small>}
       </td>
       <td>
         {entry.side === 'long' ? 'Long' : 'Short'}
-        <span className="journal-notes">{INSTRUMENT_LABELS[entry.instrument]}</span>
+        <small>{INSTRUMENT_LABELS[entry.instrument]}</small>
       </td>
       <td className="num">{entry.quantity.toLocaleString('en-IN')}</td>
       <td className="num">{formatPrice(entry.entry_price)}</td>
@@ -477,45 +469,45 @@ function EntryRow({
         {entry.exit_price !== null ? (
           <>
             {formatPrice(entry.exit_price)}
-            <span className="journal-notes">{istWhen(entry.exited_at)}</span>
+            <small>{istWhen(entry.exited_at)}</small>
           </>
         ) : (
-          <span className="screener-muted">Open</span>
+          'Open'
         )}
       </td>
-      <td className={`num pnl-${pnlTone(entry.gross_pnl)}`}>{formatPnl(entry.gross_pnl)}</td>
-      <td className="journal-context">{chargesText(entry)}</td>
-      <td className={`num pnl-${pnlTone(entry.net_pnl)}`}>
-        {entry.net_pnl !== null ? formatPnl(entry.net_pnl) : <span className="screener-muted">{entry.exit_price === null ? 'Open' : '—'}</span>}
+      <td className={`num ${tone(entry.gross_pnl)}`}>{formatPnl(entry.gross_pnl)}</td>
+      <td className="entry-words">{chargesText(entry)}</td>
+      <td className={`num ${tone(entry.net_pnl)}`}>
+        {entry.net_pnl !== null ? formatPnl(entry.net_pnl) : (entry.exit_price === null ? 'Open' : '—')}
       </td>
-      <td className="journal-context">{contextText(entry.screener_context, entry.screener_context_note)}</td>
-      <td>{entry.tags.length ? entry.tags.join(', ') : <span className="screener-muted">—</span>}</td>
+      <td className="entry-words">{contextText(entry.screener_context, entry.screener_context_note)}</td>
+      <td>{entry.tags.length ? entry.tags.join(', ') : '—'}</td>
       {canWrite && (
         <td>
-          <div className="journal-row-actions">
+          <div className="entry-actions">
             {confirming ? (
               <>
                 <span>Remove this entry?</span>
-                <button type="button" className="screener-button" onClick={() => void remove()} disabled={busy} aria-label={`Yes, remove ${name}`}>
+                <button type="button" className="btn btn-small" onClick={() => void remove()} disabled={busy} aria-label={`Yes, remove ${name}`}>
                   Yes, remove
                 </button>
-                <button type="button" className="screener-button" onClick={() => setConfirming(false)} disabled={busy}>
+                <button type="button" className="btn btn-small" onClick={() => setConfirming(false)} disabled={busy}>
                   Keep
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="screener-button" onClick={() => onEdit(entry)} aria-label={`Edit ${name}`}>
+                <button type="button" className="btn btn-small" onClick={() => onEdit(entry)} aria-label={`Edit ${name}`}>
                   Edit
                 </button>
-                <button type="button" className="screener-button" onClick={() => setConfirming(true)} aria-label={`Remove ${name}`}>
+                <button type="button" className="btn btn-small" onClick={() => setConfirming(true)} aria-label={`Remove ${name}`}>
                   Remove
                 </button>
               </>
             )}
           </div>
           {failure && (
-            <p role="alert" className="journal-error text-xs">
+            <p role="alert" className="down">
               {failure}
             </p>
           )}

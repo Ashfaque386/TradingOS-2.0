@@ -13,14 +13,14 @@ test('Trades opens on the playbooks journal, and each part says what it shows', 
   await expect(page.getByRole('navigation', { name: 'Pages in this section' }).getByRole('link', { name: 'Journal', exact: true })).toHaveAttribute('aria-current', 'page')
 
   const totals = page.getByLabel('Totals for the period')
-  await expect(totals).toContainText('Net P&L after costs')
-  await expect(totals).toContainText('Average R')
+  await expect(totals).toContainText('Net after costs, paper')
+  await expect(totals).toContainText('average result')
 
-  for (const name of ['Day by day', 'Equity curve', 'By playbook', 'By instrument', 'Journal', 'Reports']) {
-    await expect(page.getByRole('heading', { name, exact: false }).first()).toBeVisible()
+  for (const name of ['Running profit', 'By playbook', 'By instrument', 'Every trade']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   }
   await expect(page.getByText('No paper trade in this period.')).toBeVisible()
-  await expect(page.getByText('The curve draws once two trades have closed.')).toBeVisible()
+  await expect(page.getByText('The line draws once two trades have closed.')).toBeVisible()
 
   // The period switch.
   const periods = page.getByRole('group', { name: 'Period' })
@@ -42,7 +42,7 @@ test('the Paper and Live switch shows one mode at a time, and live lists its ord
   await switcher.getByRole('button', { name: 'Live' }).click()
   await expect(switcher.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('No live trade in this period.')).toBeVisible()
-  await expect(page.getByRole('heading', { name: "Today's live orders" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Today’s live orders' })).toBeVisible()
   await expect(page.getByText('No live order is waiting for you.')).toBeVisible()
   expect(modes).toContain('paper')
   expect(modes).toContain('live')

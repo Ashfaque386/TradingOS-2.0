@@ -7,7 +7,12 @@ import {
   stopToTarget,
   tradeAt,
   tradeWhat,
+  agentName,
   floorFrom,
+  foldRepeats,
+  funnelFrom,
+  previousSession,
+  swarm,
   laneScale,
   RADAR,
   minutesOf,
@@ -80,24 +85,22 @@ test('how long until the state changes, in words', () => {
   expect(weekend).toMatch(/^Next: pre-open on .*21.*8:30 AM$/)
 })
 
-test('the floor counts what the decisions say', () => {
+test('what was watched and what broke out, from the decisions', () => {
   const ds = [
     decision({ step: 'watchlist', verdict: 'chosen', at: '2026-12-04T09:30:00', details: { symbols: ['A', 'B', 'C'] } }),
     decision({ step: 'setup', verdict: 'triggered', symbol: 'B', at: '2026-12-04T09:35:00', details: { side: 'sell', trigger: { price: 99.5 } } }),
     decision({ step: 'setup', verdict: 'triggered', symbol: 'A', at: '2026-12-04T10:10:00', details: { side: 'buy', trigger: { price: 210 } } }),
     decision({ step: 'setup', verdict: 'triggered', symbol: 'A', at: '2026-12-04T10:15:00', details: { side: 'buy' } }), // said once
   ].reverse() // newest first, as the API sends them
-  const f = floorFrom(ds, 'open')
+  const f = floorFrom(ds)
   expect(f.watched).toEqual(['A', 'B', 'C'])
   expect(f.breakouts).toEqual([
     { symbol: 'B', side: 'sell', at: '2026-12-04T09:35:00', price: 99.5 },
     { symbol: 'A', side: 'buy', at: '2026-12-04T10:10:00', price: 210 },
   ])
-  expect(f.counts).toEqual([218, 3, 2, 0, 0, 0, 0, 0])
-  expect(f.live).toEqual([true, true, true, false, false, false, false, false])
-  const off = floorFrom([], 'off')
-  expect(off.counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
-  expect(off.live.every((x) => !x)).toBe(true)
+  // setups the playbooks were not weighing still count as seen
+  expect(funnelFrom(ds, f, 212).steps.map((s) => s.count)).toEqual([212, 3, 2, 0, 0, 0])
+  expect(funnelFrom([], floorFrom([])).steps.map((s) => s.count)).toEqual([0, 0, 0, 0, 0, 0])
 })
 
 test('a replay shows only what had happened by its clock', () => {
@@ -149,16 +152,57 @@ function trade(overrides: Partial<OrchestratorTrade>): OrchestratorTrade {
   }
 }
 
-test('the floor counts each playbook step a setup passed, once a stock', () => {
-  const step = (s: string, v: string, symbol = 'A') => decision({ step: s, verdict: v, symbol, playbook: 'orb', at: '2026-12-04T10:00:00' })
+test('the funnel: a setup is counted once at each step it reached, and what stopped it is kept', () => {
+  const step = (s: string, v: string, symbol = 'A', more: Partial<OrchestratorDecision> = {}) => decision({ step: s, verdict: v, symbol, playbook: 'orb', at: '2026-12-04T10:00:00', ...more })
+  const rule = 'Edge -6.2 points against break-even; average R after costs -0.18. Under the +0.1R least average R after costs: skipped.'
   const ds = [
-    decision({ step: 'watchlist', verdict: 'chosen', details: { symbols: ['A', 'B'] } }),
-    step('signal', 'seen'), step('exit_plan', 'set'), step('odds', 'pass'), step('size', 'pass'), step('risk', 'pass'), step('order', 'filled'),
-    step('signal', 'seen', 'B'), step('exit_plan', 'set', 'B'), step('odds', 'skipped', 'B'),
-  ]
-  const f = floorFrom(ds, 'open')
-  expect(f.counts).toEqual([218, 2, 2, 2, 1, 1, 1, 1])
-  expect(f.live).toEqual([true, true, true, true, true, true, true, true])
+    decision({ step: 'watchlist', verdict: 'chosen', details: { symbols: ['A', 'B', 'C'] } }),
+    step('signal', 'seen'), step('exit_plan', 'set'), step('odds', 'pass', 'A', { details: { avg_R_after_costs: 0.38 } }), step('size', 'pass'), step('risk', 'pass'), step('order', 'filled'),
+    step('signal', 'seen', 'B'), step('odds', 'skipped', 'B', { reason: rule, details: { avg_R_after_costs: -0.18 } }),
+    // seen and weighed again ten minutes later: the last word counts, once
+    step('signal', 'seen', 'B', { at: '2026-12-04T10:10:00' }), step('odds', 'skipped', 'B', { at: '2026-12-04T10:10:00', reason: rule, details: { avg_R_after_costs: -0.05 } }),
+    step('signal', 'seen', 'C', { playbook: 'sweep_reversal' }), step('odds', 'pass', 'C', { playbook: 'sweep_reversal', details: { avg_R_after_costs: 0.2 } }),
+    step('instrument', 'skipped', 'C', { playbook: 'sweep_reversal', reason: 'One lot costs more than the capital allows.' }),
+  ].reverse()
+  const f = funnelFrom(ds, floorFrom(ds), 212)
+  expect(f.steps.map((s) => [s.id, s.count])).toEqual([['scanned', 212], ['watched', 3], ['setups', 3], ['checked', 3], ['passed', 2], ['traded', 1]])
+  expect(f.setups).toEqual([{ playbook: 'orb', count: 2 }, { playbook: 'sweep_reversal', count: 1 }])
+  expect(f.checks.map((c) => [c.symbol, c.passed, c.afterCosts]).sort()).toEqual([['A', true, 0.38], ['B', false, -0.05], ['C', true, 0.2]])
+  expect(f.stopped).toEqual([{ symbol: 'C', playbook: 'sweep_reversal', at: '2026-12-04T10:00:00', reason: 'One lot costs more than the capital allows.' }])
+  expect(f.needs).toBe(0.1) // from the desk's own words, never assumed
+  expect(f.best?.symbol).toBe('A')
+})
+
+test('with no figure and no rule in the words, the funnel claims neither', () => {
+  const ds = [decision({ step: 'odds', verdict: 'skipped', symbol: 'A', playbook: 'orb', reason: 'Only 3 past sessions: too few.' })]
+  const f = funnelFrom(ds, floorFrom(ds))
+  expect([f.needs, f.best, f.checks[0].afterCosts]).toEqual([null, null, null])
+  // nor how many stocks were scanned, when the F&O list could not be read
+  const chosen = [decision({ step: 'watchlist', verdict: 'chosen', details: { symbols: ['A'] } })]
+  expect(funnelFrom(chosen, floorFrom(chosen)).steps[0].count).toBeNull()
+})
+
+test('the session before a day steps over weekends and holidays', () => {
+  expect(previousSession('2026-12-25', new Set())).toBe('2026-12-24')
+  expect(previousSession('2026-12-28', new Set(['2026-12-25']))).toBe('2026-12-24') // Monday, over Christmas and the weekend
+  expect(previousSession('2027-01-04', new Set(['2027-01-01']))).toBe('2026-12-31')
+})
+
+test('the same words from the same agent are told once, with how often', () => {
+  const say = (reason: string, agent = 'scheduler-agent') => decision({ reason, agent })
+  const newestFirst = [say('Shut.'), say('Shut.'), say('Open.'), say('Shut.', 'ceo-agent'), say('Shut.')]
+  expect(foldRepeats(newestFirst).map((f) => [f.decision.agent, f.decision.reason, f.times])).toEqual([
+    ['scheduler-agent', 'Shut.', 3], ['scheduler-agent', 'Open.', 1], ['ceo-agent', 'Shut.', 1],
+  ])
+  expect([agentName('market-analyst'), agentName('ceo-agent'), agentName('risk-manager'), agentName(null)]).toEqual(['Market analyst', 'CEO', 'Risk manager', 'A person'])
+})
+
+test('dots that would touch are stacked, and none leaves its figure', () => {
+  const dots = swarm([10, 12, 60].map((x) => ({ item: x, x })), 100)
+  expect(dots.map((d) => d.x)).toEqual([10, 12, 60])
+  expect(dots[0].y).toBe(100)
+  expect(dots[1].y).toBeLessThan(100 - 10)
+  expect(dots[2].y).toBe(100)
 })
 
 test('a trade as it stood at a replay minute', () => {

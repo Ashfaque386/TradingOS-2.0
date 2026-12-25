@@ -6,8 +6,8 @@ import { E2E_USERS, login, API_BASE_URL, tokenFor } from './utils'
 // of which showed the operator something untrue or nothing at all:
 //
 //  - Chat's Export was a plain link to a route that needs a Bearer token, so it opened a 401 page.
-//  - Market Analysis opened on "Loading..." forever when the server answered with its reason (503).
-//  - The Overview said the kill switch was "OFF · ARMED" when it had not been able to read it.
+//  - The market pulse (now on Markets > Overview) said "Loading..." forever when the server answered with its reason (503).
+//  - Today said the kill switch was armed when it had not been able to read it.
 
 
 async function adminToken(): Promise<string> {
@@ -43,7 +43,7 @@ test('Chat export downloads the conversation instead of opening a 401 page', asy
   }
 })
 
-test('Market Analysis says why the pulse is unavailable instead of loading forever', async ({ page }) => {
+test('Markets > Overview says why the pulse is unavailable instead of loading forever', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.route('**/api/v1/market-data/pulse', (route) =>
     route.fulfill({
@@ -53,16 +53,15 @@ test('Market Analysis says why the pulse is unavailable instead of loading forev
     }),
   )
 
-  await page.goto('/markets/analysis')
+  await page.goto('/markets/overview')
 
   // A 503 is the server saying there is no source yet: a state, said plainly, with no "Try again"
   // (which would only get the same answer). The tab keeps polling and fills in once there is one.
-  await expect(page.getByRole('status').filter({ hasText: 'Not available yet: No broker is connected' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'not available yet. No broker is connected' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-  await expect(page.getByText('Loading market pulse')).toHaveCount(0)
 })
 
-test('Market Analysis offers to try again when the pulse fails for any other reason', async ({ page }) => {
+test('Markets > Overview offers to try again when the pulse fails for any other reason', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.route('**/api/v1/market-data/pulse', (route) =>
     route.fulfill({
@@ -72,7 +71,7 @@ test('Market Analysis offers to try again when the pulse fails for any other rea
     }),
   )
 
-  await page.goto('/markets/analysis')
+  await page.goto('/markets/overview')
 
   // Next also renders its own empty role=alert route announcer, so pick ours by its text.
   const notice = page.getByRole('alert').filter({ hasText: 'the pulse service fell over' })
@@ -80,7 +79,7 @@ test('Market Analysis offers to try again when the pulse fails for any other rea
   await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
-test('Today does not call a kill switch it could not read "armed"', async ({ page }) => {
+test('Today does not call a kill switch it could not read "ready"', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.route('**/api/v1/kill-switch/**', (route) =>
     route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'down' }) }),
@@ -88,8 +87,9 @@ test('Today does not call a kill switch it could not read "armed"', async ({ pag
 
   await page.goto('/')
 
-  await expect(page.getByText('UNKNOWN', { exact: true })).toBeVisible()
-  await expect(page.getByText('OFF · ARMED')).toHaveCount(0)
+  const money = page.getByRole('region', { name: 'Money and safety' })
+  await expect(money).toContainText('Could not read paper and live')
+  await expect(money.getByText('Ready', { exact: true })).toHaveCount(0)
 })
 
 test('every page says the kill switch and the market hours are unknown, not armed and open, when it cannot read them', async ({ page }) => {
