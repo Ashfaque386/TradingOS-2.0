@@ -13,6 +13,7 @@ from sqlalchemy import select
 from src.core import operator_settings as ops
 from src.core.config import get_settings
 from src.core.roles import Role
+from src.data.nse_calendar import is_nse_trading_day
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.models.audit_log import AuditLog
 from src.models.orchestrator_live_order import OrchestratorLiveOrder
@@ -20,8 +21,9 @@ from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.research import ResearchStudy
 from src.orchestration import risk_limits
 from src.orchestration.equity import measure_live_equity
-from src.orchestration.risk_limit_catalog import limit_spec
+from src.orchestration.risk_limit_catalog import MAX_POSITION_CEILING_PCT, limit_spec
 from src.orchestrator import go_live, live
+from src.orchestrator.house_limit import regulatory_provider
 from src.orchestrator.trading import Trader
 from tests.test_orchestrator_live import FakeBroker, live_mode, the_ticket  # noqa: F401
 from tests.test_orchestrator_trading import (
@@ -114,7 +116,7 @@ async def _record(
         day, n = before, 0
         while n < dry_days:
             day -= timedelta(days=1)
-            if day.weekday() >= 5:
+            if not is_nse_trading_day(day):  # a holiday is no gap in the record
                 continue
             n += 1
             db.add(_ticket(day, "dry_run"))
@@ -163,7 +165,7 @@ async def test_a_system_failure_breaks_the_dry_run_streak(db_session_factory):
     assert not go_live.system_failure("the price 1,003.00 has moved more than half")
 
 
-def test_a_sign_off_must_be_approved_recent_and_by_someone_else():
+def test_a_sign_off_must_be_approved_recent_and_by_someone_else(monkeypatch):
     now = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
     req = ApprovalRequest(status=ApprovalStatus.PENDING, requested_by="a")
     assert "waiting" in go_live.sign_off_problem(req, now)
@@ -171,6 +173,11 @@ def test_a_sign_off_must_be_approved_recent_and_by_someone_else():
     req.status = ApprovalStatus.REJECTED
     assert "rejected" in go_live.sign_off_problem(req, now)
     req.status, req.decided_by, req.decided_at = ApprovalStatus.APPROVED, "a", now
+    assert "the person who asked" in go_live.sign_off_problem(req, now)
+    monkeypatch.setattr(get_settings(), "second_person", "off")  # an operator on their own
+    assert go_live.sign_off_problem(req, now) is None
+    assert "more than 7 days old" in go_live.sign_off_problem(req, now + timedelta(days=8))
+    monkeypatch.setattr(get_settings(), "second_person", "on")  # it stops counting at once
     assert "the person who asked" in go_live.sign_off_problem(req, now)
     req.decided_by = "b"
     assert go_live.sign_off_problem(req, now) is None
@@ -217,6 +224,14 @@ async def test_live_mode_needs_the_gate_and_another_persons_sign_off(
     assert own.status_code == 200  # the queue lets it through; the gate does not
     selfish = await client.put(put, json={"value": "live"}, headers=admin)
     assert "approved by the person who asked" in selfish.json()["detail"]
+    alone = "/api/v1/settings/operating-values/second_person"
+    assert (await client.put(alone, json={"value": "off"}, headers=risk)).status_code == 403
+    assert (await client.put(alone, json={"value": "off"}, headers=admin)).status_code == 200
+    state = (await client.get("/api/v1/orchestrator/go-live", headers=risk)).json()
+    assert state["live_allowed"] and state["second_person"] is False
+    assert (await client.delete(alone, headers=admin)).status_code == 200  # back on: not any more
+    state = (await client.get("/api/v1/orchestrator/go-live", headers=risk)).json()
+    assert not state["live_allowed"] and state["second_person"] is True
     async with db_session_factory() as db:
         row = await db.get(ApprovalRequest, uuid.UUID(asked.json()["id"]))
         row.status, row.decided_by = ApprovalStatus.PENDING, None
@@ -229,7 +244,12 @@ async def test_live_mode_needs_the_gate_and_another_persons_sign_off(
     assert went.status_code == 200 and get_settings().orchestrator_mode == "live"
     async with db_session_factory() as db:
         actions = list((await db.execute(select(AuditLog.action))).scalars())
+        decided = (
+            await db.execute(select(AuditLog).where(AuditLog.action == "approval.approved"))
+        ).scalars()
     assert "orchestrator.go_live_sign_off_requested" in actions
+    # the audit log says whether one person did both
+    assert [a.details["same_person_asked"] for a in decided] == [True, False]
     ops.apply_value("orchestrator_mode", "paper")
 
 
@@ -325,3 +345,32 @@ async def test_the_money_limits_change_under_two_people_and_reach_the_engine(
         assert await risk_limits.apply_stored_limits(db) == ["orchestrator_max_loss_per_trade"]
     assert s.orchestrator_max_loss_per_trade == 1_500.0
     assert risk_limits.set_engine_value("max_drawdown_pct", 20.0) is False
+
+
+# ---------------------------------------------------------------- one position limit, 25% at most
+
+
+def test_the_risk_gate_holds_to_the_approved_largest_position_and_never_past_the_ceiling(
+    monkeypatch,
+):
+    s = get_settings()
+    for approved, held in ((10.0, 10.0), (20.0, 20.0), (25.0, 25.0), (40.0, 25.0)):
+        monkeypatch.setattr(s, "orchestrator_max_position_pct", approved)
+        assert regulatory_provider().position_limit_pct("UPCO") == held
+    assert MAX_POSITION_CEILING_PCT == 25.0
+    assert limit_spec("orchestrator_max_position_pct").maximum == MAX_POSITION_CEILING_PCT
+
+
+async def test_a_trade_sized_to_an_approved_larger_position_passes_the_risk_gate(
+    db_session_factory,
+    lenient,  # noqa: F811 - the fixture above
+    monkeypatch,
+):
+    """Found on 2026-12-25, before anyone had raised it: the gate kept its own fixed 10%, so a
+    larger approved position would have had every trade sized to it refused."""
+    monkeypatch.setattr(lenient, "orchestrator_max_position_pct", 20.0)
+    trader = Trader(db_session_factory, mode="paper", run_id=None)  # the real risk gate
+    out = await opened(trader, upco_source([1001.0] * 30), a_signal())
+    size = next(d for d in out if d.step == "size")
+    assert (size.details["quantity"], size.details["bound_by"]) == (100, "position cap")
+    assert (out[-1].step, out[-1].verdict) == ("order", "filled")

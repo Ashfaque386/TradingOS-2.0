@@ -18,7 +18,8 @@ The playbooks trade only while their own switch is on: Settings > Trading desk, 
 playbooks" (`orchestrator_playbooks`, off by default). Off, setups are noted and nothing is
 traded. The values that bound them sit beside it, with what a fresh install starts with: trades a day
 (5), the target in R (2), the least edge over break-even (0 points) and selling short during the day (on). The
-money limits are in Settings > Risk limits, where a change needs two people: the capital (₹5,00,000),
+money limits are in Settings > Risk limits, where a change needs two people unless "Ask a second
+person" is off (Settings > Security): the capital (₹5,00,000),
 the most a trade may lose (₹2,500, costs included) and the most a day may lose (₹7,500).
 
 ## The day
@@ -51,7 +52,8 @@ A setup then goes through day-trader-skill's steps, each one a decision with its
    kept sessions, seed 19, after costs; under the minimum edge it is skipped (backtesting-agent),
    and, once "Least expected result" is set, so is one whose average R after costs is under
    it;
-3. the size: the most a trade may lose, costs included, and 10% of the account (portfolio-manager);
+3. the size: the most a trade may lose, costs included, and the largest position, a share of the
+   capital (10% unless another was approved; portfolio-manager);
    once "Most a trade may cost" is set, a trade whose round trip costs more than that share of what it
    risks at its stop is skipped;
 4. the day-trading risk budget: the day's loss at every entry's stop, trades a day, the entry window
@@ -225,14 +227,22 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   refused for the system's own reason: no broker, an unreadable quote or margin, a changed ticket,
   the broker refusing). Then an administrator or a risk manager asks for the sign-off on
   System > Go live, and someone else of those roles approves it there. A sign-off is good for seven days.
+- **Asking a second person** (`second_person`, Settings > Security, on by default) can be turned off by an
+  administrator who runs the app alone. The person who asked may then approve the go-live sign-off and
+  their own change to a risk limit. Nothing else gets looser: the gate's record, the kill switches and every
+  check on an order are the same, and asking, approving and putting in force are each still written to
+  the audit log, with whether one person did both. Turned on again, a sign-off its own asker approved
+  stops counting at once; a limit already in force stays.
 - **The live kill switch** measures the orchestrator's live trades too: realized after costs at
   the broker's fills, open ones at the broker's quote (`orchestration/equity.py`).
 - **Correlation.** The risk gate refuses an entry whose stock's last daily returns follow NIFTY's
   more closely than `orchestrator_max_correlation` (0.85); index trades are not checked.
-- **Money limits under two people.** Capital, the most a trade and a day may lose, and the largest
+- **Money limits.** Capital, the most a trade and a day may lose, and the largest
   position are risk limits now (Settings > Risk limits): one person stages a change, another
-  confirms it, and the applied value reaches the engine at once and after a restart. They are no
-  longer operating values.
+  confirms it (the same one, with "Ask a second person" off), and the applied value reaches the engine at once and after a restart. They are no
+  longer operating values. The largest position can be at most 25%, and the risk gate's own position
+  limit is that same approved value (`backend/src/orchestrator/house_limit.py`): until 25 December 2026
+  it was a fixed 10%, so a larger approved position would have been refused at the gate.
 
 ## The agents, the reports and the backtests (one pipeline, stage C)
 

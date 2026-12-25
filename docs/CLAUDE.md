@@ -14,7 +14,14 @@ against the risk limits and trades them on paper, or live once the go-live gate 
 
 ## Non-negotiable rules — never violate these regardless of what a feature request seems to imply
 
-1. **Live-money orders execute autonomously — the deterministic safety layer is the only thing that can stop one, never a human clicking Approve.** (Phase 18 redesign; see Build Spec §12 for the full mechanics and history.) A strategy earns live eligibility exactly once, through the Go-Live Readiness Gate (Build Spec §7). Autonomous execution additionally requires a separate, explicitly-confirmed **"Live Autonomous Trading" master switch** per strategy (`LiveTradingSubscription.autonomous_trading_enabled`), defaulting OFF for every strategy including already-live-eligible ones, flippable only through `set_autonomous_trading` with a real actor and its own audit-log entry, and checked first — before even the Kill Switch — inside `generate_live_order_intent`. Once both the readiness gate and the master switch are on, every triggering tick resolves synchronously with no per-order human approval step and no multi-second decision window. The only things that can prevent an order from reaching the broker from that point on are: the master switch itself, the **Kill Switch**, the **standing per-strategy rate/notional caps** (`max_intents_per_window`, `max_notional_per_intent` — mandatory and always-on, never optional), the **Compliance Checker**, the **Correlation Constraint**, and the **Naked-Options Scanner** — all deterministic Python, never LLM-judged, checked in the same fixed order every time. No exceptions, no bypass path: no code path exists where an agent or scheduled job submits a live order around any of these checks, and no orchestration change may create one.
+1. **No live order reaches the broker around the deterministic safety layer.** It has these parts, and no change may weaken one:
+   - **Going live takes a passed gate and a sign-off.** "Trade on" = live is refused until the Go-Live Gate has passed on the orchestrator's own record and the sign-off, good for seven days, is approved: by someone other than the person who asked, unless **Ask a second person** (below) is off.
+   - **A live entry waits for a person's yes that names it**, on the Today screen, and expires without one. The one exception is **live autonomy** (`orchestrator_live_autonomy`): off by default, changed only by an administrator, and audited; on, the orchestrator approves its own entries. An exit never waits for a person: it goes with its entry's yes.
+   - **Every order passes the same checks in the same fixed order, whoever or whatever approved it.** The risk gate runs in live mode before the ticket is made (the live **Kill Switch** first, then the **Compliance Checker**, the **Naked-Options Scanner** and the **Correlation Constraint**). Right before the broker come the ticket's own checks (unchanged since the yes, still in time, a fresh quote, the price, the margin), then the Kill Switch and the Compliance Checker again. All of it is plain Python, never an LLM's judgement.
+   - **The money limits hold every trade's size**: the capital, the most a trade and a day may lose, and the largest position (never over 25% of the capital). Each changes only by a change that is asked for, approved by someone else (unless **Ask a second person** is off) and put in force, all three in the audit log.
+   - **Ask a second person** (`second_person`, Settings > Security): on by default, changed only by an administrator, and audited. Off, for an operator on their own, the person who asked may also approve. It loosens those two approvals and nothing else: never the gate, a check on an order, or the audit log.
+
+   No exceptions, no bypass path: no agent, scheduled job, person's yes or live autonomy may submit a live order around any of these checks, and no orchestration change may create a way to. The mechanics are under "Live mode" and "Safety before live" in [architecture/orchestrator.md](architecture/orchestrator.md).
 2. **The safety layer sits above the agents, never inside them.** Kill Switch, Compliance Checker, Naked-Options Scanner, Correlation Constraint, and the Go-Live Gate are deterministic Python, not LLM-judged, and no orchestration change may create a path around them.
 3. **Heartbeat and any proactive/background agent behavior is read-only.** It may raise alerts and open tasks; it must have no reference to order-placement or risk-limit-mutation functions in its execution context — not just a permission check, an actual absence of the capability.
 4. **No MFA.** Auth is password + JWT (15-min access / 7-day rotating refresh) + RBAC only. Don't add TOTP/MFA scaffolding even if a library makes it convenient.
@@ -23,13 +30,10 @@ against the risk limits and trades them on paper, or live once the go-live gate 
 7. **Every mutation is audited.** Any state-changing action — including Agent Gateway config changes — writes an append-only audit-log row. If you add a new mutating endpoint, add its audit entry in the same PR/commit, not later.
 8. **Migrations are additive.** Never write a destructive schema change into `upgrade()`; it belongs in `downgrade()` only. **One exception, at the operator's request:** `f3b9d7e1a2c4` (2026-12-15, one pipeline, stage D) drops the older pipeline's 27 tables after a fresh base backup, a `pg_dump` of exactly those tables (`backups/retired-tables-<date>.sql`) and a restore drill of that dump; its `downgrade()` recreates them empty. Any further exception needs the same: the operator asks, and backup, dump and drill come first.
 
-**Where rule 1 lives now (24 December 2026).** The per-strategy switch and order path it names were
-retired with the older pipeline on 15 December. In the orchestrator, "Trade on" = live is refused until
-the go-live gate has been passed and approved by a second person; a live order then waits for a person's
-yes on the Today screen unless **live autonomy** (`orchestrator_live_autonomy`, off by default) is on;
-and the kill switch, the compliance check, the money limits and the correlation constraint are checked
-before the order in either case. See "Live mode" and "Safety before live" in
-[architecture/orchestrator.md](architecture/orchestrator.md).
+Rule 1 was reworded on 25 December 2026, at the operator's request, to say how the orchestrator sends
+live orders, and to let an operator on their own do without a second person. Its earlier wording
+described the per-strategy switch and order path that were retired with the older pipeline on
+15 December (`git show 1a2681d:docs/CLAUDE.md`).
 
 ## Technical decisions
 

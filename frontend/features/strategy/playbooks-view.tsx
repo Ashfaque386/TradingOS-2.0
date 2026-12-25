@@ -10,6 +10,7 @@ import { type OrchestratorTrade, getJournal, getOperatingValues, listRiskLimitCa
 import { todayInIndia } from '@/lib/dates'
 import { profit, results, tone } from '@/lib/format'
 import { periodStart, totals } from '@/lib/journal'
+import { needsSecondPerson } from '@/lib/operating-values'
 import { PLAYBOOK_RULES, STEPS, valueWords } from '@/lib/playbooks'
 import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
@@ -67,11 +68,11 @@ export function PlaybooksView() {
           <Link className="more-link" href={settingsHref('trading-desk')}>Change these in Settings</Link>
           {ownLimits.length > 0 && (
             <>
-              <h3>Money limits, which two people change</h3>
+              <h3>{needsSecondPerson(values.data?.values) ? 'Money limits, which two people change' : 'Money limits'}</h3>
               <Pairs label="Money limits">
                 {ownLimits.map((l) => <Pair key={l.name} name={l.label}>{valueWords(l.effective, l.unit)}</Pair>)}
               </Pairs>
-              <Link className="more-link" href={settingsHref('risk-limits')}>Ask for a change in Risk limits</Link>
+              <Link className="more-link" href={settingsHref('risk-limits')}>Change these in Risk limits</Link>
             </>
           )}
         </Panel>

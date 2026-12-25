@@ -4,10 +4,13 @@ dual-control risk limit's new catalog and rejection.
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 
+from src.core.config import get_settings
 from src.core.redis_client import get_redis
 from src.core.roles import Role as UserRole
 from src.main import app
+from src.models.audit_log import AuditLog
 
 
 @pytest.fixture(autouse=True)
@@ -188,6 +191,7 @@ async def test_the_catalog_shows_an_applied_value_as_in_force(client, make_user)
         ("not_a_limit", 5.0, "unknown risk limit"),
         ("max_drawdown_pct", 0.1, "between 0.5 and 100"),
         ("max_drawdown_pct", 150.0, "between 0.5 and 100"),
+        ("orchestrator_max_position_pct", 25.5, "between 1 and 25"),
     ],
 )
 async def test_staging_an_unknown_limit_or_a_value_out_of_range_is_refused(
@@ -292,3 +296,45 @@ async def test_the_change_list_names_the_people_by_e_mail(client, make_user):
 
     assert resp.json()[0]["staged_by_label"] == "list-names@example.com"
     assert resp.json()[0]["confirmed_by_label"] is None
+
+
+async def test_one_person_changes_a_limit_while_asking_a_second_person_is_off(
+    client, make_user, db_session_factory, monkeypatch
+):
+    """Refused while it is on. Off, the same person may agree and put it in force, and the audit log
+    holds each step, what the limit was, and that nobody else was asked."""
+    headers = await _login(client, make_user, "alone@example.com", UserRole.SYSTEM_ADMINISTRATOR)
+    change = (
+        await client.post(
+            "/api/v1/risk-limits/stage",
+            json={"limit_name": "orchestrator_max_position_pct", "proposed_value": 20.0},
+            headers=headers,
+        )
+    ).json()
+    base = f"/api/v1/risk-limits/{change['id']}"
+    before = get_settings().orchestrator_max_position_pct
+    refused = await client.post(f"{base}/confirm", headers=headers)
+    assert refused.status_code == 403
+
+    monkeypatch.setattr(get_settings(), "second_person", "off")
+    monkeypatch.setattr(get_settings(), "orchestrator_max_position_pct", before)  # put back after
+    assert (await client.post(f"{base}/confirm", headers=headers)).status_code == 200
+    applied = await client.post(f"{base}/apply", headers=headers)
+    assert applied.json()["status"] == "applied"
+    assert get_settings().orchestrator_max_position_pct == 20.0
+
+    async with db_session_factory() as db:
+        rows = (
+            await db.execute(
+                select(AuditLog)
+                .where(AuditLog.action.like("risk_limit.%"))
+                .order_by(AuditLog.sequence)
+            )
+        ).scalars()
+        steps = [(r.action, r.actor, r.details) for r in rows]
+    assert [s[0] for s in steps] == [
+        "risk_limit.change_asked", "risk_limit.change_agreed", "risk_limit.change_applied",
+    ]  # fmt: skip
+    assert {s[1] for s in steps} == {"alone@example.com"}
+    assert steps[1][2]["same_person_asked"] is True
+    assert (steps[2][2]["was"], steps[2][2]["proposed_value"]) == (before, 20.0)

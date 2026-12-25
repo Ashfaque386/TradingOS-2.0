@@ -61,7 +61,7 @@ export function pagesMatching(text: string): SettingsPage[] {
 }
 
 /** The page a server message names ("Settings > Backups > Back up now"), to link to; null for one this
- * app does not know. "Risk" is the go-live check's word for the two-person limits. */
+ * app does not know. "Risk" is the go-live check's word for the risk limits. */
 export function placeOf(where: string): { label: string; href: string } | null {
   const [first, name] = where.split(' > ')
   const label = first === 'Risk' ? 'Risk limits' : first === 'Settings' ? name : null

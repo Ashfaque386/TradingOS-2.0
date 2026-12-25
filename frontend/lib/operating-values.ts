@@ -112,6 +112,12 @@ export function valuesMatching(values: OperatingValue[], text: string): Operatin
   })
 }
 
+/** Whether a risk limit's change and going live need someone other than the person who asked. Until the
+ * values are read, the stricter answer. */
+export function needsSecondPerson(values: Pick<OperatingValue, 'key' | 'value'>[] | null | undefined): boolean {
+  return values?.find((entry) => entry.key === 'second_person')?.value !== 'off'
+}
+
 /** What to ask before a change that cannot be taken back quietly, or null when it just saves. */
 export function askFirst(entry: OperatingValue, value: OperatingValueValue): { title: string; description: string; confirmLabel: string } | null {
   if (entry.key === 'live_starting_capital') {
@@ -127,7 +133,7 @@ export function askFirst(entry: OperatingValue, value: OperatingValueValue): { t
   if (entry.key === 'orchestrator_mode' && value === 'live') {
     return {
       title: 'Trade with real money',
-      description: 'From the next session the desk sends its orders to your broker. The server refuses this until the go-live checks pass and a second person has signed them off.',
+      description: 'From the next session the desk sends its orders to your broker. The server refuses this until the go-live checks pass and the sign-off is approved.',
       confirmLabel: 'Trade live',
     }
   }
@@ -135,6 +141,13 @@ export function askFirst(entry: OperatingValue, value: OperatingValueValue): { t
     return {
       title: 'Send live trades without asking',
       description: 'In live trading, orders then go to your broker with nobody asked first.',
+      confirmLabel: 'Stop asking',
+    }
+  }
+  if (entry.key === 'second_person' && value === 'off') {
+    return {
+      title: 'Stop asking a second person',
+      description: 'One administrator or risk manager can then change any risk limit, the drawdown that trips the kill switch included, and approve going live, with nobody else checking. So can anyone who gets into such an account. Every step is still written to the audit log.',
       confirmLabel: 'Stop asking',
     }
   }

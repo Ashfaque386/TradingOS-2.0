@@ -17,8 +17,8 @@ import { usePolling } from '@/lib/use-polling'
 import { Readiness } from './readiness'
 import { SignOffs } from './sign-offs'
 
-/** Whether the desk may trade real money yet, what is still missing, and the decision a second person
- * makes. "Trade on" is set to live in Settings; the server refuses it until this page says it may. */
+/** Whether the desk may trade real money yet, what is still missing, and the sign-off: a second person's,
+ * unless an administrator has turned that off in Settings > Security. "Trade on" is set to live in Settings; the server refuses it until this page says it may. */
 export function GoLiveView() {
   const { role } = useAuth()
   const mayAsk = can(role, 'POST /api/v1/orchestrator/go-live/sign-off')
@@ -44,7 +44,7 @@ export function GoLiveView() {
   return (
     <div className="view">
       <PageHeader title="Go live">
-        The desk trades on paper until its own record is good enough, and then only once a second person agrees. <Link href={settingsHref('trading-desk')}>Trade on</Link> is where it is switched.
+        The desk trades on paper until its own record is good enough, and then only once {data?.second_person === false ? 'the sign-off is approved' : 'a second person agrees'}. <Link href={settingsHref('trading-desk')}>Trade on</Link> is where it is switched.
       </PageHeader>
       {state.error && <ErrorNotice message={`Could not read where the desk stands: ${state.error}`} onRetry={() => void state.refresh()} />}
 
@@ -77,7 +77,7 @@ export function GoLiveView() {
               </>
             )}
           </Panel>
-          <SignOffs onDecided={() => void state.refresh()} />
+          <SignOffs secondPerson={data?.second_person !== false} onDecided={() => void state.refresh()} />
         </div>
         <Readiness />
       </div>

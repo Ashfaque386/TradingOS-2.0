@@ -56,7 +56,8 @@ Data is kept. Everyone is signed in again afterwards.
    F&O ban list and results calendar, 08:20 the F&O list.
 5. **Settings > F&O stocks** says a count and today's date; **Settings > NSE calendar** says it is up to date.
 6. **Settings > Risk limits.** The capital, the most a trade and a day may lose and the largest position are what you
-   mean them to be. A change needs a second person.
+   mean them to be. A change needs a second person, unless you run the app alone and have turned **Ask a second
+   person** off in **Settings > Security**.
 7. **Settings > Trading desk.** "Trade on" says **Paper**. Switch on **Run the trading day**, and **Trade the playbooks**
    if you want paper trades today. Off, setups are noted and nothing is traded.
 

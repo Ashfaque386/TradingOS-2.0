@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import { FoldedPanel, FormDialog, OutcomeLine, TextBox, useWork } from '@/features/settings/parts'
+import { useSettingsValues } from '@/features/settings/settings-values'
 import {
   type KillSwitchMode,
   type RiskLimitCatalogEntry,
@@ -21,14 +22,18 @@ import {
 } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
 import { momentShort } from '@/lib/format'
+import { needsSecondPerson } from '@/lib/operating-values'
 import { can } from '@/lib/permissions'
 import { limitProblem, limitText, typedNumber } from '@/lib/risk-limits'
 import { usePolling } from '@/lib/use-polling'
 
-/** The limits one person cannot change alone: asked for by one, agreed by another, then put in force. */
+/** The money limits. A change is asked for, agreed and put in force; the second step takes someone else,
+ * unless an administrator has turned that off in Settings > Security. Then one person does all three at
+ * once, and each is still recorded. */
 export function RiskLimits() {
   const { role } = useAuth()
   const canChange = can(role, 'POST /api/v1/risk-limits/stage')
+  const secondPerson = needsSecondPerson(useSettingsValues().values)
   const { refresh: refreshFrame } = useConsoleState()
   const { data, error, refresh } = usePolling(
     async () => {
@@ -49,7 +54,7 @@ export function RiskLimits() {
 
   return (
     <>
-      <Panel title="What is in force" note="Changing one takes two people: one asks, someone else agrees.">
+      <Panel title="What is in force" note={secondPerson ? 'Changing one takes two people: one asks, someone else agrees.' : 'You can change one on your own: asking a second person is off in Security.'}>
         <ul className="set-rows">
           {data.limits.map((limit) => (
             <li key={limit.name} className="set-row" data-testid={`limit-${limit.name}`}>
@@ -57,7 +62,7 @@ export function RiskLimits() {
                 <b>{limit.label}</b>
                 {!limit.enforced && <span className="tag tag-small">Not used yet</span>}
                 <p>{limit.description}</p>
-                {limit.applied && <small>Agreed by two people.</small>}
+                {limit.applied && <small>Changed from the app&rsquo;s own.</small>}
               </div>
               <div className="set-row-control">
                 <strong className="set-figure">{limitText(limit.effective, limit.unit)}</strong>
@@ -71,7 +76,7 @@ export function RiskLimits() {
       {waiting.length > 0 && (
         <Panel title="Waiting">
           <ul className="set-rows">
-            {waiting.map((change) => <Change key={change.id} change={change} limit={limitOf(change)} canChange={canChange} onChanged={refreshAll} />)}
+            {waiting.map((change) => <Change key={change.id} change={change} limit={limitOf(change)} canChange={canChange} secondPerson={secondPerson} onChanged={refreshAll} />)}
           </ul>
         </Panel>
       )}
@@ -82,42 +87,51 @@ export function RiskLimits() {
         ) : (
           <ScrollBox label="Past changes to the limits">
             <ul className="set-rows">
-              {settled.map((change) => <Change key={change.id} change={change} limit={limitOf(change)} canChange={canChange} onChanged={refreshAll} />)}
+              {settled.map((change) => <Change key={change.id} change={change} limit={limitOf(change)} canChange={canChange} secondPerson={secondPerson} onChanged={refreshAll} />)}
             </ul>
           </ScrollBox>
         )}
       </Panel>
 
       {canChange && <Drill onRun={refreshFrame} />}
-      {changing && <AskForChange limit={changing} onClose={() => setChanging(null)} onAsked={refreshAll} />}
+      {changing && <AskForChange limit={changing} secondPerson={secondPerson} onClose={() => setChanging(null)} onAsked={refreshAll} />}
     </>
   )
 }
 
-/** What one person asks for. Nothing changes until someone else agrees and it is put in force. */
-function AskForChange({ limit, onClose, onAsked }: { limit: RiskLimitCatalogEntry; onClose: () => void; onAsked: () => Promise<void> }) {
+/** What one person asks for. With a second person asked, nothing changes until they agree and it is put in
+ * force; without, it is agreed and put in force at once. If that stops half way, the rest waits in the list. */
+function AskForChange({ limit, secondPerson, onClose, onAsked }: { limit: RiskLimitCatalogEntry; secondPerson: boolean; onClose: () => void; onAsked: () => Promise<void> }) {
   const [text, setText] = useState('')
   const [reason, setReason] = useState('')
   const value = typedNumber(text)
+  const now = `It is ${limitText(limit.effective, limit.unit)} now.`
 
   return (
     <FormDialog
       title={`Change ${limit.label.toLowerCase()}`}
-      description={`It is ${limitText(limit.effective, limit.unit)} now. It stays so until a second person agrees and the change is put in force.`}
+      description={secondPerson ? `${now} It stays so until a second person agrees and the change is put in force.` : `${now} The new limit is in force as soon as you save it.`}
       problem={limitProblem(limit, value)}
-      confirmLabel="Ask for it"
-      busyLabel="Asking…"
-      failure="That was not asked for."
+      confirmLabel={secondPerson ? 'Ask for it' : 'Put in force'}
+      busyLabel={secondPerson ? 'Asking…' : 'Saving…'}
+      failure={secondPerson ? 'That was not asked for.' : 'It was not put in force.'}
       onSubmit={async () => {
-        await stageRiskLimitChange(limit.name, value!, reason.trim() || undefined)
-        await onAsked()
+        const change = await stageRiskLimitChange(limit.name, value!, reason.trim() || undefined)
+        try {
+          if (!secondPerson) {
+            await confirmRiskLimitChange(change.id)
+            await applyRiskLimitChange(change.id)
+          }
+        } finally {
+          await onAsked()
+        }
       }}
       onClose={onClose}
     >
       {(busy) => (
         <>
           <TextBox label={`New limit${limit.unit ? ` (${limit.unit})` : ''}`} value={text} onChange={setText} disabled={busy} hint={`Allowed: ${limitText(limit.minimum, limit.unit)} to ${limitText(limit.maximum, limit.unit)}.`} />
-          <TextBox label="Reason" value={reason} onChange={setReason} disabled={busy} hint="Kept with the change, for whoever has to agree." />
+          <TextBox label="Reason" value={reason} onChange={setReason} disabled={busy} hint={secondPerson ? 'Kept with the change, for whoever has to agree.' : 'Kept with the change.'} />
         </>
       )}
     </FormDialog>
@@ -125,13 +139,13 @@ function AskForChange({ limit, onClose, onAsked }: { limit: RiskLimitCatalogEntr
 }
 
 const STATE: Record<string, { tag: string; tone: string }> = {
-  staged: { tag: 'Needs a second person', tone: 'tag-warn' },
+  staged: { tag: 'Not agreed yet', tone: 'tag-warn' },
   confirmed: { tag: 'Agreed, not in force yet', tone: 'tag-accent' },
   applied: { tag: 'In force', tone: 'tag-up' },
   rejected: { tag: 'Turned down', tone: '' },
 }
 
-function Change({ change, limit, canChange, onChanged }: { change: RiskLimitChange; limit: RiskLimitCatalogEntry | undefined; canChange: boolean; onChanged: () => Promise<void> }) {
+function Change({ change, limit, canChange, secondPerson, onChanged }: { change: RiskLimitChange; limit: RiskLimitCatalogEntry | undefined; canChange: boolean; secondPerson: boolean; onChanged: () => Promise<void> }) {
   const { user } = useAuth()
   const [rejecting, setRejecting] = useState(false)
   const { busy, outcome, run } = useWork()
@@ -163,8 +177,8 @@ function Change({ change, limit, canChange, onChanged }: { change: RiskLimitChan
       </div>
       {canChange && open && (
         <div className="set-row-control">
-          {change.status === 'staged' && !mine && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(() => confirmRiskLimitChange(change.id), 'That was not agreed.')}>Agree</button>}
-          {change.status === 'staged' && mine && <small>Someone else has to agree</small>}
+          {change.status === 'staged' && (!mine || !secondPerson) && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(() => confirmRiskLimitChange(change.id), 'That was not agreed.')}>Agree</button>}
+          {change.status === 'staged' && mine && secondPerson && <small>Someone else has to agree</small>}
           {change.status === 'confirmed' && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(() => applyRiskLimitChange(change.id), 'It was not put in force.')}>Put in force</button>}
           <button type="button" className="btn" disabled={busy} onClick={() => setRejecting(true)}>{mine ? 'Take it back' : 'Turn down'}</button>
         </div>

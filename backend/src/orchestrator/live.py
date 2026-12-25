@@ -50,8 +50,9 @@ from src.audit.service import write_audit_entry
 from src.brokers.base import BrokerAdapter, OrderRequest, OrderSide, OrderType
 from src.core.config import get_settings
 from src.engine.paper_trading.quote_guard import exchange_stamp_problem
-from src.engine.risk.compliance import ExchangeCircuitLimits, ReferenceTableRegulatoryDataProvider
+from src.engine.risk.compliance import ExchangeCircuitLimits
 from src.models.orchestrator_live_order import OrchestratorLiveOrder
+from src.orchestrator.house_limit import regulatory_provider
 
 logger = structlog.get_logger(__name__)
 
@@ -64,7 +65,6 @@ VAGUE = frozenset(
     {"Y", "YES", "OK", "OKAY", "APPROVE", "APPROVED", "CONFIRM", "GO", "SEND", "SURE", "DO IT",
      "YES TO ALL", "APPROVE ALL", "ALL", "YES ALL"}
 )  # fmt: skip
-_REGULATORY = ReferenceTableRegulatoryDataProvider()
 AdapterFactory = Callable[[], BrokerAdapter | None]
 
 
@@ -372,7 +372,7 @@ async def submit(
                 # An exit closes the whole trade: nothing is left open for the position limit.
                 proposed_position_value=price * ticket.quantity if entry else 0.0,
                 portfolio_value=settings.orchestrator_capital,
-                regulatory_provider=_REGULATORY,
+                regulatory_provider=regulatory_provider(),
                 exchange_limits=limits,
                 stop_loss_exit=not entry and ticket.plan.get("reason") == "stop",
             )

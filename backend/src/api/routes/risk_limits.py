@@ -1,11 +1,14 @@
 """Dual-control risk-limit API (Build Spec §8.5): stage -> confirm (by a
-different, sufficiently-privileged user) -> apply. This is the only HTTP
+different, sufficiently-privileged user, unless an administrator has turned
+"Ask a second person" off in Settings > Security) -> apply. Each step is
+written to the audit log. This is the only HTTP
 surface that can change a value backing `infra.riskThresholdRefs`
 (src.gateway.schema) -- the config file loader itself has no write path for
 these values at all.
 """
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -32,6 +35,7 @@ from src.orchestration.risk_limits import (
     SelfConfirmationNotAllowedError,
     apply_risk_limit_change,
     confirm_risk_limit_change,
+    get_effective_risk_limit,
     reject_risk_limit_change,
     stage_risk_limit_change,
 )
@@ -52,6 +56,21 @@ register_policy("POST", "/api/v1/risk-limits/{change_id}/reject", roles=_OPERATO
 register_policy("GET", "/api/v1/risk-limits", roles=list(Role))
 register_policy("GET", "/api/v1/risk-limits/changes", roles=list(Role))
 register_policy("GET", "/api/v1/risk-limits/catalog", roles=list(Role))
+
+
+async def _audit(
+    db: AsyncSession, user: User, action: str, change: RiskLimitChangeRequest, **more: Any
+) -> None:
+    await write_audit_entry(
+        db,
+        actor=user.email,
+        action=f"risk_limit.{action}",
+        entity_type="risk-limit",
+        entity_id=change.limit_name,
+        details={"change_id": str(change.id), "proposed_value": change.proposed_value, **more},
+    )
+    await db.commit()
+    await db.refresh(change)
 
 
 async def _labels(db: AsyncSession, changes: list[RiskLimitChangeRequest]) -> dict[str, str]:
@@ -126,6 +145,7 @@ async def stage_risk_limit_change_endpoint(
         reason=body.reason,
         staged_by=str(current_user.id),
     )
+    await _audit(db, current_user, "change_asked", change, reason=body.reason)
     return _to_response(change, await _labels(db, [change]))
 
 
@@ -143,6 +163,8 @@ async def confirm_risk_limit_change_endpoint(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except SelfConfirmationNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    same = change.staged_by == str(current_user.id)
+    await _audit(db, current_user, "change_agreed", change, same_person_asked=same)
     return _to_response(change, await _labels(db, [change]))
 
 
@@ -152,12 +174,16 @@ async def apply_risk_limit_change_endpoint(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role),
 ) -> RiskLimitChangeResponse:
+    asked = await db.get(RiskLimitChangeRequest, change_id)
+    spec = limit_spec(asked.limit_name) if asked is not None else None
+    was = await get_effective_risk_limit(db, spec.name, spec.default) if spec is not None else None
     try:
         change = await apply_risk_limit_change(db, change_id, applied_by=str(current_user.id))
     except NoSuchRiskLimitChangeError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except RiskLimitChangeNotConfirmedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _audit(db, current_user, "change_applied", change, was=was)
     return _to_response(change, await _labels(db, [change]))
 
 
@@ -177,19 +203,7 @@ async def reject_risk_limit_change_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except RiskLimitChangeNotRejectableError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    await write_audit_entry(
-        db,
-        actor=current_user.email,
-        action="risk_limit.change_rejected",
-        entity_type="risk-limit",
-        entity_id=change.limit_name,
-        details={
-            "change_id": str(change.id),
-            "proposed_value": change.proposed_value,
-            "reason": reason,
-        },
-    )
-    await db.commit()
+    await _audit(db, current_user, "change_rejected", change, reason=reason)
     return _to_response(change, await _labels(db, [change]))
 
 

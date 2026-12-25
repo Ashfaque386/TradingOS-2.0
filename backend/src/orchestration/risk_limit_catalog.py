@@ -8,10 +8,19 @@ list and the engine's reads cannot drift apart.
 
 from dataclasses import dataclass
 
-__all__ = ["MAX_DRAWDOWN_LIMIT", "RISK_LIMIT_CATALOG", "RiskLimitSpec", "limit_spec"]
+__all__ = [
+    "MAX_DRAWDOWN_LIMIT",
+    "MAX_POSITION_CEILING_PCT",
+    "RISK_LIMIT_CATALOG",
+    "RiskLimitSpec",
+    "limit_spec",
+]
 
 MAX_DRAWDOWN_LIMIT = "max_drawdown_pct"
 WS_LATENCY_LIMIT = "ws_latency_ms"
+# The largest position that can be approved, and the most the risk gate ever lets through
+# (src.orchestrator.house_limit): the operator's ceiling, 25 December 2026.
+MAX_POSITION_CEILING_PCT = 25.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +101,7 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         unit="%",
         default=10.0,
         minimum=1.0,
-        maximum=100.0,
+        maximum=MAX_POSITION_CEILING_PCT,
         enforced=True,
         setting="orchestrator_max_position_pct",
     ),

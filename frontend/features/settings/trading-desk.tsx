@@ -10,7 +10,7 @@ export function TradingDesk() {
       page="trading-desk"
       after={{
         'Paper or live': (
-          <>Live is refused until the desk&rsquo;s own record is good enough and a second person has agreed. <Link className="more-link" href="/system/go-live">See where that stands</Link></>
+          <>Live is refused until the desk&rsquo;s own record is good enough and the sign-off is approved. <Link className="more-link" href="/system/go-live">See where that stands</Link></>
         ),
       }}
     />

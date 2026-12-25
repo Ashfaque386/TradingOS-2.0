@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # it off.
     refresh_token_reuse_grace_seconds: int = 30
 
+    # Whether a risk limit's change and the go-live sign-off need someone other than the person who
+    # asked. On unless an administrator turns it off (Settings > Security): an operator on their own
+    # has nobody else to ask. Off, the same person may take both steps; each is still recorded.
+    second_person: Literal["on", "off"] = "on"
+
     # Sign-in (Phase 8). A wrong password is counted against the account, not only the address it
     # came from: `login_max_failed_attempts` failures within `login_failure_window_minutes` lock
     # that account for `login_lockout_minutes` (an administrator can unlock it sooner).

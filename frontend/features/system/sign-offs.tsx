@@ -26,9 +26,9 @@ export function describeApproval(approval: ApprovalRequestDto): string {
   return `${subject}: ${what}`
 }
 
-/** What waits for a second person, and everything they have decided: what it was for, who asked, who
+/** What waits for a decision, and everything decided before: what it was for, who asked, who
  * decided, when, and why. A decided request moves from the first to the second as it is made. */
-export function SignOffs({ onDecided }: { onDecided?: () => void }) {
+export function SignOffs({ secondPerson, onDecided }: { secondPerson: boolean; onDecided?: () => void }) {
   const { role } = useAuth()
   const canDecide = can(role, 'POST /api/v1/approvals/{approval_id}/decide')
   const [live, setLive] = useState<SignoffSnapshot | null>(null)
@@ -43,7 +43,7 @@ export function SignOffs({ onDecided }: { onDecided?: () => void }) {
 
   return (
     <>
-      <Panel title="Waiting for a decision" note={canDecide ? 'A second person decides: not the one who asked.' : 'You can see what waits; an administrator or a risk manager decides.'}>
+      <Panel title="Waiting for a decision" note={canDecide ? (secondPerson ? 'A second person decides: not the one who asked.' : 'Whoever asked may decide too: asking a second person is off in Settings.') : 'You can see what waits; an administrator or a risk manager decides.'}>
         {all.error && <ErrorNotice message={`Could not load the sign-offs: ${all.error}`} onRetry={() => void all.refresh()} />}
         {waiting.length === 0 ? <Empty>Nothing is waiting.</Empty> : (
           <ul className="skill-list">

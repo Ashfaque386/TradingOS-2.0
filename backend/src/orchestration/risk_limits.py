@@ -1,5 +1,6 @@
 """Dual-control risk-limit mutation (Build Spec §8.5): stage -> confirm (by
-a *different* user) -> apply. This is now the only way a value backing
+a *different* user, while Settings > Security > "Ask a second person" is on,
+as it is until an administrator turns it off) -> apply. This is now the only way a value backing
 `infra.riskThresholdRefs` (src.gateway.schema.RiskThresholdRefs) actually
 changes -- the config file only ever points at these values, never sets
 them (see that module's docstring).
@@ -103,7 +104,7 @@ async def confirm_risk_limit_change(
         raise NoSuchRiskLimitChangeError(change_id)
     if change.status != RiskLimitChangeStatus.STAGED:
         raise RiskLimitChangeNotStagedError(change_id, change.status)
-    if confirmed_by == change.staged_by:
+    if confirmed_by == change.staged_by and get_settings().second_person == "on":
         raise SelfConfirmationNotAllowedError(change_id, confirmed_by)
 
     change.status = RiskLimitChangeStatus.CONFIRMED

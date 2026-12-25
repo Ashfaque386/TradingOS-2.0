@@ -86,7 +86,7 @@ def test_the_variants_change_one_setting_at_a_time():
 
 
 def test_the_position_cap_is_reported_but_never_picked_nor_proposed():
-    """A two-person risk limit: one approval must not change it, however well it does."""
+    """A risk limit has its own approval: one approval must not change it, however well it does."""
     by_name = {v.name: v for v in research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1,
                                                       "min_edge": 0.0})}  # fmt: skip
     overall = {"current": {"avg_r": 0.1}, "position cap 25%": {"avg_r": 0.4}}

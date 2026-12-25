@@ -503,6 +503,7 @@ async def go_live_readiness(
         }
     )  # fmt: skip
     body["live_allowed"] = not await go_live.live_refused(db)
+    body["second_person"] = get_settings().second_person == "on"
     return body
 
 
@@ -512,7 +513,7 @@ async def request_go_live_sign_off(
     user: User = Depends(require_role),
 ) -> dict[str, Any]:
     """Asks for the go-live sign-off, when the gate passes. Another administrator or risk manager
-    approves it on System > Go live."""
+    approves it on System > Go live, or the same one while "Ask a second person" is off."""
     from src.orchestrator import go_live
 
     try:

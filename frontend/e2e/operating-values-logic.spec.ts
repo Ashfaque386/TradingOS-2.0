@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import type { OperatingValue } from '../lib/api'
 import { holidayDraftProblem, sessionDraftProblem } from '../lib/holiday-settings'
-import { askFirst, choiceLabel, formatValue, inputText, isOnOff, limitsText, parseInput, unitWord, valuesMatching, valuesOn } from '../lib/operating-values'
+import { askFirst, choiceLabel, formatValue, inputText, isOnOff, limitsText, needsSecondPerson, parseInput, unitWord, valuesMatching, valuesOn } from '../lib/operating-values'
 
 // The values on the Settings pages, and the dates typed into its NSE calendar: how a value reads, what a
 // typed input becomes, and what is refused before asking the server (src/core/operator_settings.py and
@@ -130,6 +130,9 @@ test('only the changes that cannot be taken back quietly ask first', () => {
   expect(askFirst(mode, 'live')?.confirmLabel).toBe('Trade live')
   expect(askFirst(day, 'off')?.description).toContain('nothing closes an open trade')
   expect(askFirst(entry({ key: 'orchestrator_live_autonomy' }), 'on')?.title).toBe('Send live trades without asking')
+  const second = entry({ key: 'second_person' })
+  expect(askFirst(second, 'off')?.description).toContain('with nobody else checking')
+  expect(askFirst(second, 'on')).toBeNull()
   for (const [one, value] of [[mode, 'paper'], [mode, 'dry_run'], [day, 'on'], [most, 12]] as const) expect(askFirst(one, value), one.key).toBeNull()
 })
 
@@ -154,4 +157,10 @@ test.describe('a holiday typed into Settings', () => {
     // Whether the day is a trading day, and overlaps with other sessions, are the server's to say.
     expect(sessionDraftProblem('2027-06-15', '09:30', '10:00', 'DR session')).toBeNull()
   })
+})
+
+test('a second person is asked unless that was turned off, and while it is not known', () => {
+  expect(needsSecondPerson([{ key: 'second_person', value: 'on' }])).toBe(true)
+  expect(needsSecondPerson([{ key: 'second_person', value: 'off' }])).toBe(false)
+  for (const unknown of [null, undefined, [], [{ key: 'orchestrator', value: 'off' }]]) expect(needsSecondPerson(unknown)).toBe(true)
 })

@@ -341,6 +341,27 @@ async def test_no_broker_a_stale_quote_or_the_kill_switch_refuse_it(db_session_f
     assert "the live kill switch is tripped" in refused.reason and broker.placed == []
 
 
+async def test_the_approved_largest_position_holds_right_before_the_broker(
+    db_session_factory, live_mode, monkeypatch
+):
+    """A ticket sized to an approved 20% passes; one approved before the limit came back down to 10%
+    is judged by the limit in force when it is sent."""
+    monkeypatch.setattr(live_mode, "orchestrator_max_position_pct", 20.0)
+    broker = FakeBroker()
+    ticket = await _approved(db_session_factory, broker)
+    assert ticket.quantity * broker.price > live_mode.orchestrator_capital * 0.10
+    monkeypatch.setattr(live_mode, "orchestrator_max_position_pct", 10.0)
+    refused = await live.submit(db_session_factory, ticket.id, broker)
+    assert refused.status == "failed" and broker.placed == []
+    assert "house single-position limit 10.00%" in refused.reason
+    async with db_session_factory() as db:
+        await db.execute(update(OrchestratorLiveOrder).values(status="approved", reason=None))
+        await db.commit()
+    monkeypatch.setattr(live_mode, "orchestrator_max_position_pct", 20.0)
+    sent = await live.submit(db_session_factory, ticket.id, broker)
+    assert (sent.status, broker.placed[0].quantity) == ("submitted", ticket.quantity)
+
+
 async def test_a_changed_ticket_or_a_broker_refusal_is_not_sent(db_session_factory, live_mode):
     broker = FakeBroker()
     ticket = await _approved(db_session_factory, broker)

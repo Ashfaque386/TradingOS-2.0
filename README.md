@@ -31,10 +31,10 @@ How the trading day runs, step by step: [docs/architecture/orchestrator.md](docs
 - **Real prices or none.** With no broker connected, or a stale quote, it says so and does not trade. It never
   makes a price up (`PAPER_TRADING_SYNTHETIC=true` is for demos and tests only).
 - **A gate before live.** "Live" is refused until the app's own record passes: 30 closed paper trades, 21 days,
-  a win rate near the research's, ten clean dry-run days, and a second person's sign-off. Each live entry then
-  waits for a yes that names it.
-- **Checks above the agents.** The kill switches, the compliance check, the money limits (two people to change
-  one) and the correlation limit are plain code, run before every order.
+  a win rate near the research's, ten clean dry-run days, and a second person's sign-off (yours, if you run it
+  alone and have said so in Settings). Each live entry then waits for a yes that names it.
+- **Checks above the agents.** The kill switches, the compliance check, the money limits and the correlation limit are
+  plain code, run before every order.
 - **An audit log** nobody can rewrite: each entry is chained to the one before, with a separate archive.
 
 ## Running it

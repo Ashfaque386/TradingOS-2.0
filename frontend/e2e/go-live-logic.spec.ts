@@ -8,7 +8,7 @@ const state: GoLiveState = {
   eligible: false, checks: { min_trades: true, min_calendar_days: false, clean_shadow_streak: false, win_rate_divergence: true },
   reasons: [], trades: 31, calendar_days: 12, clean_dry_run_days: 3, win_rate: 0.45, research_win_rate: 0.5,
   excluded_modelled: 4, first_trade_day: '2026-12-03', dry_run_days: 3, dry_run_failed_days: 0, notes: [],
-  sign_off: null, live_allowed: false,
+  sign_off: null, live_allowed: false, second_person: true,
 }
 
 test('each check says where it stands and against what', () => {
@@ -35,6 +35,8 @@ test('the page opens with the answer: what is missing, who has to agree, or that
   const signOff = (over: object) => ({ ...ready, sign_off: { status: 'pending', problem: null, ...over } }) as unknown as GoLiveState
   expect(goLiveAnswer(ready)).toBe('Its record is good enough; the sign-off has not been asked for yet.')
   expect(goLiveAnswer(signOff({}))).toBe('Its record is good enough; a second person has still to approve it.')
+  // an operator who runs the app alone approves it themselves
+  expect(goLiveAnswer({ ...signOff({}), second_person: false })).toBe('Its record is good enough; the sign-off has still to be approved.')
   expect(goLiveAnswer(signOff({ status: 'approved', problem: 'the sign-off is 31 days old' }))).toBe('Its record is good enough, but the sign-off is 31 days old.')
   expect(goLiveAnswer({ ...ready, live_allowed: true })).toBe('Its record is good enough and the sign-off is approved.')
   // a request that is waiting does not make a poor record good

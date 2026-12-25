@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from src.core.config import get_settings
 from src.models.risk_limit import RiskLimit
 from src.orchestration.risk_limits import (
     NoSuchRiskLimitChangeError,
@@ -60,6 +61,31 @@ async def test_self_confirmation_is_rejected(db_session_factory):
     async with db_session_factory() as db:
         with pytest.raises(SelfConfirmationNotAllowedError):
             await confirm_risk_limit_change(db, change.id, confirmed_by="user-a")
+
+
+async def test_one_person_may_do_both_while_asking_a_second_person_is_off(
+    db_session_factory, monkeypatch
+):
+    """Settings > Security > "Ask a second person", for an operator who runs the app alone. Every
+    step is still taken and still names who took it; turned on again, the next one is refused."""
+    monkeypatch.setattr(get_settings(), "second_person", "off")
+    async with db_session_factory() as db:
+        change = await stage_risk_limit_change(
+            db, limit_name="max_drawdown_pct", proposed_value=9.0, staged_by="user-a"
+        )
+        with pytest.raises(RiskLimitChangeNotConfirmedError):  # no step may be left out
+            await apply_risk_limit_change(db, change.id, applied_by="user-a")
+        confirmed = await confirm_risk_limit_change(db, change.id, confirmed_by="user-a")
+        assert (confirmed.status, confirmed.confirmed_by) == ("confirmed", "user-a")
+        await apply_risk_limit_change(db, change.id, applied_by="user-a")
+        assert await get_effective_risk_limit(db, "max_drawdown_pct", 15.0) == 9.0
+
+        monkeypatch.setattr(get_settings(), "second_person", "on")
+        again = await stage_risk_limit_change(
+            db, limit_name="max_drawdown_pct", proposed_value=20.0, staged_by="user-a"
+        )
+        with pytest.raises(SelfConfirmationNotAllowedError):
+            await confirm_risk_limit_change(db, again.id, confirmed_by="user-a")
 
 
 async def test_apply_before_confirm_is_rejected(db_session_factory):
@@ -309,8 +335,6 @@ async def test_rejecting_a_change_that_does_not_exist_names_it(db_session_factor
 
 @pytest.fixture
 def money(monkeypatch):
-    from src.core.config import get_settings
-
     s = get_settings()
     for name, value in (
         ("orchestrator_capital", 500_000.0),

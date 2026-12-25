@@ -219,6 +219,8 @@ export interface GoLiveState {
   notes: string[]
   sign_off: { id: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string | null; decided_at: string | null; problem: string | null } | null
   live_allowed: boolean
+  /** Whether the sign-off needs someone other than the person who asked (Settings > Security). */
+  second_person: boolean
 }
 export const getGoLive = () => apiGet<GoLiveState>('/api/v1/orchestrator/go-live')
 export const requestGoLiveSignOff = () => apiPost<{ id: string; status: string; reason: string }>('/api/v1/orchestrator/go-live/sign-off', {})

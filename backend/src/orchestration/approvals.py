@@ -1,8 +1,8 @@
 """ApprovalRequest lifecycle (Build Spec §7.3): a sign-off a person asks for and another decides.
 `subject_type`/`subject_id`/`transition_type` are free-form strings the caller defines; today the
 one caller is the orchestrator's go-live sign-off (src.orchestrator.go_live), which also judges
-whether a decided request still allows live mode (the latest one only, not approved by the person
-who asked, not too old).
+whether a decided request still allows live mode (the latest one only, not too old, and not
+approved by the person who asked while "Ask a second person" is on).
 
 Until December 2026 this module also answered "was this transition ever approved?" for the older
 pipeline's strategy promotions (src.orchestration.transitions); that pipeline was retired, and an

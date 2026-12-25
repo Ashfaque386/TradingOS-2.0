@@ -86,7 +86,7 @@ async def set_operating_value(
     except ops.OperatingValueRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if key == "orchestrator_mode" and value == "live":
-        # live only on the go-live gate's evidence and a second person's sign-off
+        # live only on the go-live gate's evidence and an approved sign-off
         from src.orchestrator.go_live import live_refused
 
         refused = await live_refused(db)

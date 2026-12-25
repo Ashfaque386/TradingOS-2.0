@@ -37,7 +37,7 @@ export function goLiveAnswer(s: GoLiveState): string {
   const left = goLiveRows(s).filter((row) => !row.pass).length
   if (left === 4) return 'None of the four things it needs is done.'
   if (left > 0) return `${left} of the four things it needs ${left === 1 ? 'is' : 'are'} still missing.`
-  if (s.sign_off?.status === 'pending') return 'Its record is good enough; a second person has still to approve it.'
+  if (s.sign_off?.status === 'pending') return s.second_person ? 'Its record is good enough; a second person has still to approve it.' : 'Its record is good enough; the sign-off has still to be approved.'
   if (s.sign_off?.problem) return `Its record is good enough, but ${s.sign_off.problem.replace(/\.?$/, '.')}`
   return 'Its record is good enough; the sign-off has not been asked for yet.'
 }

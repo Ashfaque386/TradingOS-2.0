@@ -71,7 +71,7 @@ WORDS = {
     "skip_playbook": "playbook left out",
     "max_position_pct": "position cap",
 }
-# Tried for the report, never proposed: the position cap is a two-person risk limit
+# Tried for the report, never proposed: the position cap is a risk limit
 # (src.orchestration.risk_limit_catalog), changed in Settings > Risk limits, not by one approval.
 INFO_ONLY_POSITION_PCT = 25.0
 _lock = asyncio.Lock()
@@ -361,8 +361,8 @@ def info_only_words(overall: Mapping[str, Any], by_name: Mapping[str, Variant]) 
             continue
         out += (
             f" The {name} did {mine:+.2f}R a trade against {now:+.2f}R: the "
-            f"{WORDS.get(v.key or '', v.key)} is a two-person risk limit, so it is not proposed "
-            "here; it can be asked for in Settings > Risk limits."
+            f"{WORDS.get(v.key or '', v.key)} is a risk limit, so it is not proposed "
+            "here; it is changed in Settings > Risk limits."
         )
     return out
 

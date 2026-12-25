@@ -491,6 +491,16 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
     ),
     # ---- Safety ----
     OperatingValue(
+        "second_person",
+        "security",
+        "Approvals",
+        "Ask a second person",
+        "Changing a risk limit, and going live, then needs someone other than the person who "
+        "asked. Turn it off if you run the app alone.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
         "login_max_failed_attempts",
         "security",
         "Sign-in",

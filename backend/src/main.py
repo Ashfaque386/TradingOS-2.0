@@ -88,7 +88,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             logger.info("operator_settings.applied", keys=applied_values)
     except Exception:  # noqa: BLE001 - the defaults apply instead
         logger.exception("operator_settings.not_applied")
-    try:  # the orchestrator's money limits, changed under two-person control (risk limits)
+    try:  # the orchestrator's money limits, changed in Settings > Risk limits
         from src.orchestration.risk_limits import apply_stored_limits
 
         async with AsyncSessionLocal() as limits_db:

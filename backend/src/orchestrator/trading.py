@@ -51,9 +51,9 @@ from src.engine.backtest.friction import compute_leg_costs
 from src.engine.daytrade import budget, exit_plan, risk_budget, timemachine
 from src.engine.daytrade import derivatives as dv
 from src.engine.daytrade.market import NSE, NSE_FLAT_BY, Bar, aggregate, clock12
-from src.engine.risk.compliance import ReferenceTableRegulatoryDataProvider
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.orchestrator import instruments as ins
+from src.orchestrator.house_limit import regulatory_provider
 from src.orchestrator.playbooks import LABELS, Signal
 from src.orchestrator.sources import HISTORY_SESSIONS, IST
 
@@ -70,7 +70,6 @@ SIGNAL_AGENT = {
     "ob_retest": "screener-agent",
     "sweep_reversal": "screener-agent",
 }
-_REGULATORY = ReferenceTableRegulatoryDataProvider()
 LIST_NAMES = {"fno_ban": "F&O ban list", "results": "results calendar"}
 
 
@@ -1179,7 +1178,7 @@ class Trader:
                         position_value if position_value is not None else price * quantity
                     ),
                     portfolio_value=capital,
-                    regulatory_provider=_REGULATORY,
+                    regulatory_provider=regulatory_provider(),
                     option_legs=option_legs,
                     stop_loss_exit=stop_exit,
                     recent_returns=recent_returns,

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.schemas import ApprovalRequestResponse, DecideApprovalRequest
+from src.audit.service import write_audit_entry
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
@@ -90,4 +91,18 @@ async def decide_approval_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Approval request not found or already decided",
         )
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="approval.approved" if body.approve else "approval.rejected",
+        entity_type="approval_request",
+        entity_id=str(decided.id),
+        details={
+            "for": decided.transition_type,
+            "reason": body.reason,
+            "same_person_asked": decided.requested_by == str(current_user.id),
+        },
+    )
+    await db.commit()
+    await db.refresh(decided)
     return (await _labelled(db, [decided]))[0]

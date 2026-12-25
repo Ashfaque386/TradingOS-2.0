@@ -1,5 +1,5 @@
 """The go-live gate for the orchestrator (one pipeline, stage B): live mode only on evidence, and
-only with a second person's sign-off.
+only with a sign-off, a second person's unless an administrator has turned that off.
 
 The evidence is the orchestrator's own record, judged by the same gate the older strategy pipeline
 used (src.engine.risk.go_live_gate, unchanged, its thresholds too):
@@ -18,8 +18,10 @@ used (src.engine.risk.go_live_gate, unchanged, its thresholds too):
 
 Setting "Trade on" to live (src.api.routes.operator_settings) is refused with the gate's reasons
 until it passes, and then until an administrator or a risk manager other than the person who asked
-approves the sign-off (an ApprovalRequest, on System > Go live). A sign-off is good for
-seven days. Nothing here is cached: every answer is worked out from the records.
+approves the sign-off (an ApprovalRequest, on System > Go live). With Settings > Security > "Ask a
+second person" off, the person who asked may approve it too; turned on again, such a sign-off stops
+counting at once. A sign-off is good for seven days. Nothing here is cached: every answer is worked
+out from the records.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import get_settings
 from src.engine.risk.go_live_gate import (
     GoLiveReadinessInput,
     GoLiveReadinessResult,
@@ -183,7 +186,8 @@ def sign_off_problem(request: ApprovalRequest | None, now: datetime) -> str | No
         return "the go-live sign-off is waiting for an administrator or a risk manager"
     if request.status == ApprovalStatus.REJECTED:
         return "the last go-live sign-off was rejected"
-    if request.decided_by is not None and request.decided_by == request.requested_by:
+    same_person = request.decided_by is not None and request.decided_by == request.requested_by
+    if same_person and get_settings().second_person == "on":
         return "the go-live sign-off was approved by the person who asked for it"
     decided = request.decided_at
     if decided is None or now - decided > timedelta(days=SIGN_OFF_DAYS):
