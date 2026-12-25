@@ -10,7 +10,7 @@ from src.models.base import Base
 
 
 class JournalEntry(Base):
-    """A trade the operator writes down in Screener > Journal: what was bought or sold, when, at
+    """A trade the operator writes down in Trades > My trades: what was bought or sold, when, at
     what price, and why (src.orchestration.screener_journal). Entered by a person, never by the
     system: no order is placed or read from here, and the trading layer never reads this table.
 

@@ -17,10 +17,9 @@ import {
 } from '../lib/indicator-params'
 import { defaultPeriod, periodProblem, reportsFor } from '../lib/investor-report-period'
 import { parseInline, parseMarkdown, reportFilename } from '../lib/markdown'
-import { decisionWords, money, netOfCosts } from '../lib/portfolio-view'
 import type { HolidayEntry } from '../lib/api'
 
-// What the Data, Investor Reports and Portfolio pages decide, with no browser and no backend:
+// What the Data and Reports pages decide, with no browser and no backend:
 // each case states the answer worked out by hand.
 
 test.describe('the indicator parameters', () => {
@@ -377,28 +376,5 @@ test.describe('which periods an investor report may be asked for', () => {
     ]
     expect(reportsFor(reports, '2026-10-19', '2026-10-25', 'weekly').map((r) => r.id)).toEqual(['a'])
     expect(reportsFor(reports, '2026-10-26', '2026-11-01', 'weekly')).toEqual([])
-  })
-})
-
-test.describe('the Portfolio page\'s figures and decisions', () => {
-  test('amounts are grouped the Indian way', () => {
-    expect(money(1234567.5)).toBe('12,34,567.5')
-    expect(money(-1200)).toBe('-1,200')
-    expect(money(0)).toBe('0')
-    expect(money(12.346)).toBe('12.35')
-  })
-
-  test('the net is the gross less the costs, to the paisa', () => {
-    expect(netOfCosts(100.1, 0.3)).toBe(99.8)
-    expect(netOfCosts(-50, 2.5)).toBe(-52.5)
-    expect(netOfCosts(0.3, 0.1)).toBe(0.2)
-    expect(netOfCosts(0, 0)).toBe(0)
-  })
-
-  test('accepting and rejecting each say that nothing is traded, and what the button is called', () => {
-    expect(decisionWords('accept')).toMatchObject({ title: 'Accept this recommendation?', confirmLabel: 'Accept', busyLabel: 'Accepting…' })
-    expect(decisionWords('accept').description).toContain('Nothing is traded or rebalanced')
-    expect(decisionWords('reject')).toMatchObject({ title: 'Reject this recommendation?', confirmLabel: 'Reject', busyLabel: 'Rejecting…' })
-    expect(decisionWords('reject').description).toContain('cannot be reopened')
   })
 })

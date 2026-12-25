@@ -237,7 +237,7 @@ async def test_every_writer_role_adds_and_the_auditor_only_reads(client, headers
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"symbol": "NOTASTOCK"}, "NOTASTOCK is not a stock or index in the F&O universe."),
+        ({"symbol": "NOTASTOCK"}, "NOTASTOCK is not a stock or index on the F&O list."),
         (
             {"entered_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()},
             "The entry time is in the future.",
@@ -365,7 +365,7 @@ async def test_watching_a_stock_outside_the_universe_is_refused(client, headers)
         WATCH, json={"symbol": "NOTASTOCK"}, headers=headers[Role.SYSTEM_ADMINISTRATOR]
     )
     assert resp.status_code == 422
-    assert resp.json()["detail"] == "NOTASTOCK is not a stock or index in the F&O universe."
+    assert resp.json()["detail"] == "NOTASTOCK is not a stock or index on the F&O list."
 
 
 # ---- charges (gap P1; the estimate itself is checked in test_screener_journal_charges.py) ----

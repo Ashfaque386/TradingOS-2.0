@@ -23,8 +23,8 @@ export interface FeedRow {
 const ENTITY_LABELS: Record<string, string> = {
   'broker-credentials': 'Broker credentials',
   broker_credentials: 'Broker credentials',
-  'notification-channels': 'Notification channels',
-  notification_channel: 'Notification channels',
+  'notification-channels': 'Alert channels',
+  notification_channel: 'Alert channels',
   'paper-trading': 'Paper trading',
   paper_trading_subscription: 'Paper trading',
   'live-trading': 'Live trading',

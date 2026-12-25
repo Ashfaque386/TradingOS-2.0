@@ -4,7 +4,7 @@ After each minute's board, two kinds of alert go to the channels subscribed to `
 
 - **Entered the top N**: a stock that is now ranked N or better on the bullish or bearish board and
   was not on the minute before (N is the operating value `screener_alert_top_n`).
-- **Reached an order block**: a stock on the watchlist (Screener > Order Block Chart, "Watch")
+- **Reached an order block**: a stock on the watchlist (Markets > Stock, "Watch")
   whose price came back to one of its order blocks this minute (the block went from fresh to
   tested, or straight through it to mitigated).
 

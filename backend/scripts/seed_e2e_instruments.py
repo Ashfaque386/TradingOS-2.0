@@ -1,6 +1,6 @@
 """E2E test-fixture seeding: more instruments than one page of the console holds.
 
-e2e/paged-lists.spec.ts checks that Market Analysis searches the instrument master on the server (a
+e2e/paged-lists.spec.ts checks that Markets > Stock searches the instrument master on the server (a
 list of 50 with the total, narrowed by what is typed) and shows an underlying's option contracts a
 page at a time (100). So there are 130 equities, whose symbols share a prefix of their own, and 120
 option contracts on one underlying of its own. Both carry a random suffix, so a rerun against the

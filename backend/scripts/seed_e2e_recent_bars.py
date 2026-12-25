@@ -1,6 +1,6 @@
 """E2E test-fixture seeding: a share with recent daily bars in the data lake.
 
-e2e/analysis-pages.spec.ts changes the indicator periods on Market Analysis, which reads the last
+e2e/analysis-pages.spec.ts changes the indicator periods on Markets > Stock, which reads the last
 250 days of a share's bars up to today. The backtest spec's share (`seed_e2e_lake.py`) has bars from
 a fixed first day in 2025, which age out of that window, so this writes 80 weekday bars that end
 yesterday: enough for the 20-bar averages and the 26-bar MACD, and too few for a 90-bar one, which

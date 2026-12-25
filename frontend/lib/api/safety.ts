@@ -128,8 +128,6 @@ export type RiskLimitCatalogEntry = {
 export const listRiskLimitCatalog = () => apiGet<RiskLimitCatalogEntry[]>('/api/v1/risk-limits/catalog')
 export const rejectRiskLimitChange = (changeId: string, reason?: string) =>
   apiPost<RiskLimitChange>(`/api/v1/risk-limits/${changeId}/reject`, { reason })
-export type RiskLimit = { name: string; value: number }
-export const listRiskLimits = () => apiGet<RiskLimit[]>('/api/v1/risk-limits')
 export const listRiskLimitChanges = (statusFilter?: string) =>
   apiGet<RiskLimitChange[]>(`/api/v1/risk-limits/changes${statusFilter ? `?status_filter=${statusFilter}` : ''}`)
 export const stageRiskLimitChange = (limitName: string, proposedValue: number, reason?: string) =>

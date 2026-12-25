@@ -140,7 +140,7 @@ async def screener_symbol(
     if listed is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"{symbol} is not a stock in the F&O universe (Settings > F&O stocks).",
+            detail=f"{symbol} is not a stock on the F&O list (Settings > F&O stocks).",
         )
     detail, source = symbol_detail(symbol)
     if detail is None:

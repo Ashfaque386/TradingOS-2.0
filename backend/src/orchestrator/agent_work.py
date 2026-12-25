@@ -1,6 +1,6 @@
 """The roster agents' work outside the trading loop, written to the decision log.
 
-The jobs below already ran every day for the desk, but the Agent Fleet credited none of them, so
+The jobs below already ran every day for the desk, but the agents' page credited none of them, so
 a page of 30 agents showed seven at work. Each job now says, in one sentence under its agent's name,
 what it did: the morning history repair (data-ingestion-agent), a broker sign-in reminder and the
 daily summary (notification-agent), a research study (optimization-agent), the day's mistakes

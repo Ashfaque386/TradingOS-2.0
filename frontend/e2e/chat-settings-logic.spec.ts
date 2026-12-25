@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { LlmProviderStatus } from '../lib/api'
-import { MAX_TITLE, exportFilename, providerChoices, titleProblem } from '../lib/chat-view'
+import { MAX_TITLE, providerChoices, titleProblem } from '../lib/chat-view'
 import { PAGE_IDS, SETTINGS_MENU, pageAt, pagesMatching, placeOf, settingsHref } from '../lib/settings-view'
 
 // What the Chat page and the Settings address decide, with no browser and no backend: each case states
@@ -43,11 +43,6 @@ test.describe('which provider answers a chat', () => {
     expect(label('gemini')).toBe('Google Gemini (not set up)')
     expect(choices[0].label).toBe('The first model that answers') // auto is never marked
   })
-})
-
-test('a conversation is saved under the server\'s own file name', () => {
-  expect(exportFilename('abc', 'markdown')).toBe('chat_abc.md')
-  expect(exportFilename('abc', 'json')).toBe('chat_abc.json')
 })
 
 test.describe('the pages of Settings', () => {

@@ -123,33 +123,6 @@
     opacity: 0.5;
   }
 
-  /* ---- one of a few ---- */
-  .ui-seg {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border: 0;
-    border-radius: var(--rs);
-    background: var(--raised);
-  }
-  .ui-seg button {
-    padding: 0.35rem 0.8rem;
-    border-radius: 0.375rem;
-    color: var(--ink-2);
-    font-size: var(--t3);
-    font-weight: 550;
-  }
-  .ui-seg button:hover {
-    color: var(--ink);
-  }
-  .ui-seg button[aria-checked='true'] {
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 650;
-  }
-
   /* ---- fields ---- */
   .ui-form {
     display: grid;
@@ -161,8 +134,7 @@
     align-content: start;
     gap: 0.35rem;
   }
-  .ui-field > label,
-  .ui-field > .ui-legend {
+  .ui-field > label {
     color: var(--ink);
     font-size: var(--t2);
     font-weight: 600;
@@ -394,8 +366,7 @@
     gap: 0.6rem;
   }
   /* A page that spaces its own parts needs no margin as well. */
-  .journal > .page-head,
-  .gap-5 > .page-head {
+  .journal > .page-head {
     margin-bottom: 0;
   }
 
@@ -623,6 +594,18 @@
     .data-table tbody th {
       white-space: normal;
     }
+    .data-table > * > tr > :not(:last-child) {
+      padding-right: 0.35rem;
+    }
+  }
+  /* A column a table has no room for while another panel sits beside it on a small screen. */
+  @media (min-width: 1180px) and (max-width: 1399px) {
+    .data-table > * > tr > :not(:last-child) {
+      padding-right: 0.45rem;
+    }
+    .room-only {
+      display: none;
+    }
   }
   .table-wrap:focus-visible {
     outline-offset: 2px;
@@ -752,6 +735,11 @@
   }
   .seg button:focus-visible {
     outline-offset: -2px;
+  }
+  @media (max-width: 720px) {
+    .seg {
+      flex-wrap: wrap;
+    }
   }
 
   /* ---- tabs inside a panel ---- */

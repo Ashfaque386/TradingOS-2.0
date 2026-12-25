@@ -9,8 +9,8 @@ base backup and the newest archived segment: a few minutes ago, not last night.
 
 | | |
 |---|---|
-| Archiving | Postgres runs `scripts/archive-wal.sh` for each finished 16 MB WAL segment. With `archive_timeout = 300` a segment is closed at least every five minutes when anything was written, so at most about five minutes of changes are only in the database. The settings are written by `backend/scripts/container-entrypoint.sh` on every start (`$PGDATA/conf.d/tradingos-archive.conf`). |
-| Archive | the `tradingos-2.0_wal_archive` volume, at `/app/wal_archive` in the backend container. Owned by `postgres`, readable by the API's group. |
+| Archiving | Postgres runs `scripts/archive-wal.sh` for each finished 16 MB WAL segment. With `archive_timeout = 300` a segment is closed at least every five minutes when anything was written, so at most about five minutes of changes are only in the database. The settings are written by `deploy/entrypoint.sh` on every start (`$PGDATA/conf.d/tradingos-archive.conf`). |
+| Archive | the `tradingos-2.0_wal_archive` volume, at `/app/wal_archive` in the container. Owned by `postgres`, readable by the API's group. |
 | Base backups | `pg_basebackup` (compressed tar, no WAL of its own) right after each nightly dump, into `/app/backups/base/base-<UTC time>/`, with `tradingos-manifest.json` (WAL start and end, checksums, schema revision, audit tip). Same retention as the dumps (Settings > Backups); the newest is never removed. |
 | Pruning | WAL older than the oldest kept base backup is removed after each base backup: nothing could replay it. |
 | Watching | every five minutes the backend reads `pg_stat_archiver`. Archiving off, a failing archive command, or changes waiting more than 15 minutes since the last archived segment opens a critical engine alert ("WAL archiving is not keeping up") and sets `tradingos_wal_archive_problem`. A failed base backup is its own alert ("The nightly base backup failed"); the dump still counts. |
@@ -21,7 +21,7 @@ ended count as waiting.
 
 ## Restoring
 
-Everything below runs inside the backend container and never touches the live database.
+Everything below runs inside the container and never touches the live database.
 
 ```bash
 docker exec TradingOS-2.0 python -m scripts.restore_pitr list
@@ -50,25 +50,25 @@ docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "2026-12-0
 ## Putting a restored directory in place of the live one
 
 Only when the live database is lost or wrong. The restored directory is a whole cluster, so restore it onto a volume
-that outlives the container, then swap it in with the backend stopped:
+that outlives the container, then swap it in with the app stopped:
 
 1. Back up what is there now (Settings > Backups > Back up now, if it still runs).
 2. Restore onto the backups volume:
    `docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "..." --into /app/backups/pitr-restore`
-3. Stop the console and the backend: `docker compose stop frontend backend`.
+3. Stop the app: `docker compose stop app` (its Postgres stops with it).
 4. With a one-off container on the two volumes, keep the old cluster aside, put the restored one in its place, and drop
    the lines `restore_pitr.py` added (its port, socket and archive settings):
 
    ```bash
    docker run --rm -v tradingos-2.0_pgdata:/pgdata -v tradingos-2.0_backups:/backups \
-     --entrypoint sh tradingos-2.0-backend:latest -c '
+     --entrypoint sh tradingos-2.0:latest -c '
        mkdir /backups/pgdata-before && mv /pgdata/* /backups/pgdata-before/ &&
        mv /backups/pitr-restore/* /pgdata/ && rmdir /backups/pitr-restore &&
        sed -i "/# restore_pitr.py/,\$d" /pgdata/postgresql.auto.conf &&
        chown -R postgres:postgres /pgdata && chmod 700 /pgdata'
    ```
 
-5. `docker compose start backend frontend`: the entrypoint writes the archive settings again, supervisord starts
+5. `docker compose start app`: the entrypoint writes the archive settings again, supervisord starts
    Postgres and the API, and the API applies any newer migrations.
 6. A restore starts a new timeline: take a backup at once (Back up now) so the next restore has a base backup on it.
    Remove `pgdata-before` from the backups volume once the restored database has been checked.

@@ -10,7 +10,7 @@ and the restore checks itself.
 |---|---|
 | When | every day at 22:45 IST (after the data lake backup at 22:15), weekends included: the database changes whether or not the market is open. `Settings > Backups > Back up now` runs the same job on request. |
 | What | `postgres-<UTC timestamp>.dump` (`pg_dump --format=custom`) and `postgres-<UTC timestamp>.manifest.json` beside it. The dump and the figures in the manifest (schema revision, audit log tip, every table's row count) come from **one** database snapshot, so the manifest describes the dump exactly. |
-| Where | the `tradingos-2.0_backups` volume, mounted at `/app/backups` in the backend container. A volume of its own, apart from `tradingos-2.0_pgdata`, so rebuilding or losing the database volume does not take the backups with it. |
+| Where | the `tradingos-2.0_backups` volume, mounted at `/app/backups` in the container. A volume of its own, apart from `tradingos-2.0_pgdata`, so rebuilding or losing the database volume does not take the backups with it. |
 | Kept | the newest 7 (`POSTGRES_BACKUP_KEEP_COUNT`) and any younger than 14 days (`POSTGRES_BACKUP_RETENTION_DAYS`). The newest complete backup is never removed. A dump with no manifest is an unfinished backup: it is listed as not usable and removed after a day. |
 | Checked | each backup is checked as it is made: SHA-256, size, and `pg_restore --list` of the finished file must agree with what was written. A backup that does not check out is not kept. |
 | If it fails | a critical engine alert (`The Postgres backup failed`) goes to the channels subscribed to Engine alerts, and clears itself, with a notice, the night a backup goes through. A night the machine slept through 22:45 is backed up when it wakes (up to 23 hours late, once however many nights were missed), and a night the backend was not running is made up about two minutes after it starts, when the newest backup is more than a day old. A night the job never ran at all cannot raise its own alert: Settings warns when the newest backup is more than 36 hours old (`BACKUP_STALE_AFTER_HOURS`), and the app raises an engine alert (critical for the database, a warning for the data lake) to the Engine-alerts channels. |
@@ -34,7 +34,8 @@ time limit).
 | the `backups` volume and the database together | all of it | nothing. This is why the newest dump should also live somewhere else (next section). |
 | the `audit_archive` volume | the independent copy of the audit chain. The database still has the chain; the archive is rebuilt from it, but the independent proof is gone. | none needed for operation; keep it with the dumps if you value the independent copy. |
 | `data_lake` and its backups | price history | refetch (the data lake has its own nightly backup). |
-| Redis (in the container), the Qdrant volume | live price ticks, agent memory vectors | not in this backup. Agent memory (Qdrant) has no backup yet. |
+| Redis (in the container) | live price ticks | nothing to restore: it fills again. |
+| the agents' memory (`qdrant_data`) | their notes | a snapshot is made beside each nightly backup (`/app/backups/qdrant`) and copied with it. It is not in the database dump. |
 
 ## Keep a copy somewhere else
 
@@ -90,7 +91,7 @@ If any check fails the tool says which and exits non-zero. Drop the check databa
 2. Restore over it. The API's connections are terminated by the drop; restart the backend straight after.
    ```bash
    docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --into tradingos --confirm tradingos --replace-live
-   docker compose restart backend
+   docker compose restart app
    ```
 3. Put `SECRETS_ENCRYPTION_KEY` back in `.env` **before** step 1, from your own copy, or enter the credentials again.
 4. Everyone is signed in again as of the backup: the signing keys came back with the database, so tokens issued before
@@ -129,8 +130,8 @@ move, it was made append-only with `chattr +a`; that needs `chattr -a` first, wh
 ### Afterwards, check
 
 - Settings > Backups shows the newest backup, and `GET /api/v1/system/jwt-signing-key` answers.
-- Paper Desk: positions and the ledger are what the backup held; the kill switch state is the backup's.
-- Mission Control > scheduled jobs: the jobs are running. A restore does not restart the day's market-data work.
+- Trades and Today: the trades are what the backup held; the kill switches are as the backup had them.
+- System > Health, **What it does by itself**: the jobs are running. A restore does not restart the day's market-data work.
 - Broker connections: Zerodha tokens expire daily regardless; Upstox/Zerodha credentials need the encryption key.
 
 ## Drill

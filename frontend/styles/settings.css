@@ -117,6 +117,18 @@
   .set-row-control:has(> .switch) {
     flex: none;
   }
+  /* a choice shows every option: it goes under the words before one of them is cut off */
+  @media (min-width: 721px) {
+    .set-row:has(> .set-row-control > .seg) {
+      flex-wrap: wrap;
+    }
+    .set-row:has(> .set-row-control > .seg) > .set-row-text {
+      flex-basis: 15rem;
+    }
+  }
+  .set-row-control .seg {
+    flex-wrap: wrap;
+  }
   .set-figure {
     font-size: var(--t4);
     font-weight: 650;
@@ -765,9 +777,6 @@
     }
     .set-dates:has(.icon-btn) .set-row-control > .tag:last-child {
       margin-right: 0;
-    }
-    .set-row-control .seg {
-      flex-wrap: wrap;
     }
     .set-status {
       flex-wrap: wrap;

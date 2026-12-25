@@ -512,7 +512,7 @@ async def request_go_live_sign_off(
     user: User = Depends(require_role),
 ) -> dict[str, Any]:
     """Asks for the go-live sign-off, when the gate passes. Another administrator or risk manager
-    approves it in Mission Control's sign-off queue."""
+    approves it on System > Go live."""
     from src.orchestrator import go_live
 
     try:

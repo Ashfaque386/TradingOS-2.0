@@ -269,16 +269,6 @@ export function formatDay(day: string | null | undefined): string {
   return DAY.format(new Date(`${day}T00:00:00Z`))
 }
 
-/** "12 s ago", "3 min ago", "2 h ago". */
-export function formatAgo(iso: string | null | undefined, now: Date): string {
-  if (!iso) return 'never'
-  const seconds = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 1000))
-  if (!Number.isFinite(seconds)) return 'never'
-  if (seconds < 60) return `${seconds} s ago`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`
-  return `${Math.floor(seconds / 3600)} h ago`
-}
-
 // ---- the /ws/screener channel ----
 
 export type ScreenerWsMessage =

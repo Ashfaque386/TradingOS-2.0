@@ -32,8 +32,3 @@ export function providerChoices(statuses: LlmProviderStatus[] | null): ProviderC
     })),
   ]
 }
-
-/** The file a conversation is saved as, the server's own name for it. */
-export function exportFilename(sessionId: string, format: 'markdown' | 'json'): string {
-  return `chat_${sessionId}.${format === 'json' ? 'json' : 'md'}`
-}

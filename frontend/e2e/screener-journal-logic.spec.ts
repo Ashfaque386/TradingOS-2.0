@@ -21,7 +21,7 @@ import {
   shiftMonth,
 } from '../lib/screener-journal'
 
-// Screener > Journal with no browser: IST times in the form, the checks before a save, the words
+// Trades > My trades with no browser: IST times in the form, the checks before a save, the words
 // for the board link and the charges, and the P&L calendar, gross and net. The trades here are test
 // data.
 

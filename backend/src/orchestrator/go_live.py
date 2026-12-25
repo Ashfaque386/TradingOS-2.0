@@ -18,7 +18,7 @@ used (src.engine.risk.go_live_gate, unchanged, its thresholds too):
 
 Setting "Trade on" to live (src.api.routes.operator_settings) is refused with the gate's reasons
 until it passes, and then until an administrator or a risk manager other than the person who asked
-approves the sign-off (an ApprovalRequest, Mission Control's sign-off queue). A sign-off is good for
+approves the sign-off (an ApprovalRequest, on System > Go live). A sign-off is good for
 seven days. Nothing here is cached: every answer is worked out from the records.
 """
 

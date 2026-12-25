@@ -9,7 +9,6 @@ import {
   componentBars,
   feedLabel,
   findStocks,
-  formatAgo,
   formatDay,
   formatIstTime,
   formatPrice,
@@ -229,13 +228,6 @@ test.describe('formatting', () => {
     expect(formatDay(null)).toBe('an unknown day')
   })
 
-  test('how long ago', () => {
-    const now = new Date('2026-12-04T05:00:00Z')
-    expect(formatAgo('2026-12-04T04:59:48Z', now)).toBe('12 s ago')
-    expect(formatAgo('2026-12-04T04:57:00Z', now)).toBe('3 min ago')
-    expect(formatAgo('2026-12-04T02:30:00Z', now)).toBe('2 h ago')
-    expect(formatAgo(null, now)).toBe('never')
-  })
 })
 
 test.describe('the /ws/screener channel', () => {

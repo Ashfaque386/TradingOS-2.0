@@ -1,8 +1,9 @@
 # The Trading Day Orchestrator
 
 One loop runs the trading day while the app is up (`backend/src/orchestrator/`). This page says what
-it does in each part of the day, where its decisions go, and what is still to come. The plan it
-follows is the 2026-12-13 plan: day-trader-skill's pipeline, adapted to NSE equity and F&O.
+it does in each part of the day and where its decisions go. It follows day-trader-skill's pipeline,
+adapted to NSE equity and F&O. The phases and stages in the headings are the order it was built in
+(13 to 24 December 2026).
 
 ## Turning it on
 
@@ -11,23 +12,24 @@ Settings > Trading desk ("Run the trading day"). Either way the change is saved,
 audit log, and noted in the decision log ("Turned on by ..."). Off, the loop keeps the clock for the
 Today screen and nothing else: it writes nothing and calls no broker.
 
-It trades on paper only. The live path, with its own approvals, is Phase 7.
+It trades on paper until "Trade on" says otherwise ("Live mode", below).
 
 The playbooks trade only while their own switch is on: Settings > Trading desk, "Trade the
-playbooks on paper" (`orchestrator_playbooks`, off by default). Off, setups are noted and nothing is
-traded. The values that bound the playbooks sit beside it: their paper capital (₹5,00,000), the most
-a trade may lose (₹2,500, costs included), the most a day may lose (₹7,500), trades a day (5), the
-target in R (2), the minimum edge over break-even (0 points) and intraday shorts (on).
+playbooks" (`orchestrator_playbooks`, off by default). Off, setups are noted and nothing is
+traded. The values that bound them sit beside it, with what a fresh install starts with: trades a day
+(5), the target in R (2), the least edge over break-even (0 points) and selling short during the day (on). The
+money limits are in Settings > Risk limits, where a change needs two people: the capital (₹5,00,000),
+the most a trade may lose (₹2,500, costs included) and the most a day may lose (₹7,500).
 
 ## The day
 
-| State | When (IST) | What it does now | What it will do |
-|---|---|---|---|
-| Pre-open | 08:30 to the open | says when the stocks will be chosen | the day's plan, sent to the channels at 09:00 (Phase 5) |
-| Open | the open to 14:45 | at 09:30 picks the 10 most traded F&O stocks of the first 15 minutes, and NIFTY and BANKNIFTY when their bars are there; each minute manages the open trades, then looks for the playbooks' setups on each and takes a setup through the trade pipeline, in cash, futures or options | |
-| Wind-down | 14:45 to the close | no new entries; manages the open trades to their stop, target or 15:10 | |
-| After the close | the close to 18:00 | writes the day's summary | the journal, the review and the daily report (Phase 5) |
-| Off | nights, weekends, holidays | nothing | the research queue: replays, walk-forward, the research report (Phase 6) |
+| State | When (IST) | What it does |
+|---|---|---|
+| Pre-open | 08:30 to the open | says when the stocks will be chosen |
+| Open | the open to 14:45 | at 09:30 picks the 10 most traded F&O stocks of the first 15 minutes, and NIFTY and BANKNIFTY when their bars are there; each minute manages the open trades, then looks for the playbooks' setups on each and takes a setup through the trade pipeline, in cash, futures or options |
+| Wind-down | 14:45 to the close | no new entries; manages the open trades to their stop, target or 15:10 |
+| After the close | the close to 18:00 | writes the day's summary, and the daily report at 15:45 |
+| Off | nights, weekends, holidays | nothing, but for the evening research ("Off-day research", below) |
 
 A special session from Settings > NSE calendar (Muhurat trading) gets 45 minutes of pre-open, its last
 15 minutes as the wind-down and an hour after it.
@@ -47,10 +49,10 @@ A setup then goes through day-trader-skill's steps, each one a decision with its
 1. the exit plan: the playbook's stop, a target at the operator's R, out by 15:10 (market-analyst);
 2. the odds: the Time Machine replays the rest of the day 4,000 times from the stock's own last 30
    kept sessions, seed 19, after costs; under the minimum edge it is skipped (backtesting-agent),
-   and, once "Least expected R after costs" is set, so is one whose average R after costs is under
+   and, once "Least expected result" is set, so is one whose average R after costs is under
    it;
 3. the size: the most a trade may lose, costs included, and 10% of the account (portfolio-manager);
-   once "Most costs, in R" is set, a trade whose round trip costs more than that share of what it
+   once "Most a trade may cost" is set, a trade whose round trip costs more than that share of what it
    risks at its stop is skipped;
 4. the day-trading risk budget: the day's loss at every entry's stop, trades a day, the entry window
    (09:30 to 14:45), shorts, the F&O ban list and the results calendar (risk-manager);
@@ -83,7 +85,7 @@ the underlying's, and the instrument is valued off the underlying's price
 
 - **Futures:** the near-month future (the next with at least `paper_options_min_days_to_expiry`
   days to run), in whole lots of NSE's lot size, with futures costs. The position cap counts its
-  whole contract value; "Futures margin" (15%) is what it ties up.
+  whole contract value; "Margin for a future" (15%) is what it ties up.
 - **Options:** a long at-the-money call or put, a debit spread (that, with the option two strikes
   out sold), or a credit spread (the at-the-money option on the other side sold, hedged two strikes
   out: a bull put spread on a buy setup, a bear call on a sell). "Auto" buys the option, or a
@@ -93,7 +95,7 @@ the underlying's, and the instrument is valued off the underlying's price
 - **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
   BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
 - **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not
-  traded, unless "Index setups, with cash" (`orchestrator_index_instrument`) is futures: then they
+  traded, unless "NIFTY and BANKNIFTY setups" (`orchestrator_index_instrument`) is futures: then they
   trade as their near-month future on paper (live trades stocks only). A lot still has to fit the
   position cap, which counts its whole contract value: one NIFTY lot is about ₹16 lakh, so with
   ₹5 lakh of capital and a 10% cap it is refused, and the size step says so. The minute Screener keeps the indices' bars from Phase 4 on, in `index_sessions/` beside
@@ -120,8 +122,8 @@ took none (one month-out at-the-money lot can lose ₹15,000 to ₹60,000); cred
 Three alert levels a channel subscribes to in Settings > Alerts (a channel saved
 before Phase 5 has to tick them): **plan** (the opening bell, the day's plan when the stocks are
 chosen, an NSE announcement about a watched stock), **trade** (each paper entry with its stop,
-target and odds, each exit with its P&L after costs, a held exit, an open trade's move past "Move
-alert" once each way, the flat-by reminder five minutes before 15:10, an announcement about a stock
+target and odds, each exit with its P&L after costs, a held exit, an open trade's move past "Tell me
+when a trade moves" once each way, the flat-by reminder five minutes before 15:10, an announcement about a stock
 with a trade open) and **report** (the reports below). Only the live loop alerts; a replay never
 does. Each alert is the decision's own sentence (`backend/src/orchestrator/alerts.py`).
 
@@ -134,8 +136,7 @@ it.
 The reports (`reports.py`, `orchestrator_reports`): the day's at 15:45 on a trading day, the week's
 on Saturday at 09:00. Each says the paper trades closed and won, the P&L after costs, the average R
 (net over what the trade could lose at its stop), the best and worst, each playbook, and how many
-setups were weighed and why the rest were not traded. On the Trades screen (Trades > Playbook trades)
-beside the journal: totals for a period, the P&L calendar, the equity curve, each playbook and
+setups were weighed and why the rest were not traded. Trades > Journal shows them: totals for a period, the P&L calendar, the equity curve, each playbook and
 instrument, and each trade with its chart, its odds and the decisions behind it.
 
 Each closed trade is checked for the day's mistakes, by rule (`reports.mistakes`): stopped within 15
@@ -146,7 +147,7 @@ mistake, a study, a proposal, and a person's yes: no agent changes a setting.
 
 ## Off-day research (Phase 6)
 
-On a day without a session, or after 19:00 on one, once a day while "Off-day research" is on
+On a day without a session, or after 19:00 on one, once a day while "Evening research" is on
 (`orchestrator_research`), a study plays the playbooks again on the last 30 recorded days
 (`backend/src/orchestrator/research.py`):
 
@@ -166,7 +167,7 @@ On a day without a session, or after 19:00 on one, once a day while "Off-day res
    0.05R better than the current settings on the days it never saw, over 20 trades or more.
 
 The study, its report and its proposals are kept (`research_studies`, `research_proposals`) and
-shown on Research > Playbook research, which can also start a study now. A proposal changes nothing
+shown on Strategy > Research, which can also start a study now. A proposal changes nothing
 until an administrator or a portfolio manager approves it there: the approval saves the operating
 value exactly as Settings does, and both are in the audit log. A newer proposal for the same value
 supersedes a pending one. A study takes about a minute a day studied.
@@ -236,7 +237,7 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
 ## The agents, the reports and the backtests (one pipeline, stage C)
 
 - **The agents are the orchestrator's roles**: each decision names the agent whose step it was, and
-  Agent Fleet shows each one's work today (`GET /api/v1/orchestrator/agents`). Four also write,
+  Agents > Team shows each one's work today (`GET /api/v1/orchestrator/agents`). Four also write,
   through the LLM router, when a model is configured and the agent is on
   (`backend/src/orchestrator/agents.py`): the News agent reads an NSE announcement about a watched
   or traded stock; the Market analyst reads the day's plan (with the plan alert, in the
@@ -250,7 +251,7 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   edge, instrument, money limits) are chosen on the page; each day's setups are found as a live day
   finds them and played through the real pipeline in memory. One heavy job at a time: a backtest
   and a research study share a lock.
-- **Playbooks** (`/playbooks`) opens its section: each playbook's rules, the steps before every
+- **Playbooks** (`/strategy`) opens its section: each playbook's rules, the steps before every
   trade, the settings and limits, and its 90-day record, paper and live.
 
 ## The one pipeline (stage D)
@@ -260,14 +261,14 @@ paper and live subscriptions, shadow mode, live order intents, the agent organis
 tasks, the strategy-code sandbox and the old backtest engine) was deleted with its tables on
 2026-12-15. What it shared with the orchestrator stayed: the risk gate, kill switches, compliance,
 the correlation constraint, the go-live gate, approvals, the brokers, notifications and audit.
-Mission Control is now what needs a person: engine alerts, the sign-off queue, the scheduled jobs.
+What needs a person is in System: engine alerts and the daily jobs under Health, the sign-offs under Go live.
 
 ## The decision log
 
 Every step is a row in `orchestrator_decisions`: when, the state, the step (`state`, `watchlist`,
 `setup`, `signal`, `exit_plan`, `instrument`, `odds`, `size`, `risk`, `order`, `exit`, `summary`, `control`), the verdict, the
 symbol and playbook if any, the agent it belongs to, one plain sentence of reason, and the numbers
-behind it. The Today screen's "Agent chatter" and the reports read it. A setup is written as "a
+behind it. The Today screen's "What the agents said" and the reports read it. A setup is written as "a
 match, not yet a trade" until it has passed every step.
 
 ## Replays

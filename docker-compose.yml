@@ -105,7 +105,7 @@ services:
       # no embedding provider chosen) it reports itself unavailable instead
       # of blocking the API. The embedding provider/model have no default:
       # an embedding model is a real choice (see src/core/config.py). Pick
-      # them in Mission Control's Agent memory panel (saved in the database,
+      # them in Agents > Memory (saved in the database,
       # persists across rebuilds) -- these two variables are only the
       # fallback when nothing has been saved. The provider's credentials
       # come from Settings > AI models.

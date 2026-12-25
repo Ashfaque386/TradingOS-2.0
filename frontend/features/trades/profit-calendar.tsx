@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { Panel } from '@/components/ui/panel'
-import { dayLong, many, profit } from '@/lib/format'
+import { dayLong, many, profit, profitShort } from '@/lib/format'
 import { calendarMonths, intensity } from '@/lib/journal'
 
 /** Each trading day's profit after costs, a month at a time. A day with a trade can be picked. */
@@ -27,7 +27,7 @@ export function ProfitCalendar({ days, from, to, picked, onPick }: { days: Map<s
         )
       }
     >
-      <div className="month">
+      <div className="month-box"><div className="month">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d) => <small key={d} aria-hidden="true">{d}</small>)}
         {month.weeks.flat().map((day, i) => {
           if (!day) return <span key={i} />
@@ -45,11 +45,11 @@ export function ProfitCalendar({ days, from, to, picked, onPick }: { days: Map<s
               onClick={() => onPick(picked === day ? null : day)}
             >
               {Number(day.slice(8))}
-              {d && <b>{profit(d.net)}</b>}
+              {d && <b data-long={Math.abs(d.net) >= 10_000 || undefined}><span className="month-full">{profit(d.net)}</span><span className="month-short">{profitShort(d.net)}</span></b>}
             </button>
           )
         })}
-      </div>
+      </div></div>
     </Panel>
   )
 }

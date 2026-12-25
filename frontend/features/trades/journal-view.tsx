@@ -124,7 +124,7 @@ function EveryTrade({ trades, loading, mode, day, onEveryDay }: { trades: Orches
                 <th scope="col">When</th>
                 <th scope="col">Stock</th>
                 <th scope="col" className="wide-only">Playbook</th>
-                <th scope="col" className="wide-only">How it ended</th>
+                <th scope="col" className="wide-only room-only">How it ended</th>
                 <th scope="col" className="num wide-only">Result</th>
                 <th scope="col" className="num">Profit</th>
               </tr>
@@ -141,7 +141,7 @@ function EveryTrade({ trades, loading, mode, day, onEveryDay }: { trades: Orches
                       <span className={`tag tag-small ${t.side === 'buy' ? 'tag-up' : 'tag-down'}`}>{t.side === 'buy' ? 'Long' : 'Short'}</span>
                     </th>
                     <td className="wide-only">{PLAYBOOK_SHORT[t.playbook]}</td>
-                    <td className="wide-only cap">{t.status === 'open' ? 'Still open' : EXIT_WORDS[t.exit_reason ?? 'session_end']}</td>
+                    <td className="wide-only room-only cap">{t.status === 'open' ? 'Still open' : EXIT_WORDS[t.exit_reason ?? 'session_end']}</td>
                     <td className="num wide-only">{results(rMultiple(t))}</td>
                     <td className={`num ${tone(made)}`}><b>{profit(made)}</b></td>
                   </tr>

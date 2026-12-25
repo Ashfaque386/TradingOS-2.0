@@ -113,7 +113,7 @@ assert DATA_FED_AGENTS <= ROSTER_IDS, "DATA_FED_AGENTS must only name real roste
 # What each agent does for the trading desk on a trading day, in the decision log under its name
 # (src.orchestrator.loop and .trading for the desk's steps, src.orchestrator.agent_work for the jobs
 # around it). An agent missing here works only when a person asks: the strategy pipeline, the chat,
-# the skill registry. The Agent Fleet shows "worked today", "idle today" or "on request" from this.
+# the skill registry. Agents > Team shows "worked today", "idle today" or "on request" from this.
 DAILY_TASKS: dict[str, str] = {
     "ceo-agent": "Writes the day's plan when the stocks are chosen.",
     "screener-agent": "Chooses the stocks to watch from the first 15 minutes' turnover.",

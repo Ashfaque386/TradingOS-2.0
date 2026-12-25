@@ -1,273 +1,128 @@
-# First session on real data
+# First session on real data, and what comes before real money
 
-Everything the code can do without a broker has been built and tested. What is left needs you at a keyboard with
-real accounts, during an NSE session. This runbook is that pass: in order, with what to look at, what a good result
-is, and what to write down. It closes gap G10 and the operator items in section 3 of the gap analysis (kept with the operator's own notes, not in this repository).
+A walk through one NSE session with your own broker accounts, in order: what to look at, what a good result is, and
+what to write down. **Everything in Parts 0 to 4 is on paper: no order is sent to a broker.** Parts 5 and 6 are what has
+to be true before the first live order, and how to take it slowly.
 
-Nothing here is automated, and nothing here places a real order. Paper trading is the only thing that runs on
-the real quotes. **Do not switch on any strategy's "Live Autonomous Trading" master switch during this pass.**
-The live path stays untouched until the paper numbers below are in hand (Part 8).
+How each step of the day works is in [the orchestrator's page](../architecture/orchestrator.md).
 
 ## What you need
 
 | | |
 |---|---|
-| A trading day | Monday to Friday, not an NSE holiday. Start about 08:30 IST, stay until after 15:30. The after-close recordings in Part 5 and Part 7 need you back at about 15:45. |
-| Zerodha | a Kite Connect app (API key and secret), and the account's login. Tokens end around 06:00 IST every day, so you sign in again each morning. |
-| Upstox | an API key and secret, the account's login, and the redirect URL registered on the app. |
-| Optional | a hosted LLM provider key; a Telegram, Discord or Slack bot for alerts. |
-| The machine | Docker running, `D:\TradingOS-2.0\TradingOS-2.0` on `main`, at least 8 GiB for the Docker VM. |
+| A trading day | Monday to Friday, not an NSE holiday (Settings > NSE calendar). Start by 08:30 IST; come back at about 15:50. |
+| A broker | Zerodha (a Kite Connect app's key and secret) or Upstox (key, secret, and the redirect address registered on the app). Both is better: the second is what one price is compared with. |
+| Optional | an AI model (a key, or Ollama on this computer) and a Telegram, Discord or Slack bot. |
+| The machine | Docker running with at least 8 GiB, and the laptop kept awake from about 07:15 to 19:30. |
 
-Write the findings of each part into the table at the end (**Record**) as you go. Part 9 turns it into doc updates.
+Fill in **Record**, at the end, as you go.
 
-**Before anything else (since 2026-12-04):** System > Go live lists what to do "Before the first live session",
-the twelve things the app checks for itself (keys, live starting capital, both brokers' tokens today, a recent backup
-copied off the machine, WAL archiving, the holiday calendar, the kill switches, an alert channel a test alert has
-reached, no strategy trading by itself). Clear that list first; each line says where to fix it.
+## Part 0: the app runs the current code
 
-## Part 0: make sure the live stack runs the current code
-
-The stack has to run what is on `main` before you start, above all for Part 5: `scripts/record_broker_quote.py` ships
-in the backend image, and an older image does not have it. Check, from the repository root:
+From the repository folder:
 
 ```bash
-git log -1 --format='%h %cI' -- backend app components lib
-docker image inspect tradingos-2.0-backend:latest --format '{{.Created}}'
-docker image inspect tradingos-2.0-frontend:latest --format '{{.Created}}'
-docker exec TradingOS-2.0 ls scripts/record_broker_quote.py
+git log -1 --format='%h %cI' -- backend frontend deploy
+docker image inspect tradingos-2.0:latest --format '{{.Created}}'
 docker exec TradingOS-2.0 python -m alembic current
+docker exec TradingOS-2.0 supervisorctl status
 ```
 
-The stack is current when both images were built **after** the commit on the first line (that time is IST, the image
-times are UTC, 5 hours 30 minutes apart), the script is listed, and alembic prints `(head)`. Do not use
-`docker inspect TradingOS-2.0 --format '{{.Created}}'` for this: that is when the *container* was made, which
-changes on every recreate and says nothing about the code in it.
+The image has to be **newer** than the commit (the commit's time is IST, the image's is UTC, 5 hours 30 minutes behind),
+the third command prints `(head)`, and the last lists six programs, all `RUNNING`.
 
-**State on 2026-11-07.** In the morning the stack ran the 2 November build (Phase 9's slice 7b). It lacked the
-WebSocket connection leak fix (`e7c3b54`), the refresh fix for a reload (`9ba2814`), the paged lists (slice 8), the
-pinned and scanned build (Phase 10) and Phase 11, which holds the cash-equity cost schedule and the quote recorder. It
-was rebuilt that afternoon at 14:34 IST from `ae913b4`. Read afterwards, every Python file in the backend container
-matched the repository, the recorder was there, the database was at the head revision `f1a8c5d2e9b7`, the named
-volumes (the data lake, its backups, the audit archive, Postgres, the secrets) were intact with both Postgres dumps
-on the backups volume (2 and 7 November), and the only warning in the log was the weak signing key (Part 6). So on that
-day this part was already done, and steps 1 to 3 below are for the next time `main` has moved on (new commits
-pulled, a Dependabot pull request merged) before a session.
+If it is older, rebuild. Do it with the market shut, no trade open and no research study running:
 
-1. **Take a backup first, and keep a copy off this machine.** The stack makes one at 22:45 IST. A night it misses
-   is made up once, not night by night: if the machine slept through 22:45, the backup runs when it wakes (up to 23
-   hours late, since 2026-11-18); if the backend was not running, one is made about two minutes after it starts and
-   finds the newest backup more than a day old (since 2026-11-11). On 2026-11-07, before either, the volume held
-   dumps from 2 and 7 November and none for the nights between. Still take one now. There is no command-line dump:
-   press **Back up now** in Settings > Backups, then check the newest file and copy it out:
+1. Settings > Backups > **Back up now**, and see the new one in the list.
+2. Be sure a copy of `SECRETS_ENCRYPTION_KEY` (in `.env`) is somewhere other than this machine.
+3. `node scripts/docker-up.js -d`. If port 8000 is taken it moves the API to the next free one by itself.
 
-   ```bash
-   docker exec TradingOS-2.0 python -m scripts.restore_postgres list
-   docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
-   docker cp TradingOS-2.0:/app/backups/. ../offsite-backups/
-   ```
+Data is kept. Everyone is signed in again afterwards.
 
-   `../offsite-backups/` is beside the repository, not in it: the folder is not git-ignored, and the dumps hold
-   password hashes and the login signing keys, so they must never sit where a `git add .` finds them. Then move the
-   copy off this machine.
-2. **Keep `SECRETS_ENCRYPTION_KEY`.** It is in `.env`. If the saved broker credentials are to survive, the same
-   key must be there after the rebuild. Copy it somewhere that is not this machine.
-3. **Rebuild:**
+**If the sign-in page offers "Create the first account", stop:** that means the database is empty, which is a
+[restore](postgres-restore.md), not a first run.
 
-   ```bash
-   API_HOST_PORT=8001 node scripts/docker-up.js -d
-   ```
+## Part 1: before the open
 
-   The volumes are kept, so nothing needs copying back. Rebuilding signs everyone out once; the first sign-in after
-   is normal.
+1. **Settings > Brokers.** Enter the key and secret (the page never shows them again), check that the redirect address
+   shown is the one registered with the broker, then **Sign in**. The sign-in ends around 06:00 IST every day, so this is
+   done each trading morning.
+2. **Settings > AI models** (optional). **Ask it something** on each one you rely on. Ollama on this computer is
+   `http://host.docker.internal:11434`, not `localhost`.
+3. **Settings > Alerts.** Tick what the channel is told, with **Something in the app needs you** among them, and send a
+   test. See it arrive.
+4. **System > Health.** Nothing under what needs you that you do not understand. Under **What it does by itself** the
+   morning's jobs have run: 07:30 history, 07:45 company results, 07:50 NSE's holidays, 08:05 economic dates, 08:15 the
+   F&O ban list and results calendar, 08:20 the F&O list.
+5. **Settings > F&O stocks** says a count and today's date; **Settings > NSE calendar** says it is up to date.
+6. **Settings > Risk limits.** The capital, the most a trade and a day may lose and the largest position are what you
+   mean them to be. A change needs a second person.
+7. **Settings > Trading desk.** "Trade on" says **Paper**. Switch on **Run the trading day**, and **Trade the playbooks**
+   if you want paper trades today. Off, setups are noted and nothing is traded.
 
-Leave the machine and Docker running overnight on a trading day if you want the 07:30 history repair and the 08:00
-signals to happen: if the machine sleeps through them they are skipped, because each reads "today" and run late
-would act on the wrong day. The night's housekeeping is different: the 22:45 IST Postgres backup and the data
-lake's 22:00 catalog refresh and 22:15 backup run once when the machine wakes, and so does the Monday 07:00
-weekly investor report (since 2026-11-21; it reports the week before that Monday however late it runs). A Monday
-the machine was off is made up too: about 90 s after the app starts, every complete week after the newest weekly
-report gets its report, oldest first, up to eight weeks (since 2026-12-02).
+**Started late?** A morning job the machine slept through, or that was due before the app was started, is made up
+when the app is running again and a broker is signed in. What cannot be made up is a setup that passed: a breakout
+found more than two minutes late is noted and not traded.
 
-If port 8000 is taken by another project, the launcher moves the backend to 8001 by itself (both the "port is
-already allocated" and Docker Desktop's "ports are not available" wordings, since 2026-11-21). Norton has
-quarantined `scripts\docker-up.cmd` once (it starts PowerShell with `-ExecutionPolicy Bypass`); restore it from
-Norton's quarantine, or use `node scripts/docker-up.js -d`, which does the same.
+**A broker refuses:** the message names the cause (a wrong key, an expired sign-in, a wrong redirect address). Fix that and
+try once. Do not repeat a failing sign-in: brokers lock an app for it.
 
-**Check:** the sign-in page loads, you can sign in with your existing account, and Settings > Backups opens.
-Do not create an account on the sign-in page: registration is closed after the first account on purpose, and a
-fresh page offering "Create the first account" would mean the database is empty, which is a restore problem, not
-a first-run one (see `postgres-restore.md`).
+## Part 2: during the session (09:15 to 15:30)
 
-## Part 1: before the market opens (08:30 IST)
-
-1. **Settings > Brokers.** For each broker enter the key and secret (write-only: the page never shows them
-   again), check the redirect URL shown is the one registered in the broker's developer console, then **Sign in**
-   and complete the broker's login. A token that is stored and not expired is what the feed uses; both brokers
-   showing "Signed out" from the start means none was saved.
-2. **Settings > AI models.** Ollama on the host is `http://host.docker.internal:11434`, not `localhost`. Use
-   **Ask it something** on each provider you will rely on; add a hosted provider's key if you have one and test it. Hosted
-   providers have not been exercised end to end yet. Record the result.
-3. **Settings > Alerts.** If you use a channel, save its token, add your own id under allowed
-   senders, tick what it should be told, including **Something in the app needs you**, then send a test. Without any
-   subscribed channel an alert is still listed on the Paper Desk but reaches no one.
-4. **Settings > Backups.** The newest Postgres backup and data lake backup are listed, and nothing is
-   marked stale. On a fresh stack the first backup is at 22:45 IST; press **Back up now** once and confirm it
-   appears with a size and checksum.
-5. **Mission Control > scheduled jobs.** The jobs are listed and running. The 07:30 history repair and the 08:00
-   signal job have run (or run today).
-6. **Overview and the top bar.** The kill switch reads armed (not "unknown"), the feed reads connected once a
-   broker is, and the market state shows the right phase for the time.
-7. **The holiday calendar.** `GET /api/v1/market-data/holidays?year=2026` lists the file's dates; `2027` should
-   warn that it has none. If today is a holiday NSE actually announced and the calendar does not know it, stop and
-   fix the file first (Part 6).
-
-**Good:** both brokers say connected with a token expiry later today; the feed is not "unavailable". **Bad:** a
-broker `credentials rejected` or `circuit open` message. The message names the cause (a wrong key, an expired
-token, a wrong redirect URL); fix that and reconnect, do not retry blindly: repeated bad logins can lock the
-broker app.
-
-## Part 2: enrol a small, real-data paper trade
-
-1. **Paper Desk > Add subscription.** Choose a strategy's validated version, **Shares**, one liquid symbol (RELIANCE
-   or INFY), a small capital (for example ₹100,000), stop-loss 3%. The preview shows whether the symbol is
-   listed, the indicative price, and the quantity per entry.
-2. A broker being connected makes enrolment fetch about a year of daily history at once. The lane should not say
-   "Waiting for history". If it does, press **Fetch price history** on the lane (it reports the rows, the dates and
-   the broker that supplied them, or the error).
-3. **Optional, once the shares trade works:** one NIFTY future (lots: 1; allow about ₹4.7 lakh of capital for the
-   margin estimate) and one `long_option`. These are API-checked but have never met a real quote. Keep their
-   capital small and expect to see the **margin estimate** refuse an entry that does not fit: that is the
-   behaviour, not a fault.
-
-Why shares first: it exercises the quote feed, the depth walk, the cost model and the stop-loss on the simplest
-instrument. If it misbehaves, futures and options will only add noise.
-
-## Part 3: during the session (09:15 to 15:30 IST)
-
-Watch these, in the order they can fail.
-
-| Where | What to look for | If it is wrong |
+| When | Where | What to look for |
 |---|---|---|
-| Backend logs (`docker logs -f TradingOS-2.0`) | `tick_source.selected` / `tick_source.serving_quotes` at the first cycle, naming the broker serving prices | no such line: no usable broker; recheck Part 1 |
-| Paper Desk lane | a last price whose age stays under about 10 s; a freshness chip with the exchange stamp | an age above 120 s while open is flagged for attention; read the reason on the lane |
-| Paper Desk > Needs attention | empty, or only what is true | any critical item (an open position nobody is watching) is real, act on it |
-| Logs | `order_waiting_for_depth` | the order waits for a fresh book; a few at the open are normal; a stream of them means depth is not arriving |
-| Logs | `paper_trading.tick_skipped_stale` | ticks older than `PAPER_TICK_MAX_AGE_SECONDS` (20 s) are dropped, **including the stop-loss's**. More than a handful means the feed is stalling; see Part 5 |
-| A fill | a fill appears with costs; `net realized` = price result − costs on the ledger | a fill with zero costs, or a price far from the quote shown a few seconds before |
-| Kill switch | stays armed; the drawdown shown is measured from equity snapshots | "cannot evaluate" is honest when there is no equity yet; it is not a trip |
+| 09:15 | the strip at the top of every page | "Market open" |
+| 09:16 on | Markets > Boards | the state is live and the time moves on every minute. Scores start at 09:30 |
+| 09:30 | Today, **Stocks watched** | the stocks chosen for the day, each with its opening range |
+| from 09:30 | Today | each setup with what became of it: traded, or not and why, in one sentence |
+| a paper trade | Today, then Trades | the entry, its stop and target, the size, and costs. The price is close to what your broker's own screen showed that minute |
+| an exit | Trades | profit after costs. The stop is never held back by a day limit |
+| 14:45 | Today | no new entries after this |
+| 15:10 | Today | every open trade is closed |
 
-When the first signal fires you should see: an order intent pass the risk gate, a fill on the real book (possibly
-partial), costs charged, a row in Orders & Trades, and an audit entry. Note the time of the quote it filled
-against and the fill price.
+Compare three or four candles of one watched stock (Markets > Stock) with your broker's 1-minute chart.
 
-**Also tick off the Phase 17 checks that need a live market**, the ones the earlier pass could not do because NSE
-was closed:
+**A quiet day is normal.** A setup is refused more often than it is taken; the reason beside each says which check stopped
+it. What is not normal: no stocks chosen by 09:32, a board whose time has stopped, or an alert that a price feed has
+stopped. System > Health says what is wrong and where to put it right.
 
-- Live ticks reach the desk (above).
-- **Market Analysis > Options**: a live option chain with LTP, OI and IV (Zerodha's IV is a labelled estimate, not
-  the broker's).
-- **Overview > System Vitals** shows real LLM token use after a chat or pipeline run, and order-dispatch figures
-  once anything has been routed (nothing will have been, in this pass; empty is correct, not zero).
-- The **Organization Pulse** orb and the vitals panel change when the **paper** kill switch trips. To see it, use
-  Settings > Risk limits > "Practise a kill switch", enter an equity well below a peak (say 80 against 100),
-  run it on **paper** and type the confirmation. **This really trips the paper switch**, and it stays tripped until
-  someone resets it with a reason (kill-switch banner or panel). Reset it straight afterwards and confirm the orb
-  returns to normal. Do **not** run it on live.
+**Practise the kill switch** once, on paper: Settings > Risk limits > **Practise a kill switch**, with an equity well below
+the peak (80 against 100). It really trips the paper switch: a banner appears on every page and no paper trade is
+taken until someone resets it with a reason. Reset it straight away. "Practise on live" trips the live switch just
+as really: leave it alone during a live session unless you mean it (Part 6).
 
-## Part 4: the numbers (after 15:30)
+## Part 3: after the close
 
-*Since 16 December 2026 the app runs as one container, without Prometheus or Grafana.* The order-dispatch
-latency (p50 and p95 over the last five minutes, against its budget) is on the System vitals panel, and slow
-orders raise an engine alert. The tick-age and quote-call panels this part used to read belonged to the older
-Paper Desk pipeline, which was removed on 15 December 2026.
+- **15:45** the day's report is on Trades and goes to the channels that take reports.
+- **Markets > Boards** shows the final board, labelled not live.
+- **After 19:00** the evening research starts and takes between one and four hours: leave the machine on. Its result is on Strategy >
+  Research. A proposal changes nothing until you approve it.
+- **22:45** the database backup. If the machine is off, one is made soon after the app next starts.
 
-**Decisions the numbers feed:**
+## Part 4: two questions about the brokers' data
 
-- If tick age p95 is dominated by the 3 s and 5 s job cadence and not by the broker, shorten the intervals first.
-  Only if the broker's own call duration is the problem does a WebSocket feed become worth building (gap-analysis
-  section P3).
-- **Set `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS`.** It defaults to 0, meaning off: a quiet stock has a legitimately
-  old stamp, so a guess could refuse good quotes. Choose a value comfortably above the p95 lag of a liquid
-  stock (a first choice: p95 × 2, rounded up, and not below 60). Put it in `.env`, then recreate the backend so the
-  container sees it (`docker-compose.yml` forwards it), with the same `API_HOST_PORT` you started the stack with
-  (`API_HOST_PORT=8001 docker compose up -d app`). A stamp from an earlier IST date is refused regardless of
-  this setting.
-- If `PAPER_TICK_MAX_AGE_SECONDS` should change, set it the same way.
+- **Upstox's own clock.** Its documentation does not say which field carries the exchange's time, so the app does not
+  rely on one. With Upstox signed in, the app records its answer at 10:30 and 15:50 by itself. System > Data > **Broker
+  check** lists the recordings. The field that stops near 15:30 is the exchange's.
+- **Different closes.** For some stocks (INFY is one) the two brokers' daily closes differ by about 2% on many days. Broker
+  check compares any stock over 400 days and names the days the difference steps, which is where one of them adjusted for
+  a corporate action the other did not. Each stock's history is kept from one broker, so nothing is mixed meanwhile.
 
-## Part 5: the Upstox exchange stamp (two recordings)
+## Part 5: before real money
 
-Upstox's published quote fields disagree on which one is the exchange time, so the code reads none for Upstox and
-the staleness guard fails open there. Two real answers settle it. They hold no credentials.
+**System > Go live** has both lists.
 
-With Upstox connected, in the backend container:
+**The desk's own record** has to pass, on real prices: 30 closed paper trades, 21 days since the first, a win rate within 20
+points of the latest research study's, and ten clean dry-run days in a row. For a dry run set "Trade on" to **Dry run**: each
+order goes through every check against the broker and stops just before it would be sent. Then one person asks for
+the sign-off and a different one approves it. It is good for seven days.
 
-```bash
-docker exec TradingOS-2.0 python -m scripts.record_broker_quote /tmp/upstox-open.json INFY RELIANCE
-```
+**Before the first live session** lists twelve things the app checks for itself: the two keys, the live starting capital,
+both brokers signed in today, a backup from the last day and a copy off this machine, the log archive, the holidays, the kill
+switches, an alert that really arrived, and that live orders wait for your yes. Each line says where to put it
+right.
 
-Run it **once while the market is open** (for example 11:00 IST) and **again after the close** (about 15:45 IST) as
-`/tmp/upstox-close.json`. Copy them out and keep them:
-
-```bash
-docker cp TradingOS-2.0:/tmp/upstox-open.json .
-docker cp TradingOS-2.0:/tmp/upstox-close.json .
-```
-
-Each file has `captured_at_utc`, `nse_session_open`, and per symbol the untouched response. What to look at: the
-quote's `timestamp` and `last_trade_time` in both files. During the session one of them should be within seconds
-of `captured_at_utc` (shifted to IST) and the other may be something else (an epoch in milliseconds, or a time
-that does not move); after the close the real exchange stamp stops advancing near 15:30 while a fetch-time field
-keeps following the clock. Whichever field behaves that way is the exchange stamp. Hand both files to a session;
-the fix is `UpstoxAdapter._exchange_time` plus a test built on the recorded shape (and the existing test that
-pins today's `None` changes with it).
-
-## Part 6: calendar and dates
-
-- **2027 holidays.** `config/nse_holidays.json` has 2025 and 2026. 2026's dates were taken from broker pages, not
-  NSE's circular. Open NSE's trading-holiday circular for 2026 and compare each date; correct any difference.
-  Since 25 December 2026 the app reads NSE's own list every morning (and, from December, the circular with next
-  year's) and adds what is missing; a date you add, change or take out in Settings > NSE calendar stays yours.
-  Fixed-date holidays are generated in code. That page and System > Data warn while a year has none.
-- **Live starting capital.** Settings > Trading desk > Live starting capital: what the live account really
-  started with, before live autonomy is switched on for any strategy. Unset, live equity cannot be measured.
-- **JWT signing key.** Settings > Security > **Make a new key** (SystemAdministrator). Everyone is signed in
-  again afterwards, so do it when nobody else is. Confirm `GET /api/v1/system/jwt-signing-key` shows the new
-  rotation time and that you can sign in. Rotate on a schedule you will keep (every few months), and after any
-  suspected leak.
-
-## Part 7: INFY's adjusted prices
-
-The two brokers' daily closes for INFY differ by about 2% on most days (183 of 272 measured), while NIFTY matches
-exactly and RELIANCE differs on one day. The system pins each symbol to one broker's history, so nothing breaks,
-but which broker is right is unknown. To settle it:
-
-1. Find an INFY corporate action in the last year (a bonus, split or large dividend) and its ex-date from NSE.
-2. Fetch INFY daily bars across it from both brokers (Zerodha's historical data and Upstox's historical candles; the
-   adapters' `get_historical_candles` do this: `docker exec -it TradingOS-2.0 python` and call it for each
-   adapter built from the stored credentials).
-3. Compare each broker's series, before and after the ex-date, with NSE's published (unadjusted) close and a
-   hand adjustment by the action's ratio. Note which one matches NSE and where the other departs.
-4. Record the ex-date, the action, which broker is right, and the size of the other's error.
-
-Until then, leave the pin as it is.
-
-## Part 8: before anything live
-
-The live path has never met a broker or money. This pass does **not** change that, but it collects what a later
-live checklist needs:
-
-- the quote-call and tick-age numbers from Part 4, on both brokers;
-- whether the Paper Desk's fills, costs and stop-loss behaved on real depth for at least one full day;
-- the kill switch, alerts and notification delivery working (a real message arrived);
-- the restore drill on real data (below);
-- the Go-Live evidence panel showing the strategy's real numbers (trades, days running, shadow-mode streak).
-
-Do not enable "Live Autonomous Trading" for any strategy from this runbook. When you are ready to, that is a
-separate, deliberate decision with its own checklist.
-
-### The restore drill on real data
-
-A backup nobody has restored is a hope. After the first nightly backup (or **Back up now**):
+**Practise a restore** on real data; a backup nobody has restored is a hope:
 
 ```bash
 docker exec TradingOS-2.0 python -m scripts.restore_postgres verify latest
@@ -275,55 +130,38 @@ docker exec TradingOS-2.0 python -m scripts.restore_postgres restore latest --in
 docker exec TradingOS-2.0 psql -U tradingos -d postgres -c "DROP DATABASE tradingos_check"
 ```
 
-The restore prints its checks: row counts equal the manifest's, the audit chain verifies, the append-only trigger is
-present. Record the size, how long it took, and the output's last lines in the drill record of
-`docs/runbooks/postgres-restore.md` (its "Not yet done" line names this step). Copy the newest dump off the machine
-as that runbook says.
+It prints its own checks. Write the size and the time in the drill record of [postgres-restore.md](postgres-restore.md).
+The restore to a moment has [its own drill](pitr-restore.md).
 
-The restore to a moment (WAL archive) has its own drill, which reads the live database and writes only a scratch
-directory (`docs/runbooks/pitr-restore.md`, where its record is):
+## Part 6: the first live session
 
-```bash
-docker exec TradingOS-2.0 python -m scripts.restore_pitr list
-docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "<a moment in the span list printed>" --into /tmp/pitr-drill
-docker exec TradingOS-2.0 rm -rf /tmp/pitr-drill
-```
-
-It was run on the live data on 2026-12-05 (to 15:50 IST, 20 s, every check passing).
-
-## Part 9: afterwards
-
-1. **Stop anything you started for the test** that you do not want to keep trading: switch off the test
-   subscriptions (close their positions first) in Paper Desk.
-2. **Record** the table below, and tell a session the results. It will:
-   - set `PAPER_TICK_MAX_AGE_SECONDS` and `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` defaults if the numbers say so;
-   - read the Upstox exchange stamp from the two recordings;
-   - settle the INFY pin from your comparison;
-   - strike G10 and G17 in the gap analysis and update the Phase 17 table (both are in the operator's own notes).
-3. Next trading morning: reconnect both brokers again (Part 1, step 1). Tokens end around 06:00 IST; a desk with an
-   expired token reads `credentials rejected` and the feed is down until you do.
+1. Leave **Send live trades without asking** off. Each entry then waits for a yes that repeats its exact words, for two
+   minutes, on the Today screen. An alert says what is asked. A reply in the channel approves nothing.
+2. Set the capital, the most a trade may lose and the trades a day **low** in Settings: small enough that the whole day's
+   worst case is an amount you can shrug at.
+3. Set "Trade on" to **Live** before the open. A change during a session takes effect in the next one.
+4. Live trades stocks only, bought and sold the same day. Futures and options stay on paper.
+5. Watch the first entry in the broker's own app as well: the price, the quantity, and that the exit goes out.
+   A stop or an exit never waits for a person.
+6. **To stop:** set "Trade on" back to Paper for the next session. If orders must stop now, trip the live kill switch by
+   hand (Settings > Risk limits > **Practise on live**, with an equity far below the peak) and close what is open in the
+   broker's own app: a tripped switch holds the app's exits as well as its entries.
 
 ## Record
 
 | Item | Result |
 |---|---|
-| Date, and whether it was a normal session | |
-| Zerodha connected, token expiry | |
-| Upstox connected, token expiry | |
-| LLM providers tested (which, pass or fail) | |
-| Notification channel: real message received | |
-| First shares fill: symbol, time, quote price, fill price, partial or full, costs | |
-| Stop-loss exercised (yes/no, outcome) | |
-| Futures and options entered (yes/no, what the margin estimate did) | |
-| Tick age p50 / p95 (s) | |
-| Time to decision p50 / p95 (s) | |
-| Quote call p95 per broker (s) and share not ok | |
-| Exchange lag p50 / p95 per broker (s) | |
-| Stale skips; unusable stamps | |
-| `PAPER_QUOTE_MAX_EXCHANGE_AGE_SECONDS` chosen | |
-| Upstox recordings kept (open / close) | |
-| INFY: ex-date, action, which broker matches NSE, size of the other's error | |
-| 2026 holidays checked against NSE's circular (differences) | |
-| JWT key rotated (time) | |
-| Restore drill: duration, size, result | |
-| Anything that did not behave as this document says | |
+| Date | |
+| Zerodha and Upstox signed in (time) | |
+| AI models tried (which, answered or not) | |
+| A real alert arrived (channel) | |
+| Morning jobs run (any missing) | |
+| Stocks chosen at 09:30 | |
+| Setups weighed, trades taken | |
+| First paper trade: stock, time, the app's price, the broker's price, costs | |
+| Candles match the broker's chart | |
+| Paper kill switch practised and reset | |
+| Day's report arrived | |
+| Evening research ran | |
+| Restore drill: size, time, result | |
+| Anything that did not behave as this page says | |

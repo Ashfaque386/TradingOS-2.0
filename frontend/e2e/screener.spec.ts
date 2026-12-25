@@ -169,7 +169,7 @@ test('the chart says in words why there is nothing to draw', async ({ page }) =>
   await expect(page.getByRole('group', { name: 'On the boards now' })).toContainText('E2EUPA')
 
   await page.goto('/markets/stock?symbol=NOTASTOCK')
-  await expect(page.getByRole('alert').filter({ hasText: 'NOTASTOCK' })).toContainText('NOTASTOCK is not a stock in the F&O universe')
+  await expect(page.getByRole('alert').filter({ hasText: 'NOTASTOCK' })).toContainText('NOTASTOCK is not a stock on the F&O list')
 
   // On neither board, yet charted: the reason is the score's own.
   await page.goto('/markets/stock?symbol=E2ENOHIST')

@@ -29,6 +29,14 @@ export function profit(value: number | null | undefined, digits = 0): string {
   return shown(value, digits) > 0 ? `+${rupees(value, digits)}` : rupees(value, digits)
 }
 
+/** A profit for a small box, in thousands or lakhs: `+468`, `−1.2k`, `−12k`, `+1.2L`. */
+export function profitShort(value: number): string {
+  const size = Math.round(Math.abs(value))
+  const one = (n: number) => String(Number(n.toFixed(1)))
+  const words = size < 1000 ? String(size) : size < 9950 ? `${one(size / 1000)}k` : size < 99_500 ? `${Math.round(size / 1000)}k` : `${one(size / 100_000)}L`
+  return `${size === 0 ? '' : value < 0 ? MINUS : '+'}${words}`
+}
+
 /** A result against what was risked: `+0.12R`, `−1.00R`. */
 export function results(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
@@ -96,12 +104,6 @@ export function plainly(text: string): string {
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => (parts(day) ? dayShort(day) : day))
     .replace(/₹-(?=\d)/g, `${MINUS}₹`)
     .replace(/(^|[\s(])-(?=\d)/g, `$1${MINUS}`)
-}
-
-/** `December 2026`. */
-export function monthLong(iso: string): string {
-  const p = parts(`${iso.slice(0, 7)}-01`)
-  return p ? `${MONTHS[p.m - 1]} ${p.y}` : '—'
 }
 
 /** `21 Dec 2026, 7:00 AM` in India time, for a moment the server gives with its zone. */

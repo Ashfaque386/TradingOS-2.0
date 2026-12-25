@@ -1,7 +1,7 @@
 // Alert channels and engine alerts.
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 
-// ---- Notification channels (write-only secrets) ----
+// ---- Alert channels (write-only secrets) ----
 export type NotificationChannelName = 'telegram' | 'discord' | 'slack'
 export type AlertLevel = 'kill-switch' | 'sign-off' | 'go-live' | 'daily' | 'engine' | 'scanner' | 'plan' | 'trade' | 'approval' | 'report'
 export const NOTIFICATION_CHANNELS: NotificationChannelName[] = ['telegram', 'discord', 'slack']

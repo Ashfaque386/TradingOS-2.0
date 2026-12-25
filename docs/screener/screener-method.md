@@ -1,6 +1,6 @@
 # Screener method: every formula and constant
 
-The minute Screener (Screener > Liquidity Board, Order Block chart, Market Overview) ranks the
+The minute Screener (Markets > Boards, Overview and Stock) ranks the
 F&O stocks each minute of the session. This page states every definition it uses, as the code
 implements it. Each formula is our own. The design and its reasons are in
 `docs/screener/orderblock-analysis.md` section 2; the constants live once, in
@@ -136,7 +136,7 @@ fill in after 20 sessions.
   - `no_broker`: none connected, or never logged in;
   - `token_expired`: brokers end sessions each morning around 06:00 IST;
   - `closed`: outside every session; holidays have none, special sessions from Settings count;
-  - `starting`, `preparing`, `running`, `idle` (no F&O universe loaded).
+  - `starting`, `preparing`, `running`, `idle` (no F&O list loaded).
 
 ## 7. Constants
 

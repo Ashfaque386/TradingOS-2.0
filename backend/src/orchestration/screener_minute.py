@@ -1262,14 +1262,14 @@ async def run_sweep(
             if screener.day != day:
                 screener.status.state, screener.status.detail = (
                     "preparing",
-                    "Loading the F&O universe and its futures for today.",
+                    "Loading the F&O list and its futures for today.",
                 )
                 async with session_factory() as db:
                     members = await screener.load_universe(db, reader, day)
                 if not members:
                     screener.status.state, screener.status.detail = (
                         "idle",
-                        "The F&O universe is not loaded (Settings > F&O stocks).",
+                        "The F&O list is not loaded (Settings > F&O stocks).",
                     )
                     return
                 screener.start_day(day, members)

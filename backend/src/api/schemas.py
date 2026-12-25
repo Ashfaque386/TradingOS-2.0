@@ -1686,7 +1686,7 @@ class ScreenerSymbolResponse(BaseModel):
 
 
 class JournalEntryRequest(BaseModel):
-    """A trade written down in Screener > Journal. Times carry their offset (an IST time is
+    """A trade written down in Trades > My trades. Times carry their offset (an IST time is
     sent as +05:30); an exit is both its time and its price, or neither while the trade is open.
     `instrument` is what was traded (for options the prices are the premium); `actual_charges`,
     from the contract note, replaces the estimated charges. Used to add an entry and to replace

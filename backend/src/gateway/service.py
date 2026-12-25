@@ -1,6 +1,5 @@
 """The functions behind every `tradingos-cli` command (Build Spec §6.3) —
-and, in a later phase, the API routes the Mission Control Console's
-Config tab calls. One implementation, two entry points: nothing here is
+and the API routes Agents > Setup calls. One implementation, two entry points: nothing here is
 CLI-specific.
 
 Every mutation follows the same shape: load + validate the config file as

@@ -70,14 +70,14 @@
   }
   .day-band {
     min-width: 0;
-    padding: 0.35rem 0.7rem;
+    padding: 0.35rem 0.45rem;
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--rs);
     background: var(--panel);
     color: var(--ink-2);
     font-size: var(--t1);
-    white-space: nowrap;
+    line-height: 1.15;
   }
   .day-band-open {
     border-color: transparent;
@@ -794,8 +794,8 @@
     .day-scale span:not(.first, .last) {
       display: none;
     }
-    .day-band:not(.day-band-open) {
-      color: transparent;
+    .day-band:not(.day-band-open) span {
+      display: none;
     }
     .lanes li {
       grid-template-columns: minmax(0, 1fr) auto;

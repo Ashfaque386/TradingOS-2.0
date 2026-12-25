@@ -478,7 +478,7 @@ class Trader:
 
             lot = book.lots.get(symbol)
             if not lot:
-                raise ins.Unavailable(f"no lot size is known for {symbol} (the F&O universe)")
+                raise ins.Unavailable(f"no lot size is known for {symbol} (Settings > F&O stocks)")
             try:
                 if kind == "future":
                     return ins.model_future(

@@ -1,10 +1,10 @@
 """The skills the app ships with, described for the console.
 
 `src.agents.tools.registry.SKILLS` is the fixed set an agent can be granted: there is no way to add
-one at run time. The Settings page and the Agent Fleet used to ask for a skill's id as free text, so
-a typo granted a skill that does not exist and did nothing. This says what each one is, whether it
-does anything yet, and who holds it; the registry's own keys are the authority on which exist (a
-test holds this module to them).
+one at run time. The page used to ask for a skill's id as free text, so a typo granted a skill that
+does not exist and did nothing. This says what each one is, whether it does anything yet, and who
+holds it; the registry's own keys are the authority on which exist (a test holds this module to
+them).
 """
 
 from collections.abc import Mapping

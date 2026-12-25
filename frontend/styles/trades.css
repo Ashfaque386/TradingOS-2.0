@@ -66,6 +66,29 @@
     font-weight: 600;
     text-align: center;
   }
+  .month-box {
+    container: month / inline-size;
+  }
+  .month-short {
+    display: none;
+  }
+  /* a day too narrow for the whole amount says it in thousands instead of cutting it off */
+  @container month (max-width: 26.9rem) {
+    [data-long] .month-full {
+      display: none;
+    }
+    [data-long] .month-short {
+      display: inline;
+    }
+  }
+  @container month (max-width: 22.9rem) {
+    .month-full {
+      display: none;
+    }
+    .month-short {
+      display: inline;
+    }
+  }
   .month {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -389,9 +412,6 @@
     }
   }
   @media (max-width: 720px) {
-    .trade-table :is(td, th) {
-      padding-right: 0.5rem;
-    }
     .trade-table td:first-child {
       font-size: var(--t1);
     }
@@ -409,9 +429,6 @@
     }
     .month button {
       padding: 0.3rem 0.35rem;
-    }
-    .month button b {
-      font-size: var(--t1);
     }
   }
 }

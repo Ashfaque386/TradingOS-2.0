@@ -218,6 +218,11 @@
   .variant-table .swing {
     min-width: 8rem;
   }
+  @media (min-width: 1180px) and (max-width: 1399px) {
+    .variant-table .swing {
+      min-width: 2.75rem;
+    }
+  }
   .variant-table [data-current] > * {
     background: var(--accent-soft);
   }

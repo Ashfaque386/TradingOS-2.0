@@ -59,7 +59,7 @@ async def create_prompt_version(
     db.add(version)
     await db.flush()
     # Phase 19 (docs/phase19-audit.md Part 2.2): the audit found this
-    # module was the one Agent Fleet mutation not captured in the
+    # module was the one agent mutation not captured in the
     # hash-chained audit log, unlike Identity/Skills/Heartbeat/
     # Enable-Disable, all of which go through apply_config_text's own
     # audit write.

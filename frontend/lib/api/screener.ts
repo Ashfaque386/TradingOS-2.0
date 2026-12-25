@@ -175,7 +175,6 @@ export type ScreenerSymbol = {
   disclaimer: string
 }
 export const getScreenerBoard = () => apiGet<ScreenerBoard>('/api/v1/screener/board')
-export const getScreenerStatus = () => apiGet<ScreenerStatus>('/api/v1/screener/status')
 export const getScreenerOverview = () => apiGet<ScreenerOverview>('/api/v1/screener/overview')
 // How each kept session's bars, built during the session, compared with the official candles.
 export const getScreenerFeedQuality = () => apiGet<ScreenerFeedQuality>('/api/v1/screener/feed-quality')

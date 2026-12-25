@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Holidays, MacroCalendar } from '../lib/api'
 import { comingUp, holidayOn, shutDays } from '../lib/coming-up'
-import { MINUS, change, dayLong, dayMonth, dayNamed, dayShort, daySpan, many, momentShort, monthLong, plainly, profit, results, rupees, tone } from '../lib/format'
+import { MINUS, change, dayLong, dayMonth, dayNamed, dayShort, daySpan, many, momentShort, plainly, profitShort, profit, results, rupees, tone } from '../lib/format'
 import { rupeeTicks, weekStart } from '../lib/journal'
 
 // How figures and days read (lib/format.ts), and what is next on the calendars (lib/coming-up.ts).
@@ -19,10 +19,16 @@ test('results and changes carry their sign', () => {
   expect([tone(2), tone(-2), tone(0), tone(null)]).toEqual(['up', 'down', '', ''])
 })
 
+test('a small box says a profit in thousands or lakhs, never cut off', () => {
+  expect([468.4, -448, 0, -0.4, -999.6, -1234, 9949, 9950, -12345, 99_499, -120_000].map(profitShort)).toEqual(
+    ['+468', `${MINUS}448`, '0', '0', `${MINUS}1k`, `${MINUS}1.2k`, '+9.9k', '+10k', `${MINUS}12k`, '+99k', `${MINUS}1.2L`],
+  )
+})
+
 test('days are named the same in every browser', () => {
   expect([dayShort('2026-09-24'), dayMonth('2026-12-24T10:15:00'), dayNamed('2026-12-24'), dayLong('2026-12-25')]).toEqual(['24 Sep 2026', '24 Dec', 'Thu 24 Dec', 'Friday, 25 December 2026'])
   expect([dayShort('2026-02-30'), dayShort('soon'), dayShort(null)]).toEqual(['—', '—', '—'])
-  expect([monthLong('2026-12-24'), many(1, 'trade'), many(2, 'trade'), many(1200, 'replay')]).toEqual(['December 2026', '1 trade', '2 trades', '1,200 replays'])
+  expect([many(1, 'trade'), many(2, 'trade'), many(1200, 'replay')]).toEqual(['1 trade', '2 trades', '1,200 replays'])
   expect([momentShort('2026-12-21T01:30:00Z'), momentShort('2026-12-20T18:35:00Z'), momentShort('later')]).toEqual(['21 Dec 2026, 7:00 AM', '21 Dec 2026, 12:05 AM', '—'])
   expect([weekStart('2026-12-24'), weekStart('2026-12-21'), weekStart('2026-12-27')]).toEqual(['2026-12-21', '2026-12-21', '2026-12-21'])
 })

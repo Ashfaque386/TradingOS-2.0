@@ -1,4 +1,4 @@
-"""Screener > Journal and the Screener's watchlist (src.orchestration.screener_journal,
+"""Trades > My trades and the Screener's watchlist (src.orchestration.screener_journal,
 src.models.screener_journal).
 
 - /screener/journal: the trades the operator writes down, each linked to where the stock stood on
@@ -267,7 +267,7 @@ async def watch_symbol(
     """Watches a stock: a `scanner` alert when its price reaches one of its order blocks."""
     known = await db.scalar(select(FoUnderlying.symbol).where(FoUnderlying.symbol == body.symbol))
     if known is None:
-        raise HTTPException(422, f"{body.symbol} is not a stock or index in the F&O universe.")
+        raise HTTPException(422, f"{body.symbol} is not a stock or index on the F&O list.")
     if await db.get(ScreenerWatch, body.symbol) is not None:
         raise HTTPException(409, f"{body.symbol} is already watched.")
     row = ScreenerWatch(symbol=body.symbol, added_by=current_user.email)

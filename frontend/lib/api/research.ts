@@ -25,9 +25,8 @@ export interface PlaybookBacktest {
 }
 export interface PlaybookBacktestRequest { first_day: string; last_day: string; playbooks: string[]; settings: Record<string, number | string> }
 export const listPlaybookBacktests = () => apiGet<PlaybookBacktest[]>('/api/v1/research/backtests')
-export const getPlaybookBacktest = (id: string) => apiGet<PlaybookBacktest>(`/api/v1/research/backtests/${id}`)
 export const startPlaybookBacktest = (body: PlaybookBacktestRequest) => apiPost<PlaybookBacktest>('/api/v1/research/backtests', body)
-// ---- The off-day research (backend/src/orchestrator/research.py, Phase 6) ----
+// ---- The evening research (backend/src/orchestrator/research.py) ----
 
 export interface ResearchScore {
   trades: number
@@ -82,7 +81,6 @@ export interface ResearchStudy {
   proposals: ResearchProposal[]
 }
 export const getResearchStudies = () => apiGet<ResearchStudy[]>('/api/v1/research/studies')
-export const getResearchStudy = (id: string) => apiGet<ResearchStudy>(`/api/v1/research/studies/${id}`)
 export const startResearchStudy = (days = 30) => apiPost<ResearchStudy>('/api/v1/research/studies', { days })
 export const approveResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/approve`, {})
 export const rejectResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/reject`, {})

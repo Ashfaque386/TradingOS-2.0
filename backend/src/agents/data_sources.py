@@ -2,7 +2,7 @@
 
 The fundamentals and valuation agents need company results (src/data/fundamentals.py); the macro
 agent needs a released figure or a dated event (src/data/macro.py). Until the first fetch stores
-something, or for a deployment whose subscriptions name no share, Agent Fleet says the agent has
+something, or for a deployment whose watchlists name no share, the Agents page says the agent has
 no data rather than show an empty panel as if it were loading.
 """
 

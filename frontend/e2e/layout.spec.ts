@@ -12,8 +12,11 @@ import { E2E_USERS, login } from './utils'
 //   draws a border or a background by more than 2 px, with nothing in between clipping or scrolling it
 //   (a form wider than its card, seen on the Orders page at 1280 px);
 // - a control cut off: an input, select, text area, button or link that an ancestor hiding its
-//   overflow cuts by more than 2 px, so part of it cannot be seen or reached. (Text cut by a box that
-//   hides its overflow on purpose, with an ellipsis, is not a control and is left alone.);
+//   overflow cuts by more than 2 px, so part of it cannot be seen or reached;
+// - words or a figure cut off: text that a box hiding its overflow cuts at the side, so ₹1,234 reads
+//   as ₹1,23. (An ellipsis says that there is more, so text ending in one is left alone.);
+// - something to scroll sideways where there is room for all of it: a row of choices at any width, and
+//   from 1024 px up anything else, such as a table whose last column is out of sight;
 // - text smaller than 12 px.
 //
 // Hidden elements, fixed-position ones (menus, the mobile bar) and screen-reader-only text are left out.
@@ -84,6 +87,31 @@ async function faults(page: Page, label: string): Promise<string[]> {
             }
             if (['auto', 'scroll'].includes(es.overflowX) || ['auto', 'scroll'].includes(es.overflowY)) break
           }
+        }
+
+        // Words or a figure cut off at the side by a box that hides what overflows it.
+        const words = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent?.trim())
+        if (words.length && s.textOverflow !== 'ellipsis') {
+          const range = document.createRange()
+          range.setStart(words[0], 0)
+          range.setEnd(words[words.length - 1], words[words.length - 1].textContent?.length ?? 0)
+          const text = range.getBoundingClientRect()
+          for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+            const es = getComputedStyle(e)
+            if (es.position === 'fixed' || es.textOverflow === 'ellipsis' || ['auto', 'scroll'].includes(es.overflowX)) break
+            if (['hidden', 'clip'].includes(es.overflowX)) {
+              const cb = e.getBoundingClientRect()
+              const cut = text.right - cb.right
+              // A box of one pixel holds words for screen readers only (the folded sidebar's names).
+              if (cb.width > 1.5 && cut > tolerance) out.push(`${label}: "${el.textContent?.trim().slice(0, 20)}" is cut ${Math.round(cut)} px by ${where(e)}`)
+              break
+            }
+          }
+        }
+
+        // Something to scroll sideways where all of it should show.
+        if (['auto', 'scroll'].includes(s.overflowX) && el.closest('main') && (vw >= 1000 || el.matches('.seg')) && el.scrollWidth - el.clientWidth > tolerance) {
+          out.push(`${label}: ${el.scrollWidth - el.clientWidth} px has to be scrolled to sideways: ${where(el)}`)
         }
 
         // Off the right edge of the window, outside anything that scrolls or clips sideways.

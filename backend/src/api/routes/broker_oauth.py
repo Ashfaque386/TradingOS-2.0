@@ -130,7 +130,7 @@ async def zerodha_login_url_endpoint(
     if creds is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "save a Zerodha API key first (Broker Config), then connect",
+            "save a Zerodha API key first (Settings > Brokers), then connect",
         )
     redirect_uri = effective_redirect_uri(request, "zerodha", creds)
     # Persist the redirect_uri actually used for this login, so the
@@ -242,7 +242,7 @@ async def upstox_login_url_endpoint(
     if creds is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "save an Upstox API key first (Broker Config), then connect",
+            "save an Upstox API key first (Settings > Brokers), then connect",
         )
     redirect_uri = effective_redirect_uri(request, "upstox", creds)
     if creds.redirect_uri != redirect_uri or creds.token_duration != duration:

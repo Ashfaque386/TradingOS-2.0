@@ -558,7 +558,7 @@ async def test_an_empty_universe_is_said_in_words(tmp_path, monkeypatch, db_sess
     screener = MinuteScreener(ScreenerStore(tmp_path))
     reader = FakeReader(_sessions())
     await run_sweep(db_session_factory, lambda: reader, screener=screener, now=IN_SESSION)
-    assert screener.status.state == "idle" and "F&O universe" in screener.status.detail
+    assert screener.status.state == "idle" and "F&O list" in screener.status.detail
     assert reader.quote_calls == []
 
 
@@ -635,7 +635,7 @@ async def test_the_api_serves_the_live_board_overview_and_a_stocks_detail(
     assert all(b["formed_at"] for b in detail["order_blocks"] if not b["prior_session"])
 
     missing = await client.get("/api/v1/screener/symbol/NOTLISTED", headers=viewer)
-    assert missing.status_code == 404 and "not a stock in the F&O universe" in missing.text
+    assert missing.status_code == 404 and "not a stock on the F&O list" in missing.text
     index = await client.get("/api/v1/screener/symbol/NIFTY", headers=viewer)
     assert index.status_code == 404
 

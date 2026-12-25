@@ -14,8 +14,6 @@ import {
   register as apiRegister,
 } from '@/lib/api'
 
-export const ROLES: Role[] = ['SystemAdministrator', 'PortfolioManager', 'RiskManager', 'ReadOnlyAuditor']
-
 const FALLBACK_ROLE: Role = 'ReadOnlyAuditor'
 
 type AuthContextValue = {

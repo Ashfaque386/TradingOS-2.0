@@ -41,6 +41,18 @@ database: users, trades, the audit log), `/app/wal_archive`, `/qdrant/storage`, 
 `/app/data_lake`, `/app/data_lake_backups`, `/app/audit_archive`, `/app/backups`. Redis holds nothing that
 has to survive.
 
+The image the nightly CI run publishes, run that way:
+
+```bash
+docker run -d -p 8080:8080 \
+  -v tradingos_pgdata:/var/lib/postgresql/data -v tradingos_wal:/app/wal_archive \
+  -v tradingos_qdrant:/qdrant/storage -v tradingos_secrets:/app/secrets \
+  -v tradingos_data_lake:/app/data_lake -v tradingos_data_lake_backups:/app/data_lake_backups \
+  -v tradingos_audit_archive:/app/audit_archive -v tradingos_backups:/app/backups \
+  -e SECRETS_ENCRYPTION_KEY=<the key> \
+  ghcr.io/ashfaque386/tradingos-2.0-app:latest
+```
+
 ## Who runs as whom
 
 supervisord and nginx's master process run as root, which they need to give each program its user and to bind

@@ -279,7 +279,7 @@ def describe(entry: JournalEntry) -> dict[str, Any]:
 async def _check_symbol(db: AsyncSession, symbol: str, instrument: str) -> None:
     kind = await db.scalar(select(FoUnderlying.kind).where(FoUnderlying.symbol == symbol))
     if kind is None:
-        raise JournalRefused(422, f"{symbol} is not a stock or index in the F&O universe.")
+        raise JournalRefused(422, f"{symbol} is not a stock or index on the F&O list.")
     if kind == "index" and instrument == "equity":
         raise JournalRefused(422, f"{symbol} is an index. {NO_CASH_INDEX}")
 

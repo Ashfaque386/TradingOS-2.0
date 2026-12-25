@@ -41,7 +41,7 @@ NOT_CALLED_BY_THE_CONSOLE: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/webhooks/telegram"): "inbound webhook, called by Telegram",
     ("POST", "/api/v1/webhooks/discord"): "inbound webhook, called by Discord",
     ("POST", "/api/v1/webhooks/slack"): "inbound webhook, called by Slack",
-    # ---- by design: a scheduled job's manual trigger (Mission Control's Run now runs it) ----
+    # ---- by design: a scheduled job's manual trigger (System > Health's Run now runs it) ----
     ("POST", "/api/v1/market-data/backup"): "scheduled data-lake backup",
     ("POST", "/api/v1/market-data/bhavcopy-fallback"): "scheduled bhavcopy fallback",
     ("POST", "/api/v1/market-data/catalog-refresh"): "scheduled catalog refresh",
@@ -52,6 +52,10 @@ NOT_CALLED_BY_THE_CONSOLE: dict[tuple[str, str], str] = {
     # ---- by design: a single-item read that the list endpoint already covers ----
     ("GET", "/api/v1/chat/sessions/{}"): "the list and the messages endpoint cover it",
     ("GET", "/api/v1/screener/journal/{}"): "the journal list carries the same entry",
+    ("GET", "/api/v1/research/backtests/{}"): "the list carries the same backtest",
+    ("GET", "/api/v1/research/studies/{}"): "the list carries the same study",
+    ("GET", "/api/v1/risk-limits"): "the catalog carries each limit's value and its words",
+    ("GET", "/api/v1/screener/status"): "the board's answer carries it; for a look from a shell",
 }
 
 

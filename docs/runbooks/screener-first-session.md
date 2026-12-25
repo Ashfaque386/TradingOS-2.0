@@ -1,16 +1,14 @@
 # The Screener's first live session
 
-The minute Screener (Screener > Liquidity Board, Order Block Chart, Market Overview) has only run on
-fixture candles and recorded test data. This runbook is its first pass on a real session: what to switch
-on, what each status means, what to check at 09:16, 09:30, mid-session and after 15:30, and how to
-switch everything off. It closes item O2 of `docs/screener/screener-gaps-plan-2026-12-06.md`.
+How to check the minute Screener (Markets > Boards, Overview and Stock) against a real session: what to
+switch on, what each status means, what to check at 09:16, 09:30, mid-session and after 15:30, and how to
+switch everything off. It was written for item O2 of `docs/screener/screener-gaps-plan-2026-12-06.md`.
 
 **The Screener is analytics, not investment advice, and it places no order.** It reads quotes and
 candles; nothing in it calls an order method or `create_order_intent`, or changes a risk limit
-(`backend/tests/test_screener_import_closure.py`). Leave the strategy hand-off off for this pass (step
-1.4).
+(`backend/tests/test_screener_import_closure.py`).
 
-The method (every formula and constant) is `docs/screener/screener-method.md`, also at Screener > Method.
+The method (every formula and constant) is `docs/screener/screener-method.md`, also at Markets > How it works.
 
 ## What you need
 
@@ -28,22 +26,19 @@ Write what you see into **Record** at the end as you go.
 1. **The F&O list.** Settings > F&O stocks should list the stocks and their sectors, refreshed
    today: the job runs at 08:20 IST, and once shortly after the backend starts, from NSE's published
    files (cross-checked against Upstox's instrument master when Upstox is connected). If the list is
-   empty or the refresh failed, the page says why; the Screener stays **Idle** ("The F&O universe is
-   not loaded") until it is there.
-2. **The switch.** Settings > Screener > **Rank the F&O stocks every minute** (`screener_minute`): **On**. It is off by default.
+   empty or the refresh failed, the page says why; the Screener stays **Idle** until it is there.
+2. **The switch.** Settings > Screener > **Rank the F&O stocks every minute** (`screener_minute`): **On**. It is off by
+   default, and runs anyway while the trading day is switched on (Settings > Trading desk).
 3. **Alerts (optional).** Settings > Alerts: tick **Screener alerts** on
    the channel that should get them, then **Send a test message**. A channel saved for the first time gets every level except this one. The
    defaults are 5 for the top N (`screener_alert_top_n`) and at most 12 an hour
-   (`screener_alert_hourly_cap`); the rules are in Screener > Method, section 9.
-4. **The hand-off: leave it off.** `screener_handoff` stays **Off** for the first session. Switch it on
-   only once you have looked at a few days' boards, and only with an LLM provider configured (without
-   one it does nothing, by design).
-5. **Retention.** `screener_snapshot_keep_days` (90) decides how many days of per-minute snapshot
+   (`screener_alert_hourly_cap`); the rules are in Markets > How it works, section 9.
+4. **Retention.** `screener_snapshot_keep_days` (90) decides how many days of per-minute snapshot
    files are kept. The session files are always kept, and backed up nightly.
 
 ## 2. What the status line says
 
-Screener > Liquidity Board shows the state at the top (the same as `GET /api/v1/screener/status`):
+Markets > Boards shows the state at the top (the same as `GET /api/v1/screener/status`):
 
 | Shown | State | Means | Do |
 |---|---|---|---|
@@ -51,8 +46,8 @@ Screener > Liquidity Board shows the state at the top (the same as `GET /api/v1/
 | No broker connected | `no_broker` | no broker credentials, or a key that was never logged in | Settings > Brokers |
 | Broker session expired | `token_expired` | the morning expiry (about 06:00 IST) | Log in again in Settings > Brokers |
 | Market closed | `closed` | outside every session (holidays have none; special sessions in Settings count) | Nothing |
-| Preparing | `preparing` | the first sweep of the day: loading the universe and its futures | Wait a few seconds |
-| Idle | `idle` | no F&O universe loaded | Step 1.1 |
+| Preparing | `preparing` | the first sweep of the day: loading the F&O list and its futures | Wait a few seconds |
+| Idle | `idle` | no F&O list loaded | Step 1.1 |
 | Live | `running` | sweeping quotes every 5 s; a board each minute, 5 s after the minute | Nothing |
 
 Nothing is computed in any state but **Live**; the page then says why in words and shows no made-up
@@ -79,9 +74,9 @@ stack, 2026-12-06: switched on, a Sunday, no broker: "Market closed".)
 - Every stock is off both boards with "warming up": scores start at 09:30, after 15 one-minute bars.
   The notice says so.
 - Search a few stocks you know in **Find a stock**: each shows a reason, never a score yet.
-- **Market Overview**: breadth (advancers and decliners) against what your broker's terminal shows.
+- **Markets > Overview**: breadth (advancers and decliners) against what your broker's terminal shows.
 - Note how long the first board took to appear after 09:16:05, and any "partial data" notice (more
-  than 20% of the universe with stale quotes).
+  than 20% of the stocks with stale quotes).
 
 ### At 09:30 and 09:35
 
@@ -92,7 +87,7 @@ stack, 2026-12-06: switched on, a Sunday, no broker: "Market closed".)
   are not in the broker's list), the rows say "Not computed: OI" or "volume" rather than guess.
   Note in **Record** when volume and when OI first appear. The other three components (momentum,
   price action, volatility) are scored from today and the daily candles.
-- Open the **Order Block Chart** for the top bullish and top bearish stock. Compare the candles with
+- Open **Markets > Stock** for the top bullish and top bearish stock. Compare the candles with
   your broker's 1-minute chart: open, high, low and close of three or four candles, and the volume.
 - Choppy stocks (efficiency ratio under 0.30) and stocks with no clear direction are off both boards
   with that reason.
@@ -127,8 +122,6 @@ files. Neither needs anything from you.
 - **Everything:** Settings > Screener > `screener_minute`: **Off**. Sweeps and boards stop at
   once; the last board stays on screen labelled "Not live". Kept sessions stay for the baselines.
 - **Alerts only:** untick **Screener alerts** on each channel.
-- **The hand-off only:** `screener_handoff`: **Off**. Strategies it already made stay, like any
-  other, and can be deprecated in Strategies.
 
 None of these touches the paper or live trading engines, the kill switches or any risk limit.
 
@@ -159,7 +152,7 @@ token is refused at the handshake. Do this on a day after the first session went
      trade; about 1 s or more is a snapshot feed).
    - `bars.all`: the share of minutes whose high and low the stream caught exactly, and the mean
      and largest gap to the official candle, in percent of the price. Compare with the
-     `bar_check` of a polled session (Screener > Method, **Feed quality**, or the session file's
+     `bar_check` of a polled session (Markets > How it works, **Feed quality**, or the session file's
      `bar_check`).
 3. **Keep the evidence.** Copy `kite-rec.jsonl`, `kite-rec.official.json` and
    `kite-rec.report.json` out of the container and send them back: committed under
@@ -167,8 +160,8 @@ token is refused at the handshake. Do this on a day after the first session went
    real bytes on every CI run.
 4. **Only then, try the feed.** Settings > Screener > `screener_feed`: **streaming**. The
    status line should say "live stream (Zerodha)" within a few seconds of the next sweep; switch back
-   to **polling** at any time, and the stream closes at once. After the close, Screener > Method,
-   **Feed quality**, shows that session against the polled ones: the samples each feed gave, and
+   to **polling** at any time, and the stream closes at once. After the close, Markets > How it
+   works, **Feed quality**, shows that session against the polled ones: the samples each feed gave, and
    how often the high and low were caught exactly.
 
 ## Record
