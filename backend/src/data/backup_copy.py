@@ -120,13 +120,19 @@ def _mirror(
 
 
 def _copy_dumps(source: Path, target: Path, keep: int, result: CopyResult) -> None:
-    kept = [b for b in list_backups(source) if b.status == "ok"][:keep]
+    """The newest `keep` dumps of either place: one deleted here (Settings > Backups) keeps its copy
+    until newer ones take its place."""
+    here = {b.backup_id for b in list_backups(source) if b.status == "ok"}
+    there = {b.backup_id for b in list_backups(target) if b.status == "ok"}
+    kept = sorted(here | there, reverse=True)[:keep]
     names: set[str] = set()
-    for info in kept:
-        dump, manifest = dump_path(source, info.backup_id), manifest_path(source, info.backup_id)
+    for backup_id in kept:
+        dump, manifest = dump_path(source, backup_id), manifest_path(source, backup_id)
         names.update({dump.name, manifest.name})
+        if backup_id not in here:
+            continue
         if not _same(dump, target / dump.name):
-            expected = load_manifest(source, info.backup_id).sha256
+            expected = load_manifest(source, backup_id).sha256
             _copy_file(dump, target / dump.name, sha256=expected)
             result.copied.append(f"postgres/{dump.name}")
         if not _same(manifest, target / manifest.name):

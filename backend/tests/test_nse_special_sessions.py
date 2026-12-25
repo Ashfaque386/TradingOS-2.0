@@ -1,4 +1,4 @@
-"""Settings > NSE holidays > special sessions: sessions NSE announces outside its regular hours
+"""Settings > NSE calendar, special sessions: sessions NSE announces outside its regular hours
 (Muhurat trading on Diwali, Saturday disaster-recovery sessions ...), entered from its circular.
 
 A session added here is one both clocks see at once: the Screener's session clock and, since gap P5

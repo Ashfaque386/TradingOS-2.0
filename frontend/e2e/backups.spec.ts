@@ -3,9 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
-// Settings > System and backups: the Postgres backup, made for real (pg_dump, the manifest, the check)
-// through the real API, and what the page says about it. The backend's folder is emptied first so the
-// "nothing yet" warning is the true starting point; the specs run in order and share what they make.
+// Settings > Backups: the database backup, made for real (pg_dump, the manifest, the check) through the
+// real API, what the page says about it, and deleting old ones with the newest three always kept. The
+// backend's folder is emptied first so the "nothing yet" warning is the true starting point; the specs run
+// in order and share what they make.
 
 const BACKUPS_DIR = path.resolve(__dirname, '../../backend/backups')
 
@@ -23,32 +24,31 @@ const section = (page: import('@playwright/test').Page) => page.getByTestId('bac
 
 test('with nothing backed up, the page says there is nothing to restore from', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=backups')
+  await page.goto('/settings/backups')
 
   const summary = section(page).getByTestId('backup-summary-postgres')
-  await expect(summary).toContainText('No database backup has been made, so there is nothing to restore the database from.')
-  await expect(summary).toHaveAttribute('data-tone', 'warn')
+  await expect(summary).toHaveText('There is no backup of the database, so nothing to restore it from.')
+  await expect(page.getByRole('heading', { name: 'The database has no backup' })).toBeVisible()
   await expect(section(page).getByTestId('backups-postgres').getByTestId('backup-row')).toHaveCount(0)
-  await expect(section(page).getByTestId('backup-schedule')).toContainText('Postgres every day at 22:45 IST')
 })
 
 test('Back up now makes a real, checked backup and the page shows it', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=backups')
+  await page.goto('/settings/backups')
 
   await section(page).getByTestId('backup-now').click()
 
-  await expect(section(page).getByTestId('backup-result')).toContainText(/^Backed up as \d{8}T\d{6}Z \(.+, checked\)\./, { timeout: 120_000 })
-  const summary = section(page).getByTestId('backup-summary-postgres')
-  await expect(summary).toHaveAttribute('data-tone', 'ok')
-  await expect(summary).toContainText(/The newest database backup is from (under a minute|\d+ min) ago\./)
+  await expect(section(page).getByTestId('backup-result')).toContainText(/^Backed up and checked: .+ [KM]B\./, { timeout: 120_000 })
+  await expect(page.getByRole('heading', { name: /^Backed up today at \d{1,2}:\d{2} [AP]M$/ })).toBeVisible()
+  await expect(section(page).getByTestId('backup-summary-postgres')).toHaveCount(0) // nothing to warn of
 
   const rows = section(page).getByTestId('backups-postgres').getByTestId('backup-row')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toHaveAttribute('data-status', 'ok')
   await expect(rows.first()).toContainText(/\d+ tables, [\d,]+ rows, audit (entry \d+|log empty)/)
-  await expect(rows.first().locator('code').first()).toHaveText(/^[0-9a-f]{12}$/)
-  await expect(rows.first()).toContainText('Usable')
+  // The only one there is cannot be deleted.
+  await expect(rows.first()).toContainText('Protected')
+  await expect(rows.first().getByRole('button')).toHaveCount(0)
 
   // On disk: the dump and its manifest, and nothing half-written left behind.
   const files = fs.readdirSync(BACKUPS_DIR).sort()
@@ -62,45 +62,96 @@ test('Back up now makes a real, checked backup and the page shows it', async ({ 
   expect(fs.statSync(path.join(BACKUPS_DIR, files[0])).mode & 0o077).toBe(0)
 })
 
-test('a dump that never finished is listed as not usable, and the page says the latest attempt failed', async ({ page }) => {
+test('a dump that never finished is listed as unfinished, and the page says the latest attempt failed', async ({ page }) => {
   const later = new Date(Date.now() + 60_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
   const unfinished = path.join(BACKUPS_DIR, `postgres-${later}.dump`)
   fs.writeFileSync(unfinished, 'half a dump')
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=backups')
+    await page.goto('/settings/backups')
 
     const rows = section(page).getByTestId('backups-postgres').getByTestId('backup-row')
     await expect(rows).toHaveCount(2)
     await expect(rows.first()).toHaveAttribute('data-status', 'incomplete')
     await expect(rows.first()).toContainText('the dump has no manifest: it did not finish')
-    await expect(rows.first()).toContainText('Not usable')
+    await expect(rows.first()).toContainText('unfinished')
     await expect(rows.nth(1)).toHaveAttribute('data-status', 'ok')
-    await expect(section(page).getByTestId('backup-summary-postgres')).toContainText('The latest attempt did not finish and cannot be restored from.')
+    await expect(section(page).getByTestId('backup-summary-postgres')).toContainText('The latest attempt did not finish and cannot be used.')
   } finally {
     fs.rmSync(unfinished, { force: true })
   }
 })
 
-test('the data lake has its own line, judged on its own', async ({ page }) => {
-  await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=backups')
+/** Copies the one real backup under earlier dates: usable ones, as older nights would have left them. */
+function olderBackups(days: number[]) {
+  const [dump, manifest] = fs.readdirSync(BACKUPS_DIR).sort()
+  const read = JSON.parse(fs.readFileSync(path.join(BACKUPS_DIR, manifest), 'utf-8')) as Record<string, unknown>
+  const id = dump.replace(/^postgres-|\.dump$/g, '')
+  for (const ago of days) {
+    const made = new Date(Date.now() - ago * 86_400_000)
+    const older = made.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
+    fs.copyFileSync(path.join(BACKUPS_DIR, dump), path.join(BACKUPS_DIR, `postgres-${older}.dump`))
+    const text = JSON.stringify(read).replaceAll(id, older)
+    const named = { ...(JSON.parse(text) as Record<string, unknown>), created_at: made.toISOString() }
+    fs.writeFileSync(path.join(BACKUPS_DIR, `postgres-${older}.manifest.json`), JSON.stringify(named))
+  }
+}
 
-  await expect(section(page).getByTestId('backups-lake')).toBeVisible()
-  await expect(section(page).getByTestId('backup-summary-lake')).toBeVisible()
-  await expect(section(page).getByTestId('backup-summary-postgres')).toHaveAttribute('data-tone', 'ok')
+test('an old backup can be deleted, one or all but the newest, and the newest three cannot', async ({ page }) => {
+  olderBackups([1, 2, 3, 4, 5])
+  await login(page, E2E_USERS.admin)
+  await page.goto('/settings/backups')
+  const database = section(page).getByTestId('backups-postgres')
+  const rows = database.getByTestId('backup-row')
+  await expect(rows).toHaveCount(6)
+  await expect(database.locator('[data-protected]')).toHaveCount(3)
+  for (const n of [0, 1, 2]) await expect(rows.nth(n)).toHaveAttribute('data-protected', 'true')
+
+  // One: asked first, and cancelling deletes nothing.
+  await rows.last().getByRole('button', { name: /^Delete the backup of / }).click()
+  const one = page.getByRole('dialog', { name: 'Delete this backup?' })
+  await expect(one).toContainText('It cannot be brought back.')
+  await one.getByRole('button', { name: 'Cancel' }).click()
+  await expect(rows).toHaveCount(6)
+  await rows.last().getByRole('button', { name: /^Delete the backup of / }).click()
+  await one.getByRole('button', { name: 'Delete it' }).click()
+  await expect(section(page).getByTestId('backup-deleted-postgres')).toContainText('Deleted 1 backup')
+  await expect(rows).toHaveCount(5)
+  expect(fs.readdirSync(BACKUPS_DIR)).toHaveLength(10)
+
+  // All but the newest three.
+  await database.getByRole('button', { name: 'Delete the rest' }).click()
+  await page.getByRole('dialog', { name: 'Delete 2 backups?' }).getByRole('button', { name: 'Delete 2' }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(database.getByRole('button', { name: 'Delete the rest' })).toHaveCount(0)
+
+  // The server holds the same line, whatever is sent to it.
+  const token = await tokenFor(E2E_USERS.admin)
+  const { body } = await api<{ postgres: { backups: { backup_id: string }[] } }>(token, '/api/v1/system/backups')
+  expect((await api(token, `/api/v1/system/backups/postgres/${body.postgres.backups[0].backup_id}`, { method: 'DELETE' })).status).toBe(409)
+  expect((await api(token, '/api/v1/system/backups/postgres/prune', { method: 'POST', body: { keep: 2 } })).status).toBe(422)
+  expect(fs.readdirSync(BACKUPS_DIR)).toHaveLength(6)
 })
 
-test('the page reminds an administrator what no backup holds', async ({ page }) => {
+test('the market data has its own list, judged on its own', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=backups')
+  await page.goto('/settings/backups')
 
+  await expect(section(page).getByTestId('backups-lake')).toBeVisible()
+  await expect(section(page).getByTestId('backup-summary-postgres')).toHaveCount(0)
+})
+
+test('the page says what no backup holds, and that these are on this computer only', async ({ page }) => {
+  await login(page, E2E_USERS.admin)
+  await page.goto('/settings/backups')
+
+  await page.getByRole('button', { name: 'Show: What no backup holds' }).click()
   const reminder = section(page).getByTestId('key-custody')
   await expect(reminder).toContainText('SECRETS_ENCRYPTION_KEY')
   await expect(reminder).toContainText('cannot be read after a restore')
   await expect(reminder).toContainText('Settings > Security')
   // This test deployment mounts no copy folder, and the page says what that means.
-  await expect(section(page).getByTestId('copy-summary')).toContainText('exist only on this machine')
+  await expect(section(page).getByTestId('copy-summary')).toContainText('exist only on this computer')
   await expect(section(page).getByTestId('backups-wal')).toHaveCount(0) // no WAL archive configured here
 })
 
@@ -119,19 +170,18 @@ test('an administrator sees what the app checks before the first live session', 
 
 test('Settings > Security asks for the encryption key to be kept elsewhere, by fingerprint only', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=security')
+  await page.goto('/settings/security')
 
   const card = page.getByTestId('encryption-key-card')
-  await expect(card).toContainText('Encryption key')
   await expect(card.getByText(/fingerprint/).first()).toBeVisible()
   await expect(card).not.toContainText('SECRETS_ENCRYPTION_KEY=')
 })
 
-test('anyone else sees the section but no backups and no button, and the API refuses them', async ({ page }) => {
+test('anyone else is told who can see the backups, and the API refuses them', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/settings?section=backups')
+  await page.goto('/settings/backups')
 
-  await expect(section(page)).toContainText('SystemAdministrator role required')
+  await expect(page.getByText('Only an administrator can see the backups.')).toBeVisible()
   await expect(page.getByTestId('backup-now')).toHaveCount(0)
   await expect(page.getByTestId('backups-postgres')).toHaveCount(0)
   await expect(page.getByTestId('key-custody')).toHaveCount(0)

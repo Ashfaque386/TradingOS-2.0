@@ -1,7 +1,7 @@
 """The single outbound-alert choke point (Build Spec §18): every one of
 this phase's four alert levels (kill-switch trip, sign-off item, go-live
 gate pass, daily summary -- src.notifications.types.AlertLevel, the exact
-set app/settings/page.tsx's ALERT_LEVELS already names) fans out through
+set the console's ALERT_LEVELS names) fans out through
 `notify()`, never through a caller constructing its own httpx call. A
 channel with no config, disabled, or not subscribed to this alert level
 is silently skipped -- that is the normal, expected case for a fresh

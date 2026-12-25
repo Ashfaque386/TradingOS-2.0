@@ -85,6 +85,8 @@ class BackupEntryResponse(BaseModel):
     created_at: datetime_type
     age_seconds: float
     size_bytes: int
+    # One of the newest usable backups, which cannot be deleted.
+    protected: bool = False
     # The SHA-256 of the dump (Postgres) or of the manifest (lake: it holds each file's own).
     sha256: str | None = None
     note: str | None = None
@@ -102,8 +104,9 @@ class BackupEntryResponse(BaseModel):
 class BackupKindResponse(BaseModel):
     kind: Literal["postgres", "lake"]
     directory: str
-    # Newest first, at most ten.
+    # Newest first.
     backups: list[BackupEntryResponse]
+    total_bytes: int
     # Age of the newest usable backup; null when there is none.
     newest_ok_age_seconds: float | None
     # No usable backup, or the newest is older than `stale_after_hours`.
@@ -159,6 +162,8 @@ class BackupsResponse(BaseModel):
     stale_after_hours: float
     keep_count: int
     retention_days: int
+    # The newest this many usable backups of each kind cannot be deleted.
+    protected_count: int
     schedule: str
     postgres: BackupKindResponse
     lake: BackupKindResponse
@@ -172,6 +177,16 @@ class PostgresBackupRunResponse(BaseModel):
     backup: BackupEntryResponse
     # Ids of the older backups removed by retention in the same run.
     pruned: list[str]
+
+
+class PruneBackupsRequest(BaseModel):
+    # How many of the newest usable backups to keep; the server refuses fewer than it protects.
+    keep: int = Field(ge=1, le=1000)
+
+
+class BackupsDeletedResponse(BaseModel):
+    deleted: list[str]
+    freed_bytes: int
 
 
 class LoginRequest(BaseModel):
@@ -607,8 +622,49 @@ class HolidayEntryResponse(BaseModel):
     date: str
     weekday: str
     name: str | None
-    source: str
+    source: str  # in words
+    # built_in (a fixed date, never changed) | file | nse | settings (a person's)
+    origin: str
+    # Whether NSE's own list, as last read, has it; null when that year's list was never read.
+    on_nse_list: bool | None
     on_weekend: bool
+
+
+class LeftOutHolidayResponse(BaseModel):
+    """A date a person removed that NSE's list or the calendar file has: it stays removed."""
+
+    date: str
+    weekday: str
+    name: str
+    removed_by: str
+    on_nse_list: bool | None
+
+
+class CalendarChangeResponse(BaseModel):
+    day: str
+    name: str
+    what: str  # added | renamed | dropped
+
+
+class NseCalendarStateResponse(BaseModel):
+    """How the daily check of NSE's list is doing (src.data.nse_holiday_fetch)."""
+
+    enabled: bool
+    checked_at: str | None  # the newest attempt
+    read_at: str | None  # the newest one that read a list
+    problem: str | None  # what the newest attempt could not do, in words
+    list_url: str | None  # where this year's list was read
+    muhurat: str | None  # the day NSE says has Muhurat trading
+    changed_at: str | None
+    changes: list[CalendarChangeResponse]  # what the last check that changed anything did
+
+
+class CalendarCheckResponse(BaseModel):
+    """What "Check now" did."""
+
+    ok: bool
+    summary: str
+    changes: list[CalendarChangeResponse]
 
 
 class SpecialSessionEntryResponse(BaseModel):
@@ -627,7 +683,9 @@ class HolidaysResponse(BaseModel):
     # Sessions outside the regular hours, entered in Settings from NSE's circulars. Only the
     # Screener's session clock honours them; the trading layer's market hours do not.
     special_sessions: list[SpecialSessionEntryResponse] = []
-    # False: the calendar file lists nothing for this year, so its movable holidays (Holi, Eid,
+    left_out: list[LeftOutHolidayResponse] = []
+    nse: NseCalendarStateResponse
+    # False: nothing movable is in the calendar for this year, so its movable holidays (Holi, Eid,
     # Diwali ...) are being treated as trading days. `warning` says so in words.
     calendar_file_covers_year: bool
     warning: str | None
@@ -937,7 +995,7 @@ class EngineAlertListResponse(BaseModel):
 
 
 class TestAlertStatusResponse(BaseModel):
-    # The channels set to receive engine alerts (Settings > Notification channels).
+    # The channels set to receive engine alerts (Settings > Alerts).
     engine_channels: list[str]
     # When a test alert last went out to them.
     last_test_delivered_at: datetime_type | None
@@ -1151,11 +1209,12 @@ class SystemVitalsResponse(BaseModel):
 
 
 class OperatingValueResponse(BaseModel):
-    """One value in Settings > Operating values (src.core.operator_settings)."""
+    """One value set in the Settings pages (src.core.operator_settings)."""
 
     key: str
-    group: str
-    group_label: str
+    page: str  # the Settings page it is on (operator_settings.SETTINGS_PAGES)
+    heading: str
+    advanced: bool
     label: str
     help: str
     kind: Literal["number", "integer", "choice"]
@@ -1163,6 +1222,7 @@ class OperatingValueResponse(BaseModel):
     minimum: float | None
     maximum: float | None
     choices: list[str]
+    choice_labels: list[str]  # what each choice is called; empty for an on/off value
     nullable: bool
     value: float | int | str | None
     default: float | int | str | None
@@ -1211,6 +1271,21 @@ class FoCrossCheckResponse(BaseModel):
     only_there: list[str]
 
 
+class FoLotChangeResponse(BaseModel):
+    symbol: str
+    before: int
+    after: int
+
+
+class FoListChangeResponse(BaseModel):
+    """What the last refresh that changed the list did."""
+
+    at: str
+    added: list[str]
+    dropped: list[str]
+    lots: list[FoLotChangeResponse]
+
+
 class FoUniverseResponse(BaseModel):
     loaded: bool
     # Said when nothing is loaded, or what is loaded is not current: in words, never a guess.
@@ -1226,6 +1301,7 @@ class FoUniverseResponse(BaseModel):
     stocks: int
     unclassified: list[str]
     cross_check: FoCrossCheckResponse | None
+    last_change: FoListChangeResponse | None
     underlyings: list[FoUnderlyingResponse]
 
 
@@ -1392,10 +1468,23 @@ class MacroIndicatorResponse(BaseModel):
     stale: bool
 
 
+class LeftOutMacroEventResponse(BaseModel):
+    """A date read from RBI or MOSPI that a person removed: no fetch brings it back."""
+
+    day: str
+    kind: str
+    title: str
+    source: str
+    removed_by: str
+
+
 class MacroCalendarResponse(BaseModel):
     events: list[MacroEventResponse]
     indicators: list[MacroIndicatorResponse]
-    fetch: FetchStatusResponse
+    fetch: FetchStatusResponse  # the released figures
+    dates: FetchStatusResponse  # the coming dates, from RBI and MOSPI
+    enabled: bool  # whether the app fetches both by itself
+    left_out: list[LeftOutMacroEventResponse]
 
 
 class AddMacroEventRequest(BaseModel):

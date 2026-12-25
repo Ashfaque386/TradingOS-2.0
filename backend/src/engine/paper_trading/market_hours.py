@@ -15,7 +15,7 @@ code.
 
 **Special sessions (gap P5, operator's decision of 2026-12-12).** A session NSE announces outside
 its regular hours (Muhurat trading on Diwali, a Saturday disaster-recovery session), entered in
-Settings > NSE holidays from NSE's circular, opens this clock too, at its own hours only: the paper
+Settings > NSE calendar from NSE's circular, opens this clock too, at its own hours only: the paper
 and live engines trade in it as in the regular session. Nothing else about an order changes: the
 kill switch, the risk gate, the compliance checker, the caps and the autonomy switch do not consult
 the clock and stop an order in a special session exactly as in any other. A day's sessions are

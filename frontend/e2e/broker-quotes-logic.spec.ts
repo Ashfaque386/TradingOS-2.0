@@ -28,13 +28,13 @@ test.describe('what a broker status says about refused quotes', () => {
         }),
       ),
     ).toBe(
-      '1 quote refused since the credentials last changed, the latest INFY at 09:31 IST: the exchange stamp (2026-10-30 15:29 IST) is from a previous day. Nothing trades on a refused quote.',
+      '1 price not used since the last sign-in, the latest INFY on 2 Nov 2026, 9:31 AM: the exchange stamp (2026-10-30 15:29 IST) is from a previous day. Nothing trades on a price that is not used.',
     )
   })
 
   test('several, with only what is known', () => {
     expect(describeQuoteRefusals(status({ quotes_refused_count: 4 }))).toBe(
-      '4 quotes refused since the credentials last changed. Nothing trades on a refused quote.',
+      '4 prices not used since the last sign-in. Nothing trades on a price that is not used.',
     )
   })
 })

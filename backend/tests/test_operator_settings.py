@@ -55,13 +55,24 @@ async def _audit_count(db_session_factory) -> int:
 # ---- the registry ----
 
 
-def test_every_operating_value_is_a_real_settings_field_with_a_known_group():
+def test_every_operating_value_is_a_real_settings_field_on_a_known_page():
     fields = Settings.model_fields
     for entry in ops.OPERATING_VALUES:
         assert entry.key in fields, entry.key
-        assert entry.group in ops.GROUP_LABELS
+        assert entry.page in ops.SETTINGS_PAGES and entry.heading, entry.key
         assert entry.kind != "choice" or entry.choices
     assert len({entry.key for entry in ops.OPERATING_VALUES}) == len(ops.OPERATING_VALUES)
+
+
+def test_every_value_is_said_in_plain_words():
+    for entry in ops.OPERATING_VALUES:
+        # One line of help, and a name for each choice that is not simply on or off.
+        assert 0 < len(entry.help) <= 170, entry.key
+        assert entry.help.endswith("."), entry.key
+        if entry.kind == "choice" and set(entry.choices) != {"on", "off"}:
+            assert len(entry.choice_labels) == len(entry.choices), entry.key
+        else:
+            assert entry.choice_labels == (), entry.key
 
 
 def test_every_default_the_code_ships_is_a_value_its_own_entry_accepts():
@@ -148,7 +159,9 @@ async def test_every_role_reads_the_values_with_their_defaults(client, pm):
     assert set(by_key) == {entry.key for entry in ops.OPERATING_VALUES}
     capital = by_key["live_starting_capital"]
     assert capital["value"] is None and capital["overridden"] is False
-    assert capital["group_label"] == "Live account" and capital["nullable"] is True
+    assert (capital["page"], capital["heading"]) == ("trading-desk", "Paper or live")
+    assert capital["nullable"] is True and capital["advanced"] is False
+    assert by_key["orchestrator_mode"]["choice_labels"] == ["Paper", "Dry run", "Live"]
     roll = by_key["paper_options_min_days_to_expiry"]
     assert roll["value"] == roll["default"] == get_settings().paper_options_min_days_to_expiry
     assert roll["unit"] == "days" and roll["minimum"] == 0 and roll["maximum"] == 60
@@ -225,7 +238,7 @@ async def test_a_value_outside_its_limits_is_refused_in_words_and_changes_nothin
     resp = await client.put(f"{BASE}/login_lockout_minutes", json={"value": 0}, headers=admin)
 
     assert resp.status_code == 422
-    assert resp.json()["detail"] == "Account locked for: must be from 1 to 1440 min."
+    assert resp.json()["detail"] == "Account locked for: must be from 1 to 1440 minutes."
     assert get_settings().login_lockout_minutes == before
     assert await _audit(db_session_factory, "operator_setting.changed") == []
 

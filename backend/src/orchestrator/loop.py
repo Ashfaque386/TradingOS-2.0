@@ -407,7 +407,7 @@ class Orchestrator:
         else:
             macro = Decision(
                 now, st.state, "macro", "quiet",
-                "No macro event is on file for today (Settings > Macro calendar).",
+                "No macro event is on file for today (Settings > Economic calendar).",
                 agent="macro-agent",
             )  # fmt: skip
         if filed:

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { LlmProviderStatus } from '../lib/api'
 import { MAX_TITLE, exportFilename, providerChoices, titleProblem } from '../lib/chat-view'
-import { SECTION_IDS, placeOf, sectionFromQuery, sectionToUrl } from '../lib/settings-view'
+import { PAGE_IDS, SETTINGS_MENU, pageAt, pagesMatching, placeOf, settingsHref } from '../lib/settings-view'
 
 // What the Chat page and the Settings address decide, with no browser and no backend: each case states
 // the answer worked out by hand.
@@ -50,24 +50,29 @@ test('a conversation is saved under the server\'s own file name', () => {
   expect(exportFilename('abc', 'json')).toBe('chat_abc.json')
 })
 
-test.describe('the Settings address', () => {
-  test('names a section, and anything else is ignored', () => {
-    expect(sectionFromQuery('?section=llm')).toBe('llm')
-    expect(sectionFromQuery('?oauth=success&broker=zerodha&section=broker')).toBe('broker')
-    expect(sectionFromQuery('')).toBeNull()
-    expect(sectionFromQuery('?section=admin')).toBeNull()
-    expect(sectionFromQuery('?section=')).toBeNull()
-    expect(sectionFromQuery('?section=LLM')).toBeNull()
+test.describe('the pages of Settings', () => {
+  test('each has an address of its own, and Settings opens on the first', () => {
+    expect(settingsHref('trading-desk')).toBe('/settings')
+    expect(settingsHref('security')).toBe('/settings/security')
+    expect(PAGE_IDS).toHaveLength(13)
+    for (const id of PAGE_IDS) expect(pageAt(settingsHref(id))).toBe(id)
+    expect(pageAt('/settings/nonsense')).toBe('trading-desk')
   })
 
-  test('is the bare page for the section it opens on, and carries any other', () => {
-    expect(sectionToUrl('operating')).toBe('/settings')
-    expect(sectionToUrl('security')).toBe('/settings?section=security')
+  test('the menu holds every page once, under the four groups, with Appearance on its own at the end', () => {
+    expect(SETTINGS_MENU.map((group) => group.group)).toEqual(['Trading', 'Market data', 'Connections', 'Safety', null])
+    expect(SETTINGS_MENU.flatMap((group) => group.pages)).toEqual(PAGE_IDS)
+    expect(SETTINGS_MENU.at(-1)!.pages).toEqual(['appearance'])
   })
 
-  test('survives a round trip for every section', () => {
-    expect(SECTION_IDS).toHaveLength(11)
-    for (const id of SECTION_IDS) expect(sectionFromQuery(sectionToUrl(id).split('?')[1] ? `?${sectionToUrl(id).split('?')[1]}` : '') ?? 'operating').toBe(id)
+  test('are found by name or by what they used to be called', () => {
+    expect(pagesMatching('backup')).toEqual(['backups'])
+    expect(pagesMatching('notification channels')).toEqual(['alerts'])
+    expect(pagesMatching('macro')).toEqual(['economic-calendar'])
+    expect(pagesMatching('universe')).toEqual(['fo-stocks'])
+    expect(pagesMatching('operating values')).toEqual(['trading-desk'])
+    expect(pagesMatching('  ')).toEqual([])
+    expect(pagesMatching('zebra')).toEqual([])
   })
 })
 
@@ -77,7 +82,8 @@ test('a readiness check leads to the Settings page it names', () => {
   const places = [...checks.matchAll(/^\s+"(Settings > [^"]*|Risk)",$/gm)].map((m) => m[1])
   expect(places.length).toBeGreaterThan(8)
   for (const place of places) expect(placeOf(place)?.href, place).toMatch(/^\/settings/)
-  expect(placeOf('Settings > System and backups > Back up now')?.href).toBe('/settings?section=backups')
-  expect(placeOf('Settings > Operating values')?.href).toBe('/settings')
+  expect(placeOf('Settings > Backups > Back up now')?.href).toBe('/settings/backups')
+  expect(placeOf('Settings > Trading desk')?.href).toBe('/settings')
+  expect(placeOf('Risk')).toEqual({ label: 'Risk limits', href: '/settings/risk-limits' })
   expect(placeOf('Somewhere else')).toBeNull()
 })

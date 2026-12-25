@@ -1,9 +1,9 @@
 """Says, until it is done, that a year's movable NSE holidays have not been entered.
 
 The fixed-date holidays are always in the calendar; Holi, Eid, Diwali and the rest are only known
-once NSE publishes its circular, usually in December, and are added in Settings > NSE holidays. A
+once NSE publishes its circular, usually in December, and are added in Settings > NSE calendar. A
 year with none of them treats every one as a trading day: the schedulers run, the backtest gate
-expects a bar, the Paper Desk's clock says open. So:
+expects a bar, the market's clock says open. So:
 
 - from 1 December, next year missing is a warning: the circular is due;
 - the current year missing is critical: it is already wrong today.
@@ -41,7 +41,7 @@ def missing_holiday_conditions(today: date) -> list[AlertCandidate]:
                 detail=(
                     f"Every movable holiday of {today.year} (Holi, Eid, Diwali ...) is treated as "
                     "a trading day: the schedulers run and the backtest gate expects a bar. Add "
-                    "them in Settings > NSE holidays from NSE's holiday circular."
+                    "them in Settings > NSE calendar from NSE's holiday circular."
                 ),
             )
         )
@@ -55,7 +55,7 @@ def missing_holiday_conditions(today: date) -> list[AlertCandidate]:
                 title=f"NSE's {following} holidays are not in yet",
                 detail=(
                     f"NSE publishes the {following} holiday circular in December. Add its movable "
-                    "holidays in Settings > NSE holidays before 1 January, or each of them will be "
+                    "holidays in Settings > NSE calendar before 1 January, or each of them will be "
                     "treated as a trading day."
                 ),
             )

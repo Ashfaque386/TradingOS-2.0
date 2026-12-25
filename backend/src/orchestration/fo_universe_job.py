@@ -58,6 +58,53 @@ def upstox_cross_check_source() -> CrossCheckSource | None:
     return get_instruments().futures_underlyings
 
 
+def connected_cross_check() -> tuple[CrossCheckSource | None, str]:
+    """What the list can be checked against now: Upstox's file, or Kite's with a valid session."""
+    check = upstox_cross_check_source()
+    if check is None and (check := kite_cross_check_source()) is not None:
+        return check, KITE_CROSS_CHECK_SOURCE
+    return check, CROSS_CHECK_SOURCE
+
+
+def refresh_in_words(outcome: RefreshOutcome) -> str:
+    """What a refresh did, in a sentence for the agent's log and the Settings page."""
+    if not outcome.listed:
+        return f"Could not refresh the F&O list: {'; '.join(outcome.problems)}."
+    said = [f"Read NSE's F&O list: {outcome.listed} stocks and indices"]
+    change = outcome.change
+    if change is not None:
+        lots = [f"{lot.symbol} {lot.before} to {lot.after}" for lot in change.lots]
+        for words, named in (
+            ("new", change.added),
+            ("no longer listed", change.dropped),
+            ("lot sizes changed", lots),
+        ):
+            if named:
+                more = f" and {len(named) - 12} more" if len(named) > 12 else ""
+                said.append(f"{words}: {', '.join(named[:12])}{more}")
+    if len(said) == 1:
+        said.append("nothing changed")
+    problem = f" Not everything could be read: {'; '.join(outcome.problems)}." * bool(
+        outcome.problems
+    )
+    return "; ".join(said) + "." + problem
+
+
+async def credit_refresh(
+    session_factory: async_sessionmaker[AsyncSession] | None, outcome: RefreshOutcome
+) -> None:
+    """The refresh, under the data ingestion agent's name in the day's log."""
+    from src.orchestrator import agent_work
+
+    await agent_work.record(
+        session_factory,
+        "data-ingestion-agent",
+        "fo_list",
+        "refreshed" if outcome.listed else "failed",
+        refresh_in_words(outcome),
+    )
+
+
 async def run_fo_universe_job(
     session_factory: async_sessionmaker[AsyncSession],
     *,
@@ -73,12 +120,10 @@ async def run_fo_universe_job(
     source = sources or NseUniverseSources()
     check, check_name = cross_check_source, CROSS_CHECK_SOURCE
     if check is None:
-        check = upstox_cross_check_source()
-    if check is None and (check := kite_cross_check_source()) is not None:
-        check_name = KITE_CROSS_CHECK_SOURCE
+        check, check_name = connected_cross_check()
     try:
         async with session_factory() as db:
-            return await refresh_universe(
+            outcome = await refresh_universe(
                 db,
                 sources=source,
                 cross_check_source=check,
@@ -86,6 +131,8 @@ async def run_fo_universe_job(
                 today=moment.astimezone(IST).date(),
                 now=moment,
             )
+        await credit_refresh(session_factory, outcome)
+        return outcome
     except Exception:  # noqa: BLE001 - tried again tomorrow; the Screener keeps the list it has
         logger.exception("fo_universe.job_failed")
         return None

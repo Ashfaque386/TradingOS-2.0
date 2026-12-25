@@ -1,7 +1,7 @@
 """The Trading Day Orchestrator's API (src.orchestrator): where the day stands, its decision log,
 turning it on or off, and replaying a recorded session.
 
-Turning it on or off is the same operating value as Settings > Operating values ("Run the
+Turning it on or off is the same operating value as Settings > Trading desk ("Run the
 trading day"), saved the same way and written to the audit log; the decision log also notes who
 turned it on or off. A portfolio manager may do it from the Today screen as well as an
 administrator. A replay places nothing: anyone who may read the desk may watch one, and a risk

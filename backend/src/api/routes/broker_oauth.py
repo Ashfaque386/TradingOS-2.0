@@ -97,15 +97,15 @@ async def get_oauth_http_client() -> AsyncIterator[httpx.AsyncClient]:
 def _settings_redirect(
     request: Request, *, broker: str, result: str, error: str | None = None
 ) -> RedirectResponse:
-    params = {"section": "broker", "broker": broker, "oauth": result}
+    params = {"broker": broker, "oauth": result}
     if error:
         params["error"] = error
-    # The Settings page lives on the frontend's origin. In the
+    # Settings > Brokers lives on the frontend's origin. In the
     # multi-container compose stack that's a different port from this
     # backend (whose own /settings is a 404), so FRONTEND_BASE_URL points
     # there; the single-origin all-in-one image leaves it unset.
     frontend = (get_settings().frontend_base_url or request_base_url(request)).rstrip("/")
-    return RedirectResponse(f"{frontend}/settings?{urlencode(params)}", status_code=302)
+    return RedirectResponse(f"{frontend}/settings/brokers?{urlencode(params)}", status_code=302)
 
 
 def _next_6am_ist(after: datetime) -> str:

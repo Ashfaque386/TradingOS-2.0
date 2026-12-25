@@ -14,8 +14,8 @@ class NotificationChannel(StrEnum):
 
 
 class AlertLevel(StrEnum):
-    """The closed set of alert levels a channel can subscribe to (the frontend's Settings >
-    Notification Channels screen offers exactly these: lib/api.ts's ALERT_LEVELS). Not an
+    """The closed set of alert levels a channel can subscribe to (the frontend's Settings > Alerts
+    page offers exactly these: lib/api.ts's ALERT_LEVELS). Not an
     open-ended list a module invents on its own.
 
     `ENGINE` is for the trading engine itself needing a person: a position nobody is watching, a

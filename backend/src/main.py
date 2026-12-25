@@ -174,7 +174,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # synchronously from the real code paths that produce them instead.
     notification_scheduler = start_notification_scheduler(AsyncSessionLocal)
 
-    # The minute Screener (analytics only; off until switched on in Settings > Operating values).
+    # The minute Screener (analytics only; off until switched on in Settings > Screener).
     screener_minute_scheduler = start_screener_minute_scheduler(AsyncSessionLocal, redis=redis)
     register_scheduler("screener_minute", screener_minute_scheduler)  # no run history: 5 s jobs
     # The Trading Day Orchestrator (off until switched on in Settings or on the Today screen).

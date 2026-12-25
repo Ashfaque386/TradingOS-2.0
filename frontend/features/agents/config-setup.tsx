@@ -25,7 +25,7 @@ import { messageOf } from '@/lib/errors'
 import { many, momentShort } from '@/lib/format'
 import { type ConfigSummary, editFailure, overrideWords, skillName, versionSourceWords } from '@/lib/gateway-edit'
 import { can } from '@/lib/permissions'
-import { sectionToUrl } from '@/lib/settings-view'
+import { settingsHref } from '@/lib/settings-view'
 import { useQuery } from '@/lib/use-query'
 
 const LOOKS = [{ id: 'words', label: 'In words' }, { id: 'text', label: 'As text' }] as const
@@ -72,8 +72,8 @@ function InWords({ config }: { config: ConfigSummary }) {
           <Pair name="Skills to start with">{skills.map(skillName).join(', ') || 'None'}</Pair>
         </Pairs>
         <p className="note">
-          Change the order of the models in <Link href={sectionToUrl('llm')}>AI models</Link>.
-          {refs?.maxDrawdownPct !== undefined && <> The file also notes the {refs.maxDrawdownPct}% drawdown and {refs.wsLatencyMs ?? '—'} ms feed-delay limits, which are set in <Link href={sectionToUrl('risk')}>Risk limits</Link>.</>}
+          Change the order of the models in <Link href={settingsHref('ai-models')}>AI models</Link>.
+          {refs?.maxDrawdownPct !== undefined && <> The file also notes the {refs.maxDrawdownPct}% drawdown and {refs.wsLatencyMs ?? '—'} ms feed-delay limits, which are set in <Link href={settingsHref('risk-limits')}>Risk limits</Link>.</>}
         </p>
       </section>
       <section aria-label="Agents with settings of their own">

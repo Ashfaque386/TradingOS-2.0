@@ -109,6 +109,8 @@ export type BackupEntry = {
   created_at: string
   age_seconds: number
   size_bytes: number
+  /** One of the newest usable ones, which cannot be deleted. */
+  protected: boolean
   sha256: string | null
   note: string | null
   // Postgres only
@@ -124,8 +126,9 @@ export type BackupEntry = {
 export type BackupKind = {
   kind: 'postgres' | 'lake'
   directory: string
-  // Newest first, at most ten
+  // Newest first
   backups: BackupEntry[]
+  total_bytes: number
   // Age of the newest usable backup; null when there is none
   newest_ok_age_seconds: number | null
   // No usable backup, or the newest is older than stale_after_hours
@@ -135,6 +138,8 @@ export type BackupsResponse = {
   stale_after_hours: number
   keep_count: number
   retention_days: number
+  /** The newest this many usable backups of each kind cannot be deleted. */
+  protected_count: number
   schedule: string
   postgres: BackupKind
   lake: BackupKind
@@ -145,7 +150,7 @@ export type BackupsResponse = {
 }
 /** The copies kept in the folder mounted for them (OneDrive's TradingOS-backups by default). */
 export type BackupCopy = {
-  /** Copying is switched on in Settings > Operating values > Backups. */
+  /** Copying is switched on in Settings > Backups. */
   enabled: boolean
   /** The host folder is mounted into the backend. */
   mounted: boolean
@@ -177,6 +182,12 @@ export type PostgresBackupRun = { backup: BackupEntry; pruned: string[] }
 export const getBackups = () => apiGet<BackupsResponse>('/api/v1/system/backups')
 // Takes as long as the dump does (seconds to minutes); the nightly job does exactly this.
 export const runPostgresBackup = () => apiPost<PostgresBackupRun>('/api/v1/system/postgres-backup')
+export type BackupsDeleted = { deleted: string[]; freed_bytes: number }
+export const deleteBackup = (kind: BackupKind['kind'], id: string) =>
+  apiDelete<BackupsDeleted>(`/api/v1/system/backups/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`)
+/** Deletes the usable backups older than the newest `keep`, and the unfinished ones. */
+export const pruneBackups = (kind: BackupKind['kind'], keep: number) =>
+  apiPost<BackupsDeleted>(`/api/v1/system/backups/${encodeURIComponent(kind)}/prune`, { keep })
 
 // ---- System vitals (Phase 17 real-world testing pass) ----
 export type LlmProviderHealthVitals = {

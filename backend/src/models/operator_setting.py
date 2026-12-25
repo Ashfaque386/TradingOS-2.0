@@ -9,7 +9,7 @@ from src.models.base import Base
 
 
 class OperatorSetting(Base):
-    """A value an administrator set in Settings > Operating values, kept across restarts.
+    """A value an administrator set in the app's Settings pages, kept across restarts.
 
     The keys are fields of `src.core.config.Settings` listed in `src.core.operator_settings`. A row
     replaces the environment's (or the code's) value for that field from startup on, and the

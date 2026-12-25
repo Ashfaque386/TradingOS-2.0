@@ -11,10 +11,10 @@ base backup and the newest archived segment: a few minutes ago, not last night.
 |---|---|
 | Archiving | Postgres runs `scripts/archive-wal.sh` for each finished 16 MB WAL segment. With `archive_timeout = 300` a segment is closed at least every five minutes when anything was written, so at most about five minutes of changes are only in the database. The settings are written by `backend/scripts/container-entrypoint.sh` on every start (`$PGDATA/conf.d/tradingos-archive.conf`). |
 | Archive | the `tradingos-2.0_wal_archive` volume, at `/app/wal_archive` in the backend container. Owned by `postgres`, readable by the API's group. |
-| Base backups | `pg_basebackup` (compressed tar, no WAL of its own) right after each nightly dump, into `/app/backups/base/base-<UTC time>/`, with `tradingos-manifest.json` (WAL start and end, checksums, schema revision, audit tip). Same retention as the dumps (Settings > Operating values > Backups); the newest is never removed. |
+| Base backups | `pg_basebackup` (compressed tar, no WAL of its own) right after each nightly dump, into `/app/backups/base/base-<UTC time>/`, with `tradingos-manifest.json` (WAL start and end, checksums, schema revision, audit tip). Same retention as the dumps (Settings > Backups); the newest is never removed. |
 | Pruning | WAL older than the oldest kept base backup is removed after each base backup: nothing could replay it. |
 | Watching | every five minutes the backend reads `pg_stat_archiver`. Archiving off, a failing archive command, or changes waiting more than 15 minutes since the last archived segment opens a critical engine alert ("WAL archiving is not keeping up") and sets `tradingos_wal_archive_problem`. A failed base backup is its own alert ("The nightly base backup failed"); the dump still counts. |
-| Settings | Settings > System and backups > "Restore to a moment" says the span a restore can reach and lists the base backups. |
+| Settings | Settings > Backups > "Restore to a moment" says the span a restore can reach and lists the base backups. |
 
 An idle database archives nothing, and that is not an alert: only changes written since the last archived segment
 ended count as waiting.
@@ -52,7 +52,7 @@ docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "2026-12-0
 Only when the live database is lost or wrong. The restored directory is a whole cluster, so restore it onto a volume
 that outlives the container, then swap it in with the backend stopped:
 
-1. Back up what is there now (Settings > Back up now, if it still runs).
+1. Back up what is there now (Settings > Backups > Back up now, if it still runs).
 2. Restore onto the backups volume:
    `docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "..." --into /app/backups/pitr-restore`
 3. Stop the console and the backend: `docker compose stop frontend backend`.
@@ -90,4 +90,4 @@ docker exec TradingOS-2.0 python -m scripts.restore_pitr restore --to "2026-12-0
 
 - `SECRETS_ENCRYPTION_KEY` and the encrypted stores are not in the database (see `postgres-restore.md`).
 - The archive and the base backups sit on this machine; Settings copies them off it (see the backup copy folder in
-  Settings > Operating values > Backups).
+  Settings > Backups).

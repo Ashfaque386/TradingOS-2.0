@@ -305,7 +305,7 @@ def _no_broker_rate_limiting():
 
 @pytest.fixture(autouse=True)
 def _restore_operator_settings():
-    """A value saved in Settings > Operating values is set on the one shared settings instance, and
+    """A value saved in Settings is set on the one shared settings instance, and
     a holiday entered in Settings sits in the calendar's process-wide overlay: put both back after
     each test so neither leaks into the next."""
     from src.core.operator_settings import OPERATING_VALUES, forget_defaults

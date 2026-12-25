@@ -20,7 +20,7 @@ export interface OrchestratorStatus {
   source: string
   watching: string[]
   triggered: Record<string, { side: 'buy' | 'sell'; time: string; price: number; pct_over: number }>
-  /** whether the playbooks trade (Settings > Operating values, "Trade the playbooks on paper") */
+  /** whether the playbooks trade (Settings > Trading desk) */
   playbooks: boolean
   trading: TradingBook | null
 }

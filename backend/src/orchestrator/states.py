@@ -7,7 +7,7 @@
     OFF        nights, weekends and holidays: research
 
 The day's sessions come from `src.data.session_clock.sessions_on` (the regular one on an NSE
-trading day, and any special session from Settings > NSE holidays, such as Muhurat trading). A
+trading day, and any special session from Settings > NSE calendar, such as Muhurat trading). A
 special session is short: it has no pre-open of its own beyond the same 45 minutes, its last
 quarter of an hour is the wind-down, and the POST state lasts an hour after it.
 

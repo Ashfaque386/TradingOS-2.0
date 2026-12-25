@@ -234,7 +234,7 @@ async def measure_live_equity(
             unpriced_positions=0,
             price_source="none",
             note=(
-                "The live starting capital is not set (Settings > Operating values), so live "
+                "The live starting capital is not set (Settings > Trading desk), so live "
                 "equity has nothing to be measured against"
             ),
         )

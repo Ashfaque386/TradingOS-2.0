@@ -90,9 +90,9 @@ test.describe('the notices a board calls for', () => {
   })
 
   test('switched off: one notice, the server’s own words', () => {
-    const b = board({ status: status({ state: 'off', detail: 'The minute Screener is switched off (Settings > Operating values).' }), as_of: null, live: false, bullish: [], bearish: [] })
+    const b = board({ status: status({ state: 'off', detail: 'The minute Screener is switched off (Settings > Screener).' }), as_of: null, live: false, bullish: [], bearish: [] })
     expect(boardNotices(b)).toEqual([
-      { id: 'state-off', tone: 'info', title: 'Switched off', body: 'The minute Screener is switched off (Settings > Operating values).' },
+      { id: 'state-off', tone: 'info', title: 'Switched off', body: 'The minute Screener is switched off (Settings > Screener).' },
     ])
   })
 

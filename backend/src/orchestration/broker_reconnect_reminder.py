@@ -13,7 +13,7 @@ week. A broker with no token at all (keys saved, never connected) is left alone 
 choice, not an expiry.
 
 It rides the `daily` alert level, the closest of the four fixed levels (Build Spec §18, the exact
-set Settings > Notification Channels offers): a once-a-day operational message to the people who
+set Settings > Alerts offers): a once-a-day operational message to the people who
 already asked for the daily one. A fifth level would change that spec'd screen and every stored
 channel's subscriptions, which is a decision for the operator, not a side effect of a reminder.
 
@@ -128,13 +128,13 @@ def build_message(
         title = "Broker sign-in needed -- the market is open"
         timing = "The market is already open."
     lines = [f"{n.broker.capitalize()}: {n.reason}." for n in needs]
-    where = settings_url or "Settings > Broker Config"
+    where = settings_url or "Settings > Brokers"
     return title, " ".join([*lines, timing, f"Reconnect: {where}"])
 
 
 def _settings_url() -> str | None:
     base = get_settings().frontend_base_url
-    return f"{base.rstrip('/')}/settings" if base else None
+    return f"{base.rstrip('/')}/settings/brokers" if base else None
 
 
 async def run_broker_reconnect_reminder_job(

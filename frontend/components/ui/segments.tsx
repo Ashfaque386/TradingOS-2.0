@@ -10,17 +10,19 @@ export function Segments<T extends string>({
   options,
   onChange,
   calm,
+  disabled = false,
 }: {
   label: string
   value: T
   options: readonly { id: T; label: string }[]
   onChange: (value: T) => void
   calm?: boolean
+  disabled?: boolean
 }) {
   return (
     <div className={cn('seg', calm && 'seg-calm')} role="group" aria-label={label}>
       {options.map((option) => (
-        <button key={option.id} type="button" aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
+        <button key={option.id} type="button" aria-pressed={value === option.id} disabled={disabled} onClick={() => onChange(option.id)}>
           {option.label}
         </button>
       ))}

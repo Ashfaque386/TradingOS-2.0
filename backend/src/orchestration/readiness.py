@@ -82,7 +82,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             "Live starting capital is set",
             capital is not None,
             f"₹{capital:,.0f}." if capital is not None else "Not set: live equity is not measured.",
-            "Settings > Operating values",
+            "Settings > Trading desk",
         )
     )
 
@@ -118,7 +118,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             f"The newest is from {newest.created_at.astimezone(IST):%d %b %H:%M} IST."
             if newest
             else "There is no backup.",
-            "Settings > System and backups > Back up now",
+            "Settings > Backups > Back up now",
         )
     )
 
@@ -139,7 +139,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             "The last copy pass was recent and clean."
             if copied
             else "No recent clean copy pass (check the copy folder and its setting).",
-            "Settings > System and backups",
+            "Settings > Backups",
         )
     )
 
@@ -154,7 +154,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             "WAL archiving is keeping up",
             archive_ok,
             archive_detail,
-            "Settings > System and backups",
+            "Settings > Backups",
         )
     )
 
@@ -167,7 +167,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             "NSE holidays are in for " + " and ".join(str(y) for y in years),
             not missing,
             "In." if not missing else f"Missing for {', '.join(missing)}.",
-            "Settings > NSE holidays",
+            "Settings > NSE calendar",
         )
     )
 
@@ -209,7 +209,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
                     else "No test alert has reached a channel yet."
                 )
             ),
-            "Settings > Notification channels",
+            "Settings > Alerts",
         )
     )
 
@@ -222,7 +222,7 @@ async def readiness_checks(db: AsyncSession, *, now: datetime | None = None) -> 
             "Live autonomy is off: each live entry waits for your yes."
             if not autonomous
             else "Live autonomy is on: live entries are sent without waiting for you.",
-            "Settings > Operating values",
+            "Settings > Trading desk",
         )
     )
     return checks

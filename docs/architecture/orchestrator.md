@@ -7,13 +7,13 @@ follows is the 2026-12-13 plan: day-trader-skill's pipeline, adapted to NSE equi
 ## Turning it on
 
 Off by default. Turn it on from the Today screen (a portfolio manager or an administrator) or in
-Settings > Operating values ("Run the trading day"). Either way the change is saved, written to the
+Settings > Trading desk ("Run the trading day"). Either way the change is saved, written to the
 audit log, and noted in the decision log ("Turned on by ..."). Off, the loop keeps the clock for the
 Today screen and nothing else: it writes nothing and calls no broker.
 
 It trades on paper only. The live path, with its own approvals, is Phase 7.
 
-The playbooks trade only while their own switch is on: Settings > Operating values, "Trade the
+The playbooks trade only while their own switch is on: Settings > Trading desk, "Trade the
 playbooks on paper" (`orchestrator_playbooks`, off by default). Off, setups are noted and nothing is
 traded. The values that bound the playbooks sit beside it: their paper capital (₹5,00,000), the most
 a trade may lose (₹2,500, costs included), the most a day may lose (₹7,500), trades a day (5), the
@@ -29,7 +29,7 @@ target in R (2), the minimum edge over break-even (0 points) and intraday shorts
 | After the close | the close to 18:00 | writes the day's summary | the journal, the review and the daily report (Phase 5) |
 | Off | nights, weekends, holidays | nothing | the research queue: replays, walk-forward, the research report (Phase 6) |
 
-A special session from Settings > NSE holidays (Muhurat trading) gets 45 minutes of pre-open, its last
+A special session from Settings > NSE calendar (Muhurat trading) gets 45 minutes of pre-open, its last
 15 minutes as the wind-down and an hour after it.
 
 ## The playbooks (Phase 3)
@@ -71,7 +71,7 @@ in `orchestrator_trades` (`GET /api/v1/orchestrator/trades`); the paper ones cou
 equity the kill switch watches, a replay's never do.
 
 NSE's F&O ban list and results calendar are downloaded at 08:15 (`backend/src/data/nse_lists.py`,
-under the same `fo_universe_fetch` switch as the F&O universe) and kept by day in `nse_daily_lists`.
+under the same `fo_universe_fetch` switch as the F&O list) and kept by day in `nse_daily_lists`.
 A day nobody downloaded is checked against nothing, and the risk step says which list was missing.
 
 ## Futures and options (Phase 4)
@@ -117,7 +117,7 @@ took none (one month-out at-the-money lot can lose ₹15,000 to ₹60,000); cred
 
 ## Alerts, news and reports (Phase 5)
 
-Three alert levels a channel subscribes to in Settings > Notification channels (a channel saved
+Three alert levels a channel subscribes to in Settings > Alerts (a channel saved
 before Phase 5 has to tick them): **plan** (the opening bell, the day's plan when the stocks are
 chosen, an NSE announcement about a watched stock), **trade** (each paper entry with its stop,
 target and odds, each exit with its P&L after costs, a held exit, an open trade's move past "Move
@@ -222,9 +222,8 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   real prices, 21 days since the first, a win rate within 20 points of the latest research study's,
   10 clean dry-run days in a row (a day with a dry-run ticket that passed every check and none
   refused for the system's own reason: no broker, an unreadable quote or margin, a changed ticket,
-  the broker refusing). Then an administrator or a risk manager asks for the sign-off (Settings >
-  Operating values, "Go-live gate") and someone else of those roles approves it in Mission
-  Control's sign-off queue. A sign-off is good for seven days.
+  the broker refusing). Then an administrator or a risk manager asks for the sign-off on
+  System > Go live, and someone else of those roles approves it there. A sign-off is good for seven days.
 - **The live kill switch** measures the orchestrator's live trades too: realized after costs at
   the broker's fills, open ones at the broker's quote (`orchestration/equity.py`).
 - **Correlation.** The risk gate refuses an entry whose stock's last daily returns follow NIFTY's

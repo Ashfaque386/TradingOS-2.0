@@ -48,7 +48,7 @@ services:
       WAL_ARCHIVE_PATH: /app/wal_archive
       # Copies of the backups, the WAL archive, the agent-memory snapshots, the audit archive and the
       # encrypted credential stores go to this folder (src/data/backup_copy.py); on/off and how many
-      # are kept are set in Settings > Operating values > Backups.
+      # are kept are set in Settings > Backups.
       BACKUP_COPY_PATH: /app/backup_copies
       # Sign-in and sessions (src/api/routes/auth.py). Wrong passwords are counted against the account:
       # MAX_FAILED_ATTEMPTS within FAILURE_WINDOW_MINUTES lock it for LOCKOUT_MINUTES. RATE_LIMIT is the
@@ -108,11 +108,11 @@ services:
       # them in Mission Control's Agent memory panel (saved in the database,
       # persists across rebuilds) -- these two variables are only the
       # fallback when nothing has been saved. The provider's credentials
-      # come from Settings > LLM providers.
+      # come from Settings > AI models.
       # Ollama runs on the host (not in this stack), so `localhost` inside the
       # container -- the code default -- can never reach it. This default
       # works on Docker Desktop and, via this service's extra_hosts entry,
-      # on Linux; a base URL saved in Settings > LLM providers still wins.
+      # on Linux; a base URL saved in Settings > AI models still wins.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       QDRANT_URL: ${QDRANT_URL:-http://localhost:6333}
       MEMORY_EMBEDDING_PROVIDER: ${MEMORY_EMBEDDING_PROVIDER:-}

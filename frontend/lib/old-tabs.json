@@ -11,5 +11,15 @@
   { "from": "/analysis", "key": "tab", "value": "providers", "to": "/system" },
   { "from": "/settings", "key": "section", "value": "gateway", "to": "/agents/setup?view=config" },
   { "from": "/settings", "key": "section", "value": "skills", "to": "/agents/setup" },
+  { "from": "/settings", "key": "section", "value": "risk", "to": "/settings/risk-limits" },
+  { "from": "/settings", "key": "section", "value": "holidays", "to": "/settings/nse-calendar" },
+  { "from": "/settings", "key": "section", "value": "macro", "to": "/settings/economic-calendar" },
+  { "from": "/settings", "key": "section", "value": "universe", "to": "/settings/fo-stocks" },
+  { "from": "/settings", "key": "section", "value": "broker", "to": "/settings/brokers" },
+  { "from": "/settings", "key": "section", "value": "llm", "to": "/settings/ai-models" },
+  { "from": "/settings", "key": "section", "value": "notifications", "to": "/settings/alerts" },
+  { "from": "/settings", "key": "section", "value": "users", "to": "/settings/users" },
+  { "from": "/settings", "key": "section", "value": "security", "to": "/settings/security" },
+  { "from": "/settings", "key": "section", "value": "backups", "to": "/settings/backups" },
   { "from": "/system", "key": "view", "value": "queue", "to": "/system/go-live" }
 ]

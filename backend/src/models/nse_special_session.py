@@ -8,7 +8,7 @@ from src.models.base import Base
 
 class NseSpecialSession(Base):
     """A trading session outside the regular 09:15-15:30 IST, entered by an administrator in
-    Settings > NSE holidays from the NSE circular that announces it: Muhurat trading on Diwali, a
+    Settings > NSE calendar from the NSE circular that announces it: Muhurat trading on Diwali, a
     Saturday session for a disaster-recovery switch-over, and the like.
 
     Read only by the Screener's session clock (`src.data.session_clock`). The trading layer's

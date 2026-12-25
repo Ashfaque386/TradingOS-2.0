@@ -33,7 +33,7 @@ class SizeError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class BudgetLimits:
-    """The operator's budget rules (Settings > Operating values), in the account's currency."""
+    """The operator's budget rules (Settings > Trading desk), in the account's currency."""
 
     budget: float
     max_loss_per_trade: float | None = None
@@ -111,7 +111,7 @@ def size_trade(
     if sym in {b.upper() for b in limits.blocked}:
         raise SizeError(f"{sym} is on the blocked list")
     if limits.budget <= 0:
-        raise SizeError("no budget: set it in Settings > Operating values")
+        raise SizeError("no budget: set it in Settings > Trading desk")
     if not 0 <= limits.cash_buffer_pct < 100:
         raise SizeError("the cash buffer must be between 0 and 100 %")
     long = side == "buy"

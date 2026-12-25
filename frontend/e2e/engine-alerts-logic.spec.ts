@@ -117,23 +117,23 @@ test.describe('the engine alert line in Settings', () => {
   test('no channel taking engine alerts is a warning that says how to fix it', () => {
     const line = engineChannelsSummary(status())
     expect(line.tone).toBe('warn')
-    expect(line.text).toContain('No channel takes engine alerts')
+    expect(line.text).toBe('Nobody is told. Set up a channel below and tick “Something in the app needs you”.')
   })
 
   test('the channels that take them are named', () => {
     expect(engineChannelsSummary(status({ engine_channels: ['discord'] }))).toEqual({
       tone: 'ok',
-      text: 'Engine alerts go to Discord.',
+      text: 'It tells Discord.',
     })
     expect(engineChannelsSummary(status({ engine_channels: ['discord', 'slack', 'telegram'] })).text).toBe(
-      'Engine alerts go to Discord, Slack and Telegram.',
+      'It tells Discord, Slack and Telegram.',
     )
   })
 
-  test('a test alert that went out says when, in India time', () => {
+  test('a test that went out says when, in India time', () => {
     expect(testAlertSummary(status())).toBe('No test alert has been sent yet.')
     expect(testAlertSummary(status({ last_test_delivered_at: '2026-12-04T06:00:00Z' }))).toBe(
-      'The last test alert went out on 04 Dec 2026, 11:30:00 IST.',
+      'The last test alert went out on 4 Dec 2026, 11:30 AM.',
     )
   })
 })

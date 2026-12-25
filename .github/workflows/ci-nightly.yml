@@ -354,13 +354,14 @@ jobs:
           pip-audit -f json -o audit.json || true
           python scripts/check_audit_exceptions.py audit.json
 
-  # Whether NSE's live files still read the way the app reads them (gap D4,
-  # backend/scripts/check_nse_formats.py): the F&O list and the sector file, downloaded the way the
-  # app downloads them and run through the same parsers. A changed layout fails; a refused download
-  # (NSE often refuses cloud addresses) only warns. In this nightly lane only, and nothing
-  # `needs` it, so it never blocks a push or the images.
+  # Whether the live files still read the way the app reads them (gap D4,
+  # backend/scripts/check_nse_formats.py): NSE's F&O list, sector file and holiday list, RBI's meeting
+  # schedule and MOSPI's release calendar, downloaded the way the app downloads them and run through
+  # the same parsers. A changed layout fails; a refused download (these sites often refuse cloud
+  # addresses) only warns. In this nightly lane only, and nothing `needs` it, so it never blocks a
+  # push or the images.
   nse-formats:
-    name: NSE file formats still read
+    name: Live file formats still read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

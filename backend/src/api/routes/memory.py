@@ -170,7 +170,7 @@ async def put_memory_settings(
 ) -> MemorySettingsResponse:
     """Persist the embedding provider + model in the database so they survive
     restarts without `.env`. Credentials are not stored here -- the provider's
-    key/base URL still come from Settings > LLM providers."""
+    key/base URL still come from Settings > AI models."""
     provider = body.provider.strip().lower()
     model = body.model.strip()
     if provider not in SUPPORTED_PROVIDERS:

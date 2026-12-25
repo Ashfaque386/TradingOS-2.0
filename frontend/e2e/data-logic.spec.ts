@@ -156,6 +156,8 @@ test.describe('the holiday calendar in words', () => {
     weekday,
     name,
     source: 'calendar file',
+    origin: 'file',
+    on_nse_list: null,
     on_weekend: onWeekend,
   })
   const list = [

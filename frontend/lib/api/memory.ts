@@ -35,7 +35,7 @@ export type MemoryHit = {
 // survives restarts and rebuilds. `source` says where the effective value
 // comes from: 'database' (saved here), 'environment' (MEMORY_EMBEDDING_*
 // defaults) or 'unset'. Credentials are never part of this -- they stay in
-// Settings > LLM providers.
+// Settings > AI models.
 export type MemorySettings = {
   provider: string
   model: string

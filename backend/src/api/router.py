@@ -21,6 +21,7 @@ from src.api.routes import (
     market_data,
     memory,
     notification_channels,
+    nse_calendar,
     operator_settings,
     orchestrator,
     portfolio,
@@ -48,6 +49,7 @@ api_router.include_router(portfolio.router)
 api_router.include_router(broker_credentials.router)
 api_router.include_router(broker_oauth.router)
 api_router.include_router(market_data.router)
+api_router.include_router(nse_calendar.router)
 api_router.include_router(audit.router)
 api_router.include_router(notification_channels.router)
 api_router.include_router(webhooks.router)

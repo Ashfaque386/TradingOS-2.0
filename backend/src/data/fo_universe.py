@@ -21,7 +21,7 @@ import csv
 import io
 import re
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal, Protocol
 
@@ -201,11 +201,19 @@ def cross_check(
 
 
 @dataclass(frozen=True, slots=True)
+class LotChange:
+    symbol: str
+    before: int
+    after: int
+
+
+@dataclass(frozen=True, slots=True)
 class ListingChange:
     indices: int
     stocks: int
     added: list[str]
     dropped: list[str]
+    lots: list[LotChange] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +228,7 @@ async def apply_listing(
     """Makes the table match the list. An underlying no longer listed is kept, marked unlisted."""
     rows = {row.symbol: row for row in (await db.execute(select(FoUnderlying))).scalars().all()}
     added: list[str] = []
+    lots: list[LotChange] = []
     wanted = {u.symbol for u in listed}
     for underlying in listed:
         row = rows.get(underlying.symbol)
@@ -229,6 +238,8 @@ async def apply_listing(
             added.append(underlying.symbol)
         elif not row.listed:
             added.append(underlying.symbol)
+        elif row.lot_size and underlying.lot_size and row.lot_size != underlying.lot_size:
+            lots.append(LotChange(underlying.symbol, row.lot_size, underlying.lot_size))
         row.kind = underlying.kind
         row.name = underlying.name
         row.lot_size = underlying.lot_size
@@ -247,6 +258,7 @@ async def apply_listing(
         stocks=sum(1 for u in listed if u.kind == "stock"),
         added=sorted(added),
         dropped=dropped,
+        lots=sorted(lots, key=lambda c: c.symbol),
     )
 
 
@@ -337,6 +349,7 @@ async def load_lot_file(
                 "stocks": change.stocks,
                 "added": change.added,
                 "dropped": change.dropped,
+                "lots": [asdict(lot) for lot in change.lots],
             },
         )
     )
@@ -534,10 +547,10 @@ def _fetch_alert(problems: list[str]) -> AlertCandidate:
         key=ALERT_FETCH,
         kind="fo_universe_not_refreshed",
         severity="warning",
-        title="The F&O universe could not be refreshed",
+        title="The F&O list could not be refreshed",
         detail=(
             "; ".join(problems)[:900]
-            + ". The Screener keeps the list it has. Upload the file in Settings > F&O universe "
+            + ". The Screener keeps the list it has. Upload the file in Settings > F&O stocks "
             "if the download keeps failing."
         ),
     )

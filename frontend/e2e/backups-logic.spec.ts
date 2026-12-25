@@ -2,13 +2,14 @@ import { expect, test } from '@playwright/test'
 import type { BackupCopy, BackupEntry, BackupKind, PostgresBackupRun, WalArchive } from '../lib/api'
 import {
   backupContents,
+  backupHeadline,
   backupRunSummary,
   backupSummary,
   formatAge,
   formatBytes,
-  formatMadeAt,
   copySummary,
-  shortHash,
+  deletedWords,
+  pruneCount,
   walArchiveSummary,
 } from '../lib/backups'
 
@@ -20,6 +21,7 @@ const entry = (over: Partial<BackupEntry> = {}): BackupEntry => ({
   created_at: '2026-11-01T17:15:00Z',
   age_seconds: 3600,
   size_bytes: 125_687,
+  protected: false,
   sha256: 'ab'.repeat(32),
   note: null,
   alembic_revision: null,
@@ -35,6 +37,7 @@ const kind = (over: Partial<BackupKind> = {}): BackupKind => ({
   kind: 'postgres',
   directory: '/app/backups',
   backups: [entry()],
+  total_bytes: 125_687,
   newest_ok_age_seconds: 3600,
   stale: false,
   ...over,
@@ -73,70 +76,85 @@ test.describe('how long ago', () => {
   })
 })
 
-test.describe('when a backup was made', () => {
-  test('is India time whatever the browser zone is', () => {
-    expect(formatMadeAt('2026-11-01T17:15:00Z')).toBe('01 Nov, 22:45 IST')
-    expect(formatMadeAt('2026-11-01T18:30:00Z')).toBe('02 Nov, 00:00 IST')
-  })
-
-  test('a date that cannot be read is a dash', () => {
-    expect(formatMadeAt('not a date')).toBe('—')
-  })
-})
-
-test('a checksum is shown by its first twelve characters, and a missing one as a dash', () => {
-  expect(shortHash('ab'.repeat(32))).toBe('abababababab')
-  expect(shortHash(null)).toBe('—')
-  expect(shortHash(undefined)).toBe('—')
-})
-
 test.describe('the one line about each kind of backup', () => {
   test('a recent backup is fine, and says how old it is', () => {
-    expect(backupSummary(kind(), 36)).toEqual({ tone: 'ok', text: 'The newest database backup is from 1 h ago.' })
+    expect(backupSummary(kind(), 36)).toEqual({ tone: 'ok', text: 'The newest is from 1 h ago.' })
   })
 
   test('no backup at all is a warning that names what is at risk', () => {
     const none = kind({ backups: [], newest_ok_age_seconds: null, stale: true })
-    expect(backupSummary(none, 36)).toEqual({
-      tone: 'warn',
-      text: 'No database backup has been made, so there is nothing to restore the database from.',
-    })
-    expect(backupSummary({ ...none, kind: 'lake' }, 36)).toEqual({ tone: 'warn', text: 'No data lake backup has been made.' })
+    expect(backupSummary(none, 36)).toEqual({ tone: 'warn', text: 'There is no backup of the database, so nothing to restore it from.' })
+    expect(backupSummary({ ...none, kind: 'lake' }, 36).text).toBe('There is no backup of the market data. The app would have to fetch it all again.')
   })
 
-  test('an old backup says how old, against the limit, and what to check', () => {
+  test('an old backup says how old, against the limit, and where to look', () => {
     const old = kind({ backups: [entry({ age_seconds: 40 * 3600 })], newest_ok_age_seconds: 40 * 3600, stale: true })
     expect(backupSummary(old, 36)).toEqual({
       tone: 'warn',
-      text: 'The newest database backup is from 40 h ago — older than the 36 hours it should be. Check that the nightly job is running.',
+      text: 'The newest is from 40 h ago, more than the 36 hours you allow. Check the nightly job in System > Health.',
     })
   })
 
   test('a newer attempt that did not finish is said, so a fresh-looking row is not mistaken for a backup', () => {
     const unfinished = entry({ backup_id: '20261101T170000Z', status: 'incomplete', note: 'the dump has no manifest: it did not finish', age_seconds: 600 })
-    const result = backupSummary(kind({ backups: [unfinished, entry({ age_seconds: 3 * 86_400 })], newest_ok_age_seconds: 3 * 86_400, stale: true }), 36)
-    expect(result.tone).toBe('warn')
-    expect(result.text).toBe(
-      'The newest database backup is from 3 days ago — older than the 36 hours it should be. Check that the nightly job is running. The latest attempt did not finish and cannot be restored from.',
-    )
+    expect(backupSummary(kind({ backups: [unfinished, entry({ age_seconds: 5 * 3600 })], newest_ok_age_seconds: 5 * 3600 }), 36)).toEqual({
+      tone: 'warn',
+      text: 'The newest is from 5 h ago. The latest attempt did not finish and cannot be used.',
+    })
   })
 
   test('only unfinished attempts is the same as none', () => {
     const only = kind({ backups: [entry({ status: 'incomplete' })], newest_ok_age_seconds: null, stale: true })
-    expect(backupSummary(only, 36).text).toBe('No database backup has been made, so there is nothing to restore the database from.')
+    expect(backupSummary(only, 36).text).toBe('There is no backup of the database, so nothing to restore it from.')
+  })
+})
+
+test.describe('the first line of the page', () => {
+  const data = (over: Partial<BackupKind> = {}, lake: Partial<BackupKind> = {}) => ({ postgres: kind(over), lake: kind({ kind: 'lake', ...lake }), stale_after_hours: 36 })
+
+  test('says when, in India time: today, yesterday, or the day', () => {
+    // 1 Nov 2026, 17:15 UTC is 10:45 PM in India
+    expect(backupHeadline(data(), new Date('2026-11-01T18:00:00Z'))).toEqual({ tone: 'ok', title: 'Backed up today at 10:45 PM' })
+    expect(backupHeadline(data(), new Date('2026-11-01T18:45:00Z')).title).toBe('Backed up yesterday at 10:45 PM')
+    expect(backupHeadline(data({ stale: true }), new Date('2026-11-05T06:00:00Z'))).toEqual({ tone: 'warn', title: 'Backed up on 1 Nov 2026' })
+  })
+
+  test('an unfinished attempt is not a backup, and market data that is behind counts too', () => {
+    expect(backupHeadline(data({ backups: [entry({ status: 'incomplete' })] }), new Date('2026-11-01T18:00:00Z'))).toEqual({ tone: 'bad', title: 'The database has no backup' })
+    expect(backupHeadline(data({}, { stale: true }), new Date('2026-11-01T18:00:00Z')).tone).toBe('warn')
   })
 })
 
 test.describe('what "Back up now" reports', () => {
   const run = (pruned: string[]): PostgresBackupRun => ({ backup: entry({ size_bytes: 5 * 1024 * 1024 + 300_000 }), pruned })
 
-  test('names the backup and its size, and says it was checked', () => {
-    expect(backupRunSummary(run([]))).toBe('Backed up as 20261101T171500Z (5.3 MB, checked).')
+  test('the size, that it was checked, and how many old ones went', () => {
+    expect(backupRunSummary(run([]))).toBe('Backed up and checked: 5.3 MB.')
+    expect(backupRunSummary(run(['a']))).toBe('Backed up and checked: 5.3 MB. 1 old one went, as set under What is kept.')
+    expect(backupRunSummary(run(['a', 'b']))).toContain('2 old ones went')
+  })
+})
+
+test.describe('deleting', () => {
+  test('keeping the newest few takes the usable ones past them, and unfinished ones a day old', () => {
+    const day = 86_400
+    const all = kind({
+      backups: [
+        entry({ status: 'incomplete', age_seconds: 600, size_bytes: 1 }), // may be the one being written
+        entry({ age_seconds: day, size_bytes: 10 }),
+        entry({ age_seconds: 2 * day, size_bytes: 20 }),
+        entry({ status: 'incomplete', age_seconds: 3 * day, size_bytes: 5 }),
+        entry({ age_seconds: 4 * day, size_bytes: 30 }),
+        entry({ age_seconds: 5 * day, size_bytes: 40 }),
+      ],
+    })
+    expect(pruneCount(all, 3)).toEqual({ count: 2, bytes: 45 })
+    expect(pruneCount(all, 10)).toEqual({ count: 1, bytes: 5 })
   })
 
-  test('says how many older ones the retention rule removed', () => {
-    expect(backupRunSummary(run(['a']))).toBe('Backed up as 20261101T171500Z (5.3 MB, checked). Removed 1 older backup under the retention rule.')
-    expect(backupRunSummary(run(['a', 'b']))).toBe('Backed up as 20261101T171500Z (5.3 MB, checked). Removed 2 older backups under the retention rule.')
+  test('says how many went and what that freed', () => {
+    expect(deletedWords({ deleted: ['a', 'b'], freed_bytes: 5 * 1024 * 1024 })).toBe('Deleted 2 backups, 5.0 MB freed.')
+    expect(deletedWords({ deleted: [], freed_bytes: 0 })).toBe('There was nothing to delete.')
   })
 })
 
@@ -166,7 +184,7 @@ test.describe('restoring to a moment', () => {
   test('says the span a restore can reach, in India time', () => {
     expect(walArchiveSummary(archive())).toEqual({
       tone: 'ok',
-      text: 'The database can be restored to any moment from 04 Dec, 22:46 IST to 05 Dec, 10:00 IST.',
+      text: 'To any moment from 4 Dec 2026, 10:46 PM to 5 Dec 2026, 10:00 AM.',
     })
   })
 
@@ -177,7 +195,7 @@ test.describe('restoring to a moment', () => {
   test('with no base backup yet there is nothing to replay onto', () => {
     const none = walArchiveSummary(archive({ restorable_from: null, restorable_to: null }))
     expect(none.tone).toBe('warn')
-    expect(none.text).toContain('no base backup yet')
+    expect(none.text).toContain('nothing to replay them onto')
   })
 })
 
@@ -187,14 +205,14 @@ test.describe('copies off this machine', () => {
   })
 
   test('a working copy says when the last pass finished', () => {
-    expect(copySummary(copy())).toEqual({ tone: 'ok', text: 'Copied off this machine; the last pass finished 05 Dec, 10:05 IST.' })
+    expect(copySummary(copy())).toEqual({ tone: 'ok', text: 'Copied to OneDrive, last on 5 Dec 2026, 10:05 AM.' })
   })
 
   test('each way it is not happening is said plainly', () => {
-    expect(copySummary(null).text).toBe('No copy folder is mounted, so the backups exist only on this machine.')
+    expect(copySummary(null).text).toBe('No copy folder is set up, so the backups exist only on this computer.')
     expect(copySummary(copy({ enabled: false })).text).toContain('switched off')
-    expect(copySummary(copy({ mounted: false })).text).toContain('not mounted')
-    expect(copySummary(copy({ problems: ['WAL archive: disk full'] })).text).toBe('The last copy pass had problems: WAL archive: disk full')
+    expect(copySummary(copy({ mounted: false })).text).toContain('No copy folder is set up')
+    expect(copySummary(copy({ problems: ['WAL archive: disk full'] })).text).toBe('The last copy had problems: WAL archive: disk full')
     expect(copySummary(copy({ last_pass_at: null })).tone).toBe('warn')
   })
 })

@@ -34,6 +34,7 @@ from src.models.audit_log import AuditLog
 from src.models.engine_alert_event import EngineAlertEvent
 from src.models.fo_underlying import FoUnderlying
 from src.models.market_data_provenance import MarketDataProvenance
+from src.models.orchestrator_decision import OrchestratorDecision
 from src.orchestration.fo_universe_job import run_fo_universe_job
 
 FIXTURES = Path(__file__).parent / "fixtures" / "fo_universe"
@@ -465,6 +466,44 @@ async def test_a_refresh_now_reads_the_sources_and_is_audited(
             .all()
         )
     assert audit.details["listed"] == 13
+
+
+async def test_what_the_last_change_did_is_kept_and_shown_and_credited_to_the_agent(
+    client, admin, fake_downloads, monkeypatch, db_session_factory
+):
+    monkeypatch.setattr(get_settings(), "fo_universe_fetch", "on")
+
+    async def refresh() -> dict:
+        resp = await client.post("/api/v1/settings/fo-universe/refresh", headers=admin)
+        assert resp.status_code == 200, resp.text
+        return (await client.get("/api/v1/market-data/fo-universe", headers=admin)).json()
+
+    assert (await refresh())["last_change"] is None  # the first load is not a change
+    assert isinstance(fake_downloads.lots, str)
+    lines = fake_downloads.lots.splitlines(keepends=True)
+    fake_downloads.lots = "".join(
+        line.replace("650        ,", "700        ,", 1) if ",HDFCBANK" in line else line
+        for line in lines
+        if ",UJJIVANSFB" not in line
+    )
+    changed = (await refresh())["last_change"]
+    assert changed["lots"] == [{"symbol": "HDFCBANK", "before": 650, "after": 700}]
+    assert (changed["added"], changed["dropped"]) == ([], ["UJJIVANSFB"])
+    # A refresh that finds nothing new leaves the last change on the page.
+    assert (await refresh())["last_change"] == changed
+
+    async with db_session_factory() as db:
+        said = (
+            (
+                await db.execute(
+                    select(OrchestratorDecision.reason).order_by(OrchestratorDecision.at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert "no longer listed: UJJIVANSFB; lot sizes changed: HDFCBANK 650 to 700" in said[1]
+    assert "nothing changed" in said[2]
 
 
 async def test_a_refresh_now_is_refused_while_downloading_is_off(

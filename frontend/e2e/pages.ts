@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { DATA_TABS } from '../lib/data-view'
 import { NAV_TARGETS, sectionLabel, targetFor } from '../lib/nav'
-import { SECTION_IDS, sectionToUrl } from '../lib/settings-view'
+import { PAGE_IDS, settingsHref } from '../lib/settings-view'
 import { STOCK_TABS } from '../lib/stock-view'
 import { DARK_THEME_KEY, MODE_KEY } from '../lib/theme'
 import { parseSeedOutput, runSeedScript } from './utils'
@@ -12,7 +12,7 @@ import { parseSeedOutput, runSeedScript } from './utils'
 export const PAGES: readonly string[] = [
   ...NAV_TARGETS.map((target) => target.href),
   '/agents/setup?view=config',
-  ...SECTION_IDS.map((id) => sectionToUrl(id)).filter((address) => address !== '/settings'),
+  ...PAGE_IDS.map(settingsHref).filter((address) => address !== '/settings'),
 ]
 
 const SEED_ENV = { TRADINGOS_E2E_SEED: '1' }

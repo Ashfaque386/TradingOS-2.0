@@ -1,8 +1,5 @@
-// Settings > NSE holidays: whether a holiday typed into the form is one the server would take. The
+// Settings > NSE calendar: whether a holiday typed into the form is one the server would take. The
 // server decides (src/data/nse_holiday_store.py); this lets the form say so before a round trip.
-
-/** How the calendar labels a holiday entered in Settings (`SOURCE_SETTINGS` on the server). */
-export const SETTINGS_SOURCE = 'added in Settings'
 
 export const FIRST_YEAR = 2020
 export const LAST_YEAR = 2040
@@ -18,10 +15,6 @@ export function holidayDraftProblem(day: string, name: string): string | null {
   if (cleaned.length > NAME_MAX_LENGTH) return `At most ${NAME_MAX_LENGTH} characters.`
   return null
 }
-
-/** The regular session; a special session on a trading day must fall outside it. */
-export const REGULAR_OPENS = '09:15'
-export const REGULAR_CLOSES = '15:30'
 
 /**
  * Why a special session typed into the form cannot be added yet, or null when it can. Whether the

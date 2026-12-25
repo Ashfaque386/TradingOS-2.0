@@ -29,8 +29,8 @@ const PAGES = [
   '/agents/chat',
   '/trades/reports',
   '/settings',
-  '/settings?section=users',
-  '/settings?section=security',
+  '/settings/users',
+  '/settings/security',
 ]
 
 test('no page runs into its own Content-Security-Policy', async ({ page }) => {

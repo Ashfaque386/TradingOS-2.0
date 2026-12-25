@@ -13,6 +13,8 @@ const PIPELINES: Record<string, string> = {
   history_gap_repair: 'Missing days filled in',
   fo_universe: 'F&O stock list',
   macro_data: 'Economic figures',
+  macro_dates: 'Coming economic dates',
+  nse_calendar: 'NSE’s holiday list',
 }
 
 /** What a download fetches, in words; one this list does not know keeps its own name, spaced out. */
@@ -21,7 +23,7 @@ export function pipelineLabel(pipeline: string): string {
   return PIPELINES[pipeline] ?? spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
-const SOURCES: Record<string, string> = { broker_market_data: 'Broker', local_filesystem: 'This computer', duckdb_catalog: 'This computer', 'mospi+rbi': 'MOSPI and RBI', 'NSE fo_mktlots.csv': 'NSE' }
+const SOURCES: Record<string, string> = { broker_market_data: 'Broker', local_filesystem: 'This computer', duckdb_catalog: 'This computer', 'mospi+rbi': 'MOSPI and RBI', 'rbi+mospi': 'RBI and MOSPI', 'NSE fo_mktlots.csv': 'NSE' }
 
 /** Where a run's data came from, in words. */
 export const sourceLabel = (source: string) => SOURCES[source] ?? source

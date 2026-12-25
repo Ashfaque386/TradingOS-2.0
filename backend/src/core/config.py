@@ -179,7 +179,7 @@ class Settings(BaseSettings):
     wal_archive_path: str = ""
     # Off-machine copies (src/data/backup_copy.py): a host folder bind-mounted here by
     # docker-compose.yml (by default the user's OneDriveTradingOS-backups). Empty: off. Whether to
-    # copy and how many to keep are operating values (Settings > Operating values > Backups).
+    # copy and how many to keep are operating values (Settings > Backups).
     backup_copy_path: str = ""
     backup_copy_enabled: Literal["on", "off"] = "on"
     backup_copy_keep_count: int = 7
@@ -187,13 +187,16 @@ class Settings(BaseSettings):
     # (gap G28, src/orchestration/fundamentals_jobs.py). An operating value; the test backends
     # (CI's browser suite) set it off, so they never call those sites.
     company_data_fetch: Literal["on", "off"] = "on"
+    # Whether the app reads NSE's trading holidays every morning (src/data/nse_holiday_fetch.py).
+    # An operating value; the test backends set it off. Off: an administrator adds the dates.
+    nse_calendar_fetch: Literal["on", "off"] = "on"
     # Whether the app downloads the F&O universe from NSE (fo_mktlots.csv) and stock sectors from
     # NSE Indices (src/data/fo_universe.py), daily. Off: an administrator uploads both files in
-    # Settings > F&O universe. An operating value; CI's browser suite sets it off.
+    # Settings > F&O stocks. An operating value; CI's browser suite sets it off.
     fo_universe_fetch: Literal["on", "off"] = "on"
     # The minute Screener (src/orchestration/screener_minute.py): sweeps the F&O universe's quotes
     # every 5 s in session and builds the boards each minute. Off by default until the operator
-    # turns it on in Settings > Operating values (docs/orderblock-analysis.md, phase (c) rollback).
+    # turns it on in Settings > Screener (docs/orderblock-analysis.md, phase (c) rollback).
     # Analytics only: it never places an order.
     screener_minute: Literal["on", "off"] = "off"
     # How the minute Screener reads prices (phase g6): `polling` asks for quotes every 5 s;
@@ -201,7 +204,7 @@ class Settings(BaseSettings):
     # is not delivering. An operating value; its rollback is setting it back to polling.
     screener_feed: Literal["polling", "streaming"] = "polling"
     # The Trading Day Orchestrator (src/orchestrator): the loop that runs the trading day. Off until
-    # the operator turns it on (Settings > Operating values, or the Today screen). Its mode, paper
+    # the operator turns it on (Settings > Trading desk, or the Today screen). Its mode, paper
     # or live (Phase 7), is read when a session starts. How many stocks it watches: the most
     # traded of the F&O universe in the session's first 15 minutes.
     orchestrator: Literal["on", "off"] = "off"

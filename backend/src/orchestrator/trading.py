@@ -84,7 +84,7 @@ def _rs0(x: float) -> str:
 
 @dataclass(frozen=True)
 class Limits:
-    """The operator's values for the playbooks (Settings > Operating values), with a replay's own
+    """The operator's values for the playbooks (Settings > Trading desk), with a replay's own
     what-if values over them."""
 
     capital: float
@@ -551,7 +551,7 @@ class Trader:
             say(
                 "signal",
                 "skipped",
-                f"Not traded: the {label} is the playbook left out (Settings > Operating values).",
+                f"Not traded: the {label} is the playbook left out (Settings > Trading desk).",
                 SIGNAL_AGENT[signal.playbook],
             )
             return out

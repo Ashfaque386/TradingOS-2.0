@@ -78,11 +78,11 @@ test.describe('the holiday calendar', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'movable holidays' })).toHaveCount(0)
   })
 
-  test('a year the calendar file does not cover says its movable holidays are being treated as trading days', async ({ page }) => {
+  test('a year the calendar does not cover says its movable holidays are being treated as trading days', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.goto('/system/data?tab=holidays&year=2040')
 
-    const warning = page.getByRole('alert').filter({ hasText: 'lists no movable holidays for 2040' })
+    const warning = page.getByRole('alert').filter({ hasText: 'No movable holidays are in the calendar for 2040' })
     await expect(warning).toBeVisible()
     await expect(warning).toContainText('treated as trading days')
     // the fixed-date holidays are still listed, and the year chosen is in the year list

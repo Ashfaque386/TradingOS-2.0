@@ -6,7 +6,7 @@ watches the day's setups, and later phases add the plan, the odds, the size, the
 the orders (docs/orchestrator.md). Every step it takes is written to the decision log with its
 reason, which is what the Today screen and the reports show.
 
-It is off until the operator turns it on (Settings > Operating values, or the Today screen), and
+It is off until the operator turns it on (Settings > Trading desk, or the Today screen), and
 it only ever trades on paper until the live path is built. The safety layer stays above it: it
 places nothing that the risk gate has not passed.
 """

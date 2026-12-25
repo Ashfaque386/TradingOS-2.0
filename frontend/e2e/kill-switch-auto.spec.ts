@@ -3,8 +3,8 @@ import { E2E_USERS, api, login, runSeedScript, tokenFor } from './utils'
 
 // The automatic kill switch (Phase 3): the monitor measures equity, trips the switch when the fall
 // from its highest point reaches the applied limit, says why on every page, and a human reset
-// re-bases the peak so it does not trip again at once. Also the risk-limit screen: the limit's range
-// is checked, and a staged change can be turned down by someone else with a reason.
+// re-bases the peak so it does not trip again at once. Also Settings > Risk limits: the limit's
+// range is checked, and a change one person asks for can be turned down by another, with a reason.
 
 type KillSwitch = { tripped: boolean; reset_reason: string | null }
 type AuditEntry = { action: string; actor: string; entity_id: string | null }
@@ -69,36 +69,41 @@ test('Today shows the equity panel for the paper account', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Measure now' })).toHaveCount(0)
 })
 
-test('the risk limit form offers only real limits and their range, and a staged change can be rejected with a reason', async ({ page }) => {
+test('a risk limit is asked for within its range, and someone else can turn it down with a reason', async ({ page }) => {
   await login(page, E2E_USERS.risk)
-  await page.goto('/settings?section=risk')
+  await page.goto('/settings/risk-limits')
 
-  await expect(page.getByText('Max drawdown', { exact: true }).first()).toBeVisible()
-  await page.getByRole('combobox', { name: 'Limit' }).selectOption({ label: 'Max drawdown' })
-  await page.getByLabel(/Proposed value/).fill('0.1')
-  await expect(page.getByRole('alert').filter({ hasText: 'must be between 0.5 and 100' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Stage change' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Change Max drawdown' }).click()
+  const asking = page.getByRole('dialog', { name: 'Change max drawdown' })
+  await asking.getByLabel('New limit (%)').fill('0.1')
+  await asking.getByRole('button', { name: 'Ask for it' }).click()
+  await expect(asking.getByRole('alert')).toHaveText('It must be 0.5% to 100%.')
 
-  const reason = `e2e staged ${Date.now()}`
-  await page.getByLabel(/Proposed value/).fill('9')
-  await page.getByLabel('Reason', { exact: true }).fill(reason)
-  await page.getByRole('button', { name: 'Stage change' }).click()
-  const row = page.locator('.set-risk-row', { hasText: reason })
-  await expect(row).toContainText('Waiting for a second person to confirm')
-  await expect(row).toContainText('staged by you')
+  const reason = `e2e asked ${Date.now()}`
+  await asking.getByLabel('New limit (%)').fill('9')
+  await asking.getByLabel('Reason').fill(reason)
+  await asking.getByRole('button', { name: 'Ask for it' }).click()
+  await expect(asking).toHaveCount(0)
+  const change = page.getByTestId('limit-change').filter({ hasText: reason })
+  await expect(change).toHaveAttribute('data-status', 'staged')
+  await expect(change).toContainText('Max drawdown to 9%')
+  await expect(change).toContainText('Asked for by you')
+  // Whoever asked cannot agree to it.
+  await expect(change.getByRole('button', { name: 'Agree' })).toHaveCount(0)
+  await expect(page.getByTestId('limit-max_drawdown_pct')).toContainText('15%')
 
   // Someone else turns it down, with a reason; nothing is applied.
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=risk')
-  const theirs = page.locator('.set-risk-row', { hasText: reason })
-  await theirs.getByRole('button', { name: 'Reject' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Reject this change' })
+  await page.goto('/settings/risk-limits')
+  await expect(change.getByRole('button', { name: 'Agree' })).toBeVisible()
+  await change.getByRole('button', { name: 'Turn down' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Turn this change down' })
   await dialog.getByLabel('Reason (optional)').fill('not now')
-  await dialog.getByRole('button', { name: 'Reject the change' }).click()
+  await dialog.getByRole('button', { name: 'Turn it down' }).click()
 
-  await expect(theirs).toContainText('Rejected')
-  await expect(theirs).toContainText('rejected by you')
-  await expect(theirs).toContainText('not now')
+  await expect(change).toHaveAttribute('data-status', 'rejected')
+  await expect(change).toContainText('Turned down by you')
+  await expect(change).toContainText('not now')
   const catalog = await api<Array<{ name: string; applied: boolean }>>(await tokenFor(E2E_USERS.admin), '/api/v1/risk-limits/catalog')
   expect(catalog.body.find((limit) => limit.name === 'max_drawdown_pct')?.applied).toBe(false)
 })

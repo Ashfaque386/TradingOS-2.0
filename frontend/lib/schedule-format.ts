@@ -110,6 +110,7 @@ const JOBS: Record<string, string> = {
   market_data_incremental_daily: 'Keep the day’s prices',
   market_data_instrument_master: 'Refresh the list of instruments',
   market_data_intraday_ingestion: 'Keep the minute prices',
+  nse_calendar_refresh: 'Check NSE, RBI and MOSPI for new dates',
   notifications_broker_reconnect_0830: 'Remind about the broker sign-in, 8:30',
   notifications_broker_reconnect_0900: 'Remind about the broker sign-in, 9:00',
   notifications_daily_summary: 'Send the day’s summary',

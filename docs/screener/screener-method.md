@@ -21,7 +21,7 @@ words and computes nothing new.
 
 | Input | Where from | Code |
 |---|---|---|
-| Universe | Listed F&O **stocks** from Settings > F&O universe (NSE's `fo_mktlots.csv`), with each stock's sector from NSE Indices (unclassified stays `null`). Indices are not screened. | `src/data/fo_universe.py`, `screener_minute.load_universe` |
+| Universe | Listed F&O **stocks** from Settings > F&O stocks (NSE's `fo_mktlots.csv`), with each stock's sector from NSE Indices (unclassified stays `null`). Indices are not screened. | `src/data/fo_universe.py`, `screener_minute.load_universe` |
 | Futures for OI | Each stock's two nearest unexpired monthly futures, from the broker's instrument master | `get_futures_contracts` |
 | Quotes (feed `polling`, the default) | One batch read of every stock and its two futures every **5 s** during a session, in calls of up to **500** instruments, through the shared broker rate limiter | `screener_minute.sweep`, `src/brokers/rate_limit.py` |
 | Quotes (feed `streaming`, Zerodha only) | Kite's market-data WebSocket in `full` mode, subscribed to every stock and its two futures (Kite allows 3,000 instruments a connection). Each stock tick is one sample, timed when it arrived; a future's tick updates its OI, and the futures' quotes are still read once a **minute** for their OI (whether Kite's ticks carry a future's OI is unverified, O5); the near + next total uses each future's latest OI from either. Whenever the stream is not delivering (connecting, dropped, refused, or silent for over **10 s**), the 5-second poll runs instead, and the status line says why. | `src/brokers/kite_stream.py`, `kite_ticker.py`, `screener_minute.ensure_feed`, `on_ticks` |
@@ -126,13 +126,13 @@ fill in after 20 sessions.
 | After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines). Each sampled minute's bar keeps the futures OI (near + next) last read in it, so the session can be replayed with the OI the score saw (section 10). |
 | The first sweep of a day, after the daily baselines | **History backfill.** For each of the last **21** trading days with no kept session, fetch every stock's official 1-minute cash candles from the broker and keep them as that day's session, marked `backfilled` (the volume baseline needs 20 sessions, the OI baseline 21). The closing futures OI (near + next month) is kept only for days after the last expiry, known by today's third month having traded that day: before it the then near month has expired and is no longer in the broker's list, so those days have no OI and nothing is put in its place. Read-only, at the broker's history rate (Kite 3 a second), never over a kept session; a broker with no history leaves the inputs missing. |
 | A restart after the close | The next close-job firing finds the day's session not kept, loads that day's universe and baselines, takes one quote for the closing futures OI, and builds the same final board from the official candles. It is marked `recovered`, and is built once. It needs the switch on and a connected broker; a day with no session (a holiday) has nothing to recover. |
-| 18:20 IST nightly | Delete snapshot files older than `screener_snapshot_keep_days` (default **90**, Settings > Operating values). Session files are never deleted, and the nightly data-lake backup copies and checks them. |
+| 18:20 IST nightly | Delete snapshot files older than `screener_snapshot_keep_days` (default **90**, Settings > Screener). Session files are never deleted, and the nightly data-lake backup copies and checks them. |
 
 - **Stale.** A stock whose newest bar is more than **2** minutes older than the market's is left
   off. On the final board, "the market's" means the universe's own last minute.
 - **Partial data.** More than **20%** of the universe stale flags the whole board.
 - **States** (`GET /api/v1/screener/status`):
-  - `off`: switched off in Settings > Operating values, `screener_minute`, default off;
+  - `off`: switched off in Settings > Screener, `screener_minute`, default off;
   - `no_broker`: none connected, or never logged in;
   - `token_expired`: brokers end sessions each morning around 06:00 IST;
   - `closed`: outside every session; holidays have none, special sessions from Settings count;
@@ -165,7 +165,7 @@ fill in after 20 sessions.
 | `STALE_AFTER_MINUTES` | 2 | Stale cut-off |
 | `PARTIAL_DATA_SHARE` | 0.20 | Share stale that flags the board |
 | Sweep / batch | 5 s / 500 | Quote cadence and instruments per call |
-| `screener_feed` | `polling` | Price feed, Settings > Operating values; `streaming` reads Kite's WebSocket (Zerodha only) |
+| `screener_feed` | `polling` | Price feed, Settings > Screener; `streaming` reads Kite's WebSocket (Zerodha only) |
 | `STREAM_QUIET_SECONDS` | 10 | A stream silent this long is treated as down and the poll takes over |
 | `STREAM_RETRY_SECONDS` | 60 | Wait before trying again when the stream could not start |
 | `OI_READ_SECONDS` | 60 | While streaming, how often the futures' quotes are read for OI |
@@ -176,14 +176,14 @@ All of these are starting priors, to be calibrated by the validation plan in
 
 ## 8. Hand-off to the strategy agents (optional)
 
-Off unless the operating value `screener_handoff` is on (Settings > Operating values). After the
+Off unless the operating value `screener_handoff` is on (Settings > Screener). After the
 day's **final** board, and only if it was built from full data:
 
 - The top **N** of each board (`screener_handoff_top_n`, default 2, at most 5) are handed off. A
   row with a missing score input is skipped.
 - Once per stock a day: a stock already handed off that day (by its audit row, which can't be
   edited, or by the strategy's name), or taken by the daily Screener (07:30) that day, is skipped.
-- It needs an LLM provider (Settings > LLM Providers). Without one nothing is handed off and the
+- It needs an LLM provider (Settings > AI models). Without one nothing is handed off and the
   reason is logged, rather than give every stock the same placeholder strategy.
 - Each one becomes a strategy objective for the same strategy pipeline the daily Screener uses. The
   objective states the board, rank, score and score inputs; the strategy is generated, validated
@@ -200,8 +200,8 @@ safety layer. The hand-off never places an order.
 
 ## 9. Alerts (optional)
 
-Sent only to the notification channels that tick **Screener alerts (analytics)** in Settings >
-Notification channels (the `scanner` alert level). A channel saved for the first time does not
+Sent only to the notification channels that tick **Screener alerts** in Settings >
+Alerts (the `scanner` alert level). A channel saved for the first time does not
 get it. After each minute's board there are two kinds:
 
 - **Entered the top N.** A stock ranked **N** or better on the bullish or bearish board that was

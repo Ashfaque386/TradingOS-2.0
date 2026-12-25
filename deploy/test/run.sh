@@ -73,7 +73,7 @@ case "$cmd" in
         SECRETS_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
         JWT_SECRET_KEY=dev-only-secret-do-not-use-in-production CORS_ORIGINS=http://localhost:3010 \
         SECRETS_STORE_PATH=secrets/e2e_broker_credentials.enc API_RATE_LIMIT_PER_MINUTE=100000 \
-        LOGIN_RATE_LIMIT_PER_MINUTE=100000 PAPER_TRADING_SYNTHETIC=true COMPANY_DATA_FETCH=off FO_UNIVERSE_FETCH=off \
+        LOGIN_RATE_LIMIT_PER_MINUTE=100000 PAPER_TRADING_SYNTHETIC=true COMPANY_DATA_FETCH=off FO_UNIVERSE_FETCH=off NSE_CALENDAR_FETCH=off \
             nohup python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &
         for _ in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 1; done
         cd /work/frontend

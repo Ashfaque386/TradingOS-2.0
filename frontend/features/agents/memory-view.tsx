@@ -25,7 +25,7 @@ import {
 } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
 import { can } from '@/lib/permissions'
-import { sectionToUrl } from '@/lib/settings-view'
+import { settingsHref } from '@/lib/settings-view'
 import { useQuery } from '@/lib/use-query'
 
 const KINDS: { id: MemoryKind; label: string }[] = [
@@ -197,7 +197,7 @@ function Embedding({ settings, onSaved }: { settings: MemorySettings; onSaved: (
         <p className="note">
           {provider === 'sentence-transformers'
             ? 'It runs inside the app itself: the image needs the local-embeddings extra, and the first use downloads the model.'
-            : <>Its key or address is the one in <Link href={sectionToUrl('llm')}>AI models</Link>.</>}
+            : <>Its key or address is the one in <Link href={settingsHref('ai-models')}>AI models</Link>.</>}
         </p>
         {error && <ErrorNotice message={error} />}
         <div className="panel-actions">

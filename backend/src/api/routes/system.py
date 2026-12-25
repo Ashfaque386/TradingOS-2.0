@@ -28,6 +28,7 @@ from src.api.schemas import (
     BackupCopyResponse,
     BackupEntryResponse,
     BackupKindResponse,
+    BackupsDeletedResponse,
     BackupsResponse,
     BaseBackupEntryResponse,
     EncryptionKeyStatusResponse,
@@ -35,6 +36,7 @@ from src.api.schemas import (
     JwtSigningKeyRotateResponse,
     JwtSigningKeyStatusResponse,
     PostgresBackupRunResponse,
+    PruneBackupsRequest,
     ReadinessCheckResponse,
     SystemVitalsResponse,
     WalArchiveResponse,
@@ -48,6 +50,15 @@ from src.core.security import get_signing_key_status
 from src.core.signing_key_rotation import rotate_signing_key
 from src.data.backup import LakeBackupInfo, list_lake_backups
 from src.data.backup_copy import read_copy_status
+from src.data.backup_deletion import (
+    PROTECTED,
+    Deleted,
+    DeletionRefused,
+    delete_older,
+    delete_one,
+    protected_ids,
+)
+from src.data.backup_deletion import Kind as BackupKind
 from src.data.pg_backup import BackupInfo, PostgresBackupError, backup_is_stale, list_backups
 from src.data.wal_archive import (
     archive_problem,
@@ -105,6 +116,10 @@ register_policy(
 )
 register_policy("GET", "/api/v1/system/backups", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("POST", "/api/v1/system/postgres-backup", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy(
+    "DELETE", "/api/v1/system/backups/{kind}/{backup_id}", roles=[Role.SYSTEM_ADMINISTRATOR]
+)
+register_policy("POST", "/api/v1/system/backups/{kind}/prune", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/jwt-signing-key", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/encryption-key", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/system/first-session-readiness", roles=[Role.SYSTEM_ADMINISTRATOR])
@@ -379,16 +394,19 @@ async def system_vitals_endpoint(
     return SystemVitalsResponse(**payload)
 
 
-_BACKUPS_SHOWN = 10
+_BASE_BACKUPS_SHOWN = 10
 
 
-def _backup_entry(info: BackupInfo | LakeBackupInfo, now: datetime) -> BackupEntryResponse:
+def _backup_entry(
+    info: BackupInfo | LakeBackupInfo, now: datetime, protected: frozenset[str] = frozenset()
+) -> BackupEntryResponse:
     common: dict[str, Any] = dict(
         backup_id=info.backup_id,
         status=info.status,
         created_at=info.created_at,
         age_seconds=max(0.0, (now - info.created_at).total_seconds()),
         size_bytes=info.size_bytes,
+        protected=info.backup_id in protected,
         sha256=info.sha256,
         note=info.note,
     )
@@ -411,12 +429,14 @@ def _backup_kind(
     stale_after_hours: float,
 ) -> BackupKindResponse:
     now = datetime.now(UTC)
-    entries = [_backup_entry(info, now) for info in infos[:_BACKUPS_SHOWN]]
+    protected = protected_ids(infos)
+    entries = [_backup_entry(info, now, protected) for info in infos]
     newest_ok = next((e.age_seconds for e in entries if e.status == "ok"), None)
     return BackupKindResponse(
         kind=kind,  # type: ignore[arg-type]
         directory=directory,
         backups=entries,
+        total_bytes=sum(entry.size_bytes for entry in entries),
         newest_ok_age_seconds=newest_ok,
         stale=backup_is_stale(newest_ok, stale_after_hours),
     )
@@ -451,7 +471,7 @@ async def _wal_archive_response(db: AsyncSession) -> WalArchiveResponse | None:
                 start_wal=b.start_wal,
                 note=b.note,
             )
-            for b in bases[:_BACKUPS_SHOWN]
+            for b in bases[:_BASE_BACKUPS_SHOWN]
         ],
     )
 
@@ -486,6 +506,7 @@ async def list_backups_endpoint(
         stale_after_hours=settings.backup_stale_after_hours,
         keep_count=settings.postgres_backup_keep_count,
         retention_days=settings.postgres_backup_retention_days,
+        protected_count=PROTECTED,
         schedule=(
             f"Postgres every day at {settings.postgres_backup_hour_ist:02d}:"
             f"{settings.postgres_backup_minute_ist:02d} IST; the data lake every day at 22:15 IST"
@@ -520,6 +541,61 @@ async def run_postgres_backup_endpoint(
     return PostgresBackupRunResponse(
         backup=_backup_entry(made, datetime.now(UTC)), pruned=run.pruned
     )
+
+
+def _backup_root(kind: BackupKind) -> Path:
+    settings = get_settings()
+    return Path(
+        settings.postgres_backup_path if kind == "postgres" else settings.data_lake_backup_path
+    )
+
+
+async def _record_deletion(
+    db: AsyncSession, user: User, kind: BackupKind, deleted: Deleted, keep: int | None = None
+) -> BackupsDeletedResponse:
+    if deleted.ids:
+        await write_audit_entry(
+            db,
+            actor=user.email,
+            action="backup.deleted",
+            entity_type=f"{kind}_backup",
+            entity_id=deleted.ids[0] if len(deleted.ids) == 1 else f"{len(deleted.ids)} backups",
+            details={"ids": deleted.ids, "freed_bytes": deleted.freed_bytes}
+            | ({"kept_newest": keep} if keep is not None else {}),
+        )
+        await db.commit()
+    return BackupsDeletedResponse(deleted=deleted.ids, freed_bytes=deleted.freed_bytes)
+
+
+@router.post("/backups/{kind}/prune")
+async def delete_older_backups_endpoint(
+    kind: BackupKind,
+    body: PruneBackupsRequest,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> BackupsDeletedResponse:
+    """Deletes every backup of this kind older than the newest `keep`. The base backups the WAL
+    archive needs and the copies in the OneDrive folder are not touched."""
+    try:
+        deleted = await asyncio.to_thread(delete_older, kind, _backup_root(kind), keep=body.keep)
+    except DeletionRefused as exc:
+        raise HTTPException(exc.status_code, detail=str(exc)) from None
+    return await _record_deletion(db, current_user, kind, deleted, body.keep)
+
+
+@router.delete("/backups/{kind}/{backup_id}")
+async def delete_backup_endpoint(
+    kind: BackupKind,
+    backup_id: str,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> BackupsDeletedResponse:
+    """Deletes one backup. The newest few of each kind cannot be."""
+    try:
+        deleted = await asyncio.to_thread(delete_one, kind, _backup_root(kind), backup_id)
+    except DeletionRefused as exc:
+        raise HTTPException(exc.status_code, detail=str(exc)) from None
+    return await _record_deletion(db, current_user, kind, deleted)
 
 
 async def _key_status(db: AsyncSession) -> EncryptionKeyStatusResponse:

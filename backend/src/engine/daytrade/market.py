@@ -76,7 +76,7 @@ NSE = Market("NSE", time(9, 15), time(15, 30))
 NYSE = Market("NYSE", time(9, 30), time(16, 0))
 
 # Proposed NSE defaults for the entry window and the flat-by time. Operator values live in
-# Settings > Operating values; these are only what a fresh install starts with. 09:30: the
+# Settings > Trading desk; these are only what a fresh install starts with. 09:30: the
 # 15-minute opening range is set. 14:45: no new entry in the last 45 minutes. 15:10: out before
 # the brokers' own intraday square-off.
 NSE_NO_ENTRIES_BEFORE = time(9, 30)

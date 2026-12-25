@@ -121,7 +121,7 @@ function EquityOf({ mode, picker }: { mode: KillSwitchMode; picker: React.ReactN
             {geometry.dots.map((dot, i) => <circle key={i} cx={dot.x} cy={dot.y} r={3.5} className="eq-dot" />)}
           </svg>
           <p className="eq-legend">
-            <span className="eq-key eq-key-line" />Equity <span className="eq-key eq-key-trip" />Where the kill switch trips{' '}
+            <span className="eq-key" />Equity <span className="eq-key eq-key-trip" />Where the kill switch trips{' '}
             <span className="eq-key eq-key-gap" />Could not be measured
           </p>
         </>

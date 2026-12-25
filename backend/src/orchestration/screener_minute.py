@@ -392,7 +392,7 @@ def _analyse_all(work: list[_Work]) -> dict[str, SymbolAnalysis]:
 @dataclass
 class ScreenerStatus:
     state: str = "off"  # off | no_broker | token_expired | closed | preparing | running | idle
-    detail: str = "The minute Screener is switched off (Settings > Operating values)."
+    detail: str = "The minute Screener is switched off (Settings > Screener)."
     broker: str | None = None
     session: str | None = None
     universe: int = 0
@@ -1269,7 +1269,7 @@ async def run_sweep(
                 if not members:
                     screener.status.state, screener.status.detail = (
                         "idle",
-                        "The F&O universe is not loaded (Settings > F&O universe).",
+                        "The F&O universe is not loaded (Settings > F&O stocks).",
                     )
                     return
                 screener.start_day(day, members)

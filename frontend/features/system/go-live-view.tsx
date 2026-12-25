@@ -12,7 +12,7 @@ import { messageOf } from '@/lib/errors'
 import { plainly } from '@/lib/format'
 import { goLiveAnswer, goLiveRows } from '@/lib/go-live'
 import { can } from '@/lib/permissions'
-import { sectionToUrl } from '@/lib/settings-view'
+import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
 import { Readiness } from './readiness'
 import { SignOffs } from './sign-offs'
@@ -44,7 +44,7 @@ export function GoLiveView() {
   return (
     <div className="view">
       <PageHeader title="Go live">
-        The desk trades on paper until its own record is good enough, and then only once a second person agrees. <Link href={sectionToUrl('operating')}>Trade on</Link> is where it is switched.
+        The desk trades on paper until its own record is good enough, and then only once a second person agrees. <Link href={settingsHref('trading-desk')}>Trade on</Link> is where it is switched.
       </PageHeader>
       {state.error && <ErrorNotice message={`Could not read where the desk stands: ${state.error}`} onRetry={() => void state.refresh()} />}
 

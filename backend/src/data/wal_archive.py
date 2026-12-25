@@ -14,8 +14,8 @@ it. Beside the files goes a manifest (where the copy starts and ends in the WAL,
 schema revision and the audit log's tip when it began). A base backup is restorable to any moment
 from its end to the newest archived segment.
 
-**Retention.** Base backups follow the same keep-count and age as the dumps (Settings > Operating
-values), never removing the newest complete one, and WAL older than the oldest kept base backup is
+**Retention.** Base backups follow the same keep-count and age as the dumps (Settings >
+Backups), never removing the newest complete one, and WAL older than the oldest kept base backup is
 removed: nothing could replay it.
 
 **Restoring** is `scripts/restore_pitr.py`: a base backup unpacked into a scratch directory, a

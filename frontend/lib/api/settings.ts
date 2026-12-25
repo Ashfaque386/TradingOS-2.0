@@ -1,7 +1,7 @@
 // Settings: the F&O list and the operating values.
 import { apiDelete, apiGet, apiPost, apiPut } from './client'
 
-// ---- The F&O universe: NSE's list of F&O underlyings, their lot sizes and sectors ----
+// ---- The F&O stocks: NSE's list of F&O underlyings, their lot sizes and sectors ----
 export type FoUnderlying = {
   symbol: string
   kind: 'index' | 'stock'
@@ -17,6 +17,8 @@ export type FoUnderlying = {
   last_seen: string
 }
 export type FoCrossCheck = { source: string; agrees: boolean; missing_there: string[]; only_there: string[] }
+/** What the last refresh that changed the list did. */
+export type FoListChange = { at: string; added: string[]; dropped: string[]; lots: { symbol: string; before: number; after: number }[] }
 export type FoUniverse = {
   loaded: boolean
   // Said when nothing is loaded, or the last refresh failed: never a guess
@@ -32,6 +34,7 @@ export type FoUniverse = {
   stocks: number
   unclassified: string[]
   cross_check: FoCrossCheck | null
+  last_change: FoListChange | null
   underlyings: FoUnderlying[]
 }
 export type FoUniverseChange = {
@@ -47,13 +50,16 @@ export const getFoUniverse = () => apiGet<FoUniverse>('/api/v1/market-data/fo-un
 export const uploadFoUniverseFile = (kind: FoUniverseFileKind, content: string) =>
   apiPost<FoUniverseChange>(`/api/v1/settings/fo-universe/files/${encodeURIComponent(kind)}`, { content })
 export const refreshFoUniverse = () => apiPost<FoUniverseChange>('/api/v1/settings/fo-universe/refresh', {})
-// ---- Settings > Operating values: what used to be environment variables ----
+// ---- The values set in the Settings pages (src/core/operator_settings.py) ----
 export type OperatingValueKind = 'number' | 'integer' | 'choice'
 export type OperatingValueValue = number | string | null
 export type OperatingValue = {
   key: string
-  group: string
-  group_label: string
+  /** The Settings page it is on (lib/settings-view.ts), and what it sits under there. */
+  page: string
+  heading: string
+  /** Rarely changed: under Advanced at the end of its page. */
+  advanced: boolean
   label: string
   help: string
   kind: OperatingValueKind
@@ -61,6 +67,8 @@ export type OperatingValue = {
   minimum: number | null
   maximum: number | null
   choices: string[]
+  /** What each choice is called; empty for a value that is on or off. */
+  choice_labels: string[]
   nullable: boolean
   value: OperatingValueValue
   default: OperatingValueValue

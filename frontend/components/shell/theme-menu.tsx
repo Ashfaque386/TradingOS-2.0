@@ -1,6 +1,7 @@
 'use client'
 
-import { Palette } from 'lucide-react'
+import Link from 'next/link'
+import { Palette, SlidersHorizontal } from 'lucide-react'
 import { usePreferences } from '@/components/shell/preferences-provider'
 import { Menu } from '@/components/ui/menu'
 import { Switch } from '@/components/ui/switch'
@@ -58,6 +59,10 @@ export function ThemeMenu() {
             </span>
             <Switch checked={powerSave} onChange={setPowerSave} label="Fewer animations" />
           </div>
+          <Link className="menu-item" href="/settings/appearance" onClick={close}>
+            <SlidersHorizontal aria-hidden="true" />
+            See them side by side
+          </Link>
         </>
       )}
     </Menu>

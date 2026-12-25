@@ -126,3 +126,9 @@
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Any box a person types in or picks from has an outline they can see, whatever draws it. */
+:is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'], [type='color']), select, textarea):not(:focus, [aria-invalid='true']),
+:is(div, label, form, span):has(> :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden']), select, textarea)):not(:focus-within) {
+  border-color: var(--edge);
+}

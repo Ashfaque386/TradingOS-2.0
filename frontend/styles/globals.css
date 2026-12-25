@@ -1,7 +1,6 @@
 /* The app's styles, in the order they apply. Colours live in themes.css and nowhere else. */
 @import 'tailwindcss';
 @import './themes.css';
-@import './legacy.css';
 @import './base.css';
 @import './parts.css';
 @import './today.css';
@@ -10,4 +9,5 @@
 @import './strategy.css';
 @import './agents.css';
 @import './system.css';
+@import './settings.css';
 @import './shell.css';

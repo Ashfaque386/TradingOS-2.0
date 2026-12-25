@@ -83,7 +83,7 @@ test.describe('an edit that lost a race', () => {
     }
   })
 
-  test('in Settings, a change of the LLM fallback order says so and keeps the order that is there', async ({ page }) => {
+  test('in Settings, a change of which AI provider is asked first says so and keeps the order that is there', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     const orderOf = async () =>
@@ -91,11 +91,11 @@ test.describe('an edit that lost a race', () => {
     const original = await orderOf()
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/settings?section=llm')
-      await expect(page.locator('.set-llm-priority-row')).toHaveCount(original.length)
+      await page.goto('/settings/ai-models')
+      await expect(page.getByTestId('model-order-row')).toHaveCount(original.length)
       await otherEditorBeats(page, token, '**/api/v1/gateway/llm-provider-order', { agent: 'news-agent', body: { enabled: false } })
 
-      await page.locator('.set-llm-priority-row').nth(1).getByRole('button', { name: /^Move .* up$/ }).click()
+      await page.getByTestId('model-order-row').nth(1).getByRole('button', { name: /^Move .* up$/ }).click()
 
       await expect(page.getByText('nothing was saved')).toBeVisible()
       expect(await orderOf()).toEqual(original)
@@ -177,18 +177,18 @@ test.describe('saving', () => {
     }
   })
 
-  test('the LLM fallback order is reordered with the keyboard-reachable buttons, as one change', async ({ page }) => {
+  test('which AI provider is asked first is changed with the keyboard-reachable buttons, as one change', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const orderOf = async () =>
       (await api<{ parsed: { infra: { llmProviders: { order: string[] } } } }>(token, '/api/v1/gateway/config')).body.parsed.infra.llmProviders.order
     const original = await orderOf()
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/settings?section=llm')
-      await expect(page.locator('.set-llm-priority-row')).toHaveCount(original.length)
+      await page.goto('/settings/ai-models')
+      await expect(page.getByTestId('model-order-row')).toHaveCount(original.length)
       const versions = await newestVersion(token)
 
-      await page.locator('.set-llm-priority-row').nth(2).getByRole('button', { name: /^Move .* up$/ }).click()
+      await page.getByTestId('model-order-row').nth(2).getByRole('button', { name: /^Move .* up$/ }).click()
 
       const swapped = [...original]
       ;[swapped[1], swapped[2]] = [swapped[2], swapped[1]]

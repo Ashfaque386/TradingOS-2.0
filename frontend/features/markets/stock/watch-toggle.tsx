@@ -39,7 +39,7 @@ export function WatchToggle({ symbol }: { symbol: string }) {
       <div>
         <b>{watched ? `${symbol} is watched` : `${symbol} is not watched`}</b>
         <p className="note">
-          {watched ? 'An alert is sent when its price reaches one of its order blocks (Settings > Notification channels).' : 'Watch it to be told when its price reaches one of its order blocks.'}
+          {watched ? 'An alert is sent when its price reaches one of its order blocks (Settings > Alerts).' : 'Watch it to be told when its price reaches one of its order blocks.'}
         </p>
         {failure && <p role="alert" className="note down">{failure}</p>}
       </div>

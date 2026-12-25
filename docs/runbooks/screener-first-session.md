@@ -16,7 +16,7 @@ The method (every formula and constant) is `docs/screener/screener-method.md`, a
 
 | | |
 |---|---|
-| A trading day | Monday to Friday, not an NSE holiday (Settings > NSE holidays). Start by 09:00 IST, and come back at about 15:45. |
+| A trading day | Monday to Friday, not an NSE holiday (Settings > NSE calendar). Start by 09:00 IST, and come back at about 15:45. |
 | A broker | Zerodha or Upstox, connected **today** in Settings > Brokers. Both end the session each morning around 06:00 IST, so log in again before 09:15. |
 | The stack | on the current `main` (see `docs/runbooks/first-session.md`, Part 0). |
 | Optional | a notification channel, for step 1.3. |
@@ -25,14 +25,14 @@ Write what you see into **Record** at the end as you go.
 
 ## 1. Before 09:15: switch on
 
-1. **The F&O universe.** Settings > F&O universe should list the stocks and their sectors, refreshed
+1. **The F&O list.** Settings > F&O stocks should list the stocks and their sectors, refreshed
    today: the job runs at 08:20 IST, and once shortly after the backend starts, from NSE's published
    files (cross-checked against Upstox's instrument master when Upstox is connected). If the list is
    empty or the refresh failed, the page says why; the Screener stays **Idle** ("The F&O universe is
    not loaded") until it is there.
-2. **The switch.** Settings > Operating values > `screener_minute`: **On**. It is off by default.
-3. **Alerts (optional).** Settings > Notification channels: tick **Screener alerts (analytics)** on
-   the channel that should get them, then **Send test message**. A channel saved for the first time gets every level except this one. The
+2. **The switch.** Settings > Screener > **Rank the F&O stocks every minute** (`screener_minute`): **On**. It is off by default.
+3. **Alerts (optional).** Settings > Alerts: tick **Screener alerts** on
+   the channel that should get them, then **Send a test message**. A channel saved for the first time gets every level except this one. The
    defaults are 5 for the top N (`screener_alert_top_n`) and at most 12 an hour
    (`screener_alert_hourly_cap`); the rules are in Screener > Method, section 9.
 4. **The hand-off: leave it off.** `screener_handoff` stays **Off** for the first session. Switch it on
@@ -124,9 +124,9 @@ files. Neither needs anything from you.
 
 ## 5. Switching off
 
-- **Everything:** Settings > Operating values > `screener_minute`: **Off**. Sweeps and boards stop at
+- **Everything:** Settings > Screener > `screener_minute`: **Off**. Sweeps and boards stop at
   once; the last board stays on screen labelled "Not live". Kept sessions stay for the baselines.
-- **Alerts only:** untick **Screener alerts (analytics)** on each channel.
+- **Alerts only:** untick **Screener alerts** on each channel.
 - **The hand-off only:** `screener_handoff`: **Off**. Strategies it already made stay, like any
   other, and can be deprecated in Strategies.
 
@@ -165,7 +165,7 @@ token is refused at the handshake. Do this on a day after the first session went
    `kite-rec.report.json` out of the container and send them back: committed under
    `backend/tests/fixtures/kite_stream/`, they make `tests/test_kite_stream_recorded.py` replay the
    real bytes on every CI run.
-4. **Only then, try the feed.** Settings > Operating values > `screener_feed`: **streaming**. The
+4. **Only then, try the feed.** Settings > Screener > `screener_feed`: **streaming**. The
    status line should say "live stream (Zerodha)" within a few seconds of the next sweep; switch back
    to **polling** at any time, and the stream closes at once. After the close, Screener > Method,
    **Feed quality**, shows that session against the polled ones: the samples each feed gave, and

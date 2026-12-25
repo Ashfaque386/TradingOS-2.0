@@ -1,7 +1,7 @@
 """When the exchange is in session, for the Screener (docs/orderblock-analysis.md, section 2.11).
 
 A day's sessions are the regular one, 09:15-15:30 IST on an NSE trading day, and any special
-session an administrator entered in Settings > NSE holidays from NSE's circular (Muhurat trading on
+session an administrator entered in Settings > NSE calendar from NSE's circular (Muhurat trading on
 Diwali, a Saturday disaster-recovery session ...), which can fall on a holiday or a weekend.
 
 Since 2026-12-12 (gap P5, the operator's decision) the trading layer's clock,

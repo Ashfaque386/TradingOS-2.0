@@ -76,7 +76,7 @@ test('the board shows the last session’s final board, labelled not live, with 
 
   await expect(page.getByTestId('screener-state')).toHaveText('Switched off')
   const notices = page.getByRole('status', { name: 'Screener notices' })
-  await expect(notices).toContainText('switched off (Settings > Operating values)')
+  await expect(notices).toContainText('switched off (Settings > Screener)')
   await expect(notices).toContainText(`Final board of ${formatDay(seed.day)}`)
   await expect(notices).toContainText('Not live')
 

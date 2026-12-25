@@ -123,7 +123,7 @@ async def macro_snapshot(
     if not upcoming:
         gaps.append(
             "no upcoming macro dates are entered: RBI and MOSPI do not publish them in a form the "
-            "app can read, so they are added in Settings > Macro calendar"
+            "app can read, so they are added in Settings > Economic calendar"
         )
     gaps += [
         f"the newest {i.indicator.replace('_', ' ')} figure is for {i.period:%B %Y}, which is old"

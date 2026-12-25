@@ -46,6 +46,12 @@ from src.notifications.dispatch import notify
 from src.notifications.types import AlertLevel
 from src.observability.correlation import with_job_correlation_id
 from src.orchestration import market_data as market_data_orch
+from src.orchestration.calendar_jobs import (
+    NSE_CALENDAR_HOUR_IST,
+    NSE_CALENDAR_JOB_ID,
+    NSE_CALENDAR_MINUTE_IST,
+    run_nse_calendar_job,
+)
 from src.orchestration.fo_universe_job import (
     FO_UNIVERSE_HOUR_IST,
     FO_UNIVERSE_JOB_ID,
@@ -392,6 +398,18 @@ def start_market_data_scheduler(
         id=HOLIDAY_REMINDER_JOB_ID,
         replace_existing=True,
         next_run_time=datetime.now(UTC),
+        **RUN_LATE_IF_MISSED,
+    )
+
+    # NSE's own holiday list, read every morning before the desk's day (src/orchestration/
+    # calendar_jobs.py) and shortly after startup; the work is done only when it is due.
+    scheduler.add_job(
+        with_job_correlation_id(NSE_CALENDAR_JOB_ID, run_nse_calendar_job),
+        CronTrigger(hour=NSE_CALENDAR_HOUR_IST, minute=NSE_CALENDAR_MINUTE_IST, timezone=IST),
+        args=[session_factory],
+        id=NSE_CALENDAR_JOB_ID,
+        replace_existing=True,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=2),
         **RUN_LATE_IF_MISSED,
     )
 

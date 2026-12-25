@@ -61,7 +61,7 @@ def broker_rejection_candidates() -> list[AlertCandidate]:
                 title=f"{broker} rejected the stored credentials",
                 detail=(
                     f"HTTP {rejection.status_code} since {rejection.at.astimezone(IST):%H:%M} IST. "
-                    "No prices are coming from it. Reconnect the broker in Settings > Broker."
+                    "No prices are coming from it. Reconnect the broker in Settings > Brokers."
                 ),
             )
         )

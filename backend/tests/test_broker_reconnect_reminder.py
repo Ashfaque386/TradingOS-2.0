@@ -170,13 +170,13 @@ TWO = [ReconnectNeed("zerodha", "the token expired at 06:00 IST"), ReconnectNeed
 
 
 def test_before_the_open_the_message_counts_the_minutes_and_names_each_broker():
-    title, body = build_message(TWO, NOW, settings_url="http://localhost:3000/settings")
+    title, body = build_message(TWO, NOW, settings_url="http://localhost:3000/settings/brokers")
 
     assert title == "Broker sign-in needed before the market opens"
     assert "Zerodha: the token expired at 06:00 IST." in body
     assert "Upstox: x." in body
     assert "opens at 09:15 IST (45 min)" in body
-    assert body.endswith("Reconnect: http://localhost:3000/settings")
+    assert body.endswith("Reconnect: http://localhost:3000/settings/brokers")
 
 
 def test_after_the_open_the_message_says_so():
@@ -184,7 +184,7 @@ def test_after_the_open_the_message_says_so():
 
     assert title == "Broker sign-in needed -- the market is open"
     assert "already open" in body and "opens at" not in body
-    assert body.endswith("Reconnect: Settings > Broker Config")
+    assert body.endswith("Reconnect: Settings > Brokers")
 
 
 def test_the_second_reminder_is_a_quarter_of_an_hour_before_the_open():
@@ -225,7 +225,7 @@ def sent(monkeypatch):
 
     monkeypatch.setattr(rr, "notify", fake_notify)
     monkeypatch.setattr(rr, "is_nse_trading_day", lambda day: True)
-    monkeypatch.setattr(rr, "_settings_url", lambda: "http://localhost:3000/settings")
+    monkeypatch.setattr(rr, "_settings_url", lambda: "http://localhost:3000/settings/brokers")
     monkeypatch.setattr(rr, "_last_sent", None)
     return calls
 

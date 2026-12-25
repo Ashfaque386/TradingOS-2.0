@@ -1,8 +1,9 @@
-"""Settings > NSE holidays: a new year's holidays entered in the app, from NSE's circular.
+"""Settings > NSE calendar: a holiday a person adds.
 
 A date added here is a holiday to every reader of the calendar at once, is listed as "added in
-Settings", and survives a restart. Dates the calendar already has (fixed-date or from its file)
-cannot be added again or removed here.
+Settings", and survives a restart. Dates the calendar already has cannot be added again, and the
+fixed-date ones cannot be removed. (What the daily check of NSE's list does, and changing or
+removing its dates, is in test_nse_holiday_fetch.py.)
 """
 
 from datetime import date
@@ -81,7 +82,10 @@ async def test_a_year_with_nothing_entered_still_warns_and_points_to_settings(cl
     resp = await client.get("/api/v1/market-data/holidays?year=2027", headers=admin)
 
     assert resp.json()["calendar_file_covers_year"] is False
-    assert "Settings > NSE holidays" in resp.json()["warning"]
+    assert "Settings > NSE calendar" in resp.json()["warning"]
+    # Never read here: the page says so, and claims nothing about what NSE lists.
+    assert resp.json()["nse"]["read_at"] is None
+    assert {h["on_nse_list"] for h in resp.json()["holidays"]} == {None}
 
 
 async def _audit_count(db_session_factory) -> int:
@@ -150,14 +154,15 @@ async def test_an_unusable_name_or_date_is_refused_in_words(client, admin, paylo
     assert settings_holidays() == {}
 
 
-async def test_a_built_in_or_file_holiday_cannot_be_removed_here(client, admin):
+async def test_a_fixed_date_holiday_cannot_be_removed_and_a_day_that_is_none_is_a_404(
+    client, admin
+):
     fixed = await client.delete(f"{BASE}/2027-01-26", headers=admin)
-    in_file = await client.delete(f"{BASE}/2026-03-03", headers=admin)
     never = await client.delete(f"{BASE}/2027-06-15", headers=admin)
 
-    assert fixed.status_code == 409 and in_file.status_code == 409
+    assert fixed.status_code == 409 and "Republic Day" in fixed.json()["detail"]
     assert never.status_code == 404
-    assert is_nse_trading_day(date(2026, 3, 3)) is False
+    assert is_nse_trading_day(date(2027, 1, 26)) is False
 
 
 async def test_only_a_system_administrator_changes_the_holidays(client, pm):

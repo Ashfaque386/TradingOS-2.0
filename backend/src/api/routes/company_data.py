@@ -1,26 +1,31 @@
 """Company results, valuation and the macro calendar (gap G28), for the console.
 
-- Market Analysis > Fundamentals reads the quarters held for a share and its valuation
+- Markets > Stock reads the quarters held for a share and its valuation
   (src/data/fundamentals.py), and which subscribed shares have any.
-- Market Analysis > Macro and Settings > Macro calendar read the calendar and the newest released
-  figures (src/data/macro.py). A System Administrator adds and removes the upcoming dates that
-  RBI and MOSPI do not publish in a readable form; each change is in the audit log.
+- Settings > Economic calendar and System > Data read the calendar and the newest released figures
+  (src/data/macro.py). The coming dates are read from RBI and MOSPI every day
+  (src/data/macro_dates.py); a System Administrator can check now, and add, change or remove one.
+  Each change is in the audit log.
 """
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.schemas import (
     AddMacroEventRequest,
+    CalendarChangeResponse,
+    CalendarCheckResponse,
     CompanyFundamentalsResponse,
     FetchStatusResponse,
     FundamentalsCoverageEntry,
     FundamentalsCoverageResponse,
+    LeftOutMacroEventResponse,
     MacroCalendarResponse,
     MacroEventResponse,
     MacroIndicatorResponse,
@@ -29,15 +34,26 @@ from src.api.schemas import (
 )
 from src.audit.service import write_audit_entry
 from src.core.config import get_settings
-from src.core.db import get_db
+from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
+from src.data.calendar_sources import CalendarSources
 from src.data.fundamentals import quarters_for, valuation_for
-from src.data.macro import MacroEventError, add_event, calendar, indicator_summary, remove_event
+from src.data.macro import (
+    MacroEventError,
+    add_event,
+    calendar,
+    change_event,
+    exclusions,
+    indicator_summary,
+    remove_event,
+)
+from src.data.macro_dates import DateSources
 from src.engine.paper_trading.market_hours import IST
 from src.models.company_fundamentals import CompanyFundamentals
 from src.models.macro import MacroEvent
 from src.models.market_data_provenance import MarketDataProvenance
 from src.models.user import User
+from src.orchestration.calendar_jobs import check_economic_dates, dates_in_words
 
 router = APIRouter(tags=["company-data"])
 
@@ -45,6 +61,10 @@ register_policy("GET", "/api/v1/market-data/fundamentals", roles=list(Role))
 register_policy("GET", "/api/v1/market-data/fundamentals/{symbol}", roles=list(Role))
 register_policy("GET", "/api/v1/market-data/macro", roles=list(Role))
 register_policy("POST", "/api/v1/settings/macro-events", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("POST", "/api/v1/settings/macro-events/check", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy(
+    "PUT", "/api/v1/settings/macro-events/{event_id}", roles=[Role.SYSTEM_ADMINISTRATOR]
+)
 register_policy(
     "DELETE", "/api/v1/settings/macro-events/{event_id}", roles=[Role.SYSTEM_ADMINISTRATOR]
 )
@@ -192,6 +212,51 @@ async def macro_calendar(
             for i in await indicator_summary(db, today)
         ],
         fetch=await _fetch_status(db, "macro_data"),
+        dates=await _fetch_status(db, "macro_dates"),
+        enabled=get_settings().company_data_fetch == "on",
+        left_out=[
+            LeftOutMacroEventResponse(
+                day=day.isoformat(),
+                kind=kind,
+                title=row.name,
+                source=row.source,
+                removed_by=row.removed_by,
+            )
+            for (day, kind), row in (await exclusions(db)).items()
+            if day >= today
+        ],
+    )
+
+
+async def get_date_sources() -> AsyncIterator[DateSources]:
+    """RBI's and MOSPI's sites, asked quickly because somebody is waiting; tests put saved answers
+    here."""
+    async with CalendarSources(timeout_seconds=20.0, tries=2, pause_seconds=2.0) as sources:
+        yield sources
+
+
+@router.post("/settings/macro-events/check")
+async def check_macro_events(
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+    sources: DateSources = Depends(get_date_sources),
+) -> CalendarCheckResponse:
+    """Reads RBI's and MOSPI's coming dates now instead of waiting for the morning."""
+    outcome = await check_economic_dates(db, sources, session_factory=session_factory)
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="macro_event.checked",
+        entity_type="macro_event",
+        entity_id="check",
+        details={"changes": len(outcome.changes), "problems": list(outcome.failed.values())},
+    )
+    await db.commit()
+    return CalendarCheckResponse(
+        ok=not outcome.failed,
+        summary=dates_in_words(outcome),
+        changes=[CalendarChangeResponse(**c) for c in outcome.changes],
     )
 
 
@@ -201,7 +266,8 @@ async def add_macro_event(
     current_user: User = Depends(require_role),
     db: AsyncSession = Depends(get_db),
 ) -> MacroEventResponse:
-    """Adds an upcoming macro date (an MPC meeting, a CPI, IIP or GDP release)."""
+    """Adds an economic date (an MPC meeting, a CPI, IIP or GDP release, anything else), or puts
+    back one that was removed."""
     try:
         event = await add_event(
             db, day=body.day, kind=body.kind, title=body.title, added_by=current_user.email
@@ -220,20 +286,50 @@ async def add_macro_event(
     return _event_response(event, datetime.now(IST).date())
 
 
+@router.put("/settings/macro-events/{event_id}")
+async def change_macro_event(
+    event_id: uuid.UUID,
+    body: AddMacroEventRequest,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> MacroEventResponse:
+    """Changes a date. The daily check leaves it alone from then on."""
+    try:
+        event = await change_event(
+            db,
+            event_id,
+            day=body.day,
+            kind=body.kind,
+            title=body.title,
+            changed_by=current_user.email,
+        )
+    except MacroEventError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such date")
+    await write_audit_entry(
+        db,
+        actor=current_user.email,
+        action="macro_event.changed",
+        entity_type="macro_event",
+        entity_id=str(event.id),
+        details={"day": event.day.isoformat(), "kind": event.kind, "title": event.title},
+    )
+    await db.commit()
+    return _event_response(event, datetime.now(IST).date())
+
+
 @router.delete("/settings/macro-events/{event_id}")
 async def remove_macro_event(
     event_id: uuid.UUID,
     current_user: User = Depends(require_role),
     db: AsyncSession = Depends(get_db),
 ) -> MacroEventResponse:
-    """Removes a date entered in Settings. One read from RBI cannot be removed: it would come
-    back at the next fetch."""
-    event = await remove_event(db, event_id)
+    """Removes a date. One read from RBI or MOSPI stays removed: the daily check does not bring it
+    back."""
+    event = await remove_event(db, event_id, removed_by=current_user.email)
     if event is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="no date entered in Settings has that id",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such date")
     await write_audit_entry(
         db,
         actor=current_user.email,

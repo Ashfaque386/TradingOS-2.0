@@ -60,7 +60,7 @@ test('every theme recolours the page, the menu, the panels, the text and the but
   for (const theme of THEMES) {
     await setTheme(page, theme)
     await page.goto('/settings')
-    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Trading desk', level: 1 })).toBeVisible({ timeout: 30_000 })
     expect(await themeOf(page)).toBe(theme)
     seen.push(
       await page.evaluate(() => {

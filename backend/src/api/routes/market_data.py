@@ -26,8 +26,6 @@ from src.api.paging import set_total_count
 from src.api.schemas import (
     DatalakeStatusResponse,
     FreshnessRecordResponse,
-    HolidayEntryResponse,
-    HolidaysResponse,
     IndicatorSeriesResponse,
     InstrumentResponse,
     LiveOptionChainEntryResponse,
@@ -41,7 +39,6 @@ from src.api.schemas import (
     RunDailyIngestionRequest,
     RunInstrumentMasterSyncRequest,
     RunIntradayIngestionRequest,
-    SpecialSessionEntryResponse,
 )
 from src.brokers.base import BrokerAdapter
 from src.brokers.factory import build_configured_adapter
@@ -53,11 +50,7 @@ from src.data.lake import read_daily_bars
 from src.data.lake_status import trading_days_behind
 from src.data.market_data_factory import get_market_data_provider
 from src.data.nse_calendar import (
-    calendar_file_covers_year,
-    holidays_for_year,
-    is_nse_trading_day,
     previous_nse_trading_day,
-    special_sessions,
 )
 from src.data.providers import AnyMarketDataProvider
 from src.engine.indicators import (
@@ -98,7 +91,6 @@ _KNOWN_PIPELINES = (
 )
 
 register_policy("GET", "/api/v1/market-data/market-hours", roles=list(Role))
-register_policy("GET", "/api/v1/market-data/holidays", roles=list(Role))
 register_policy("GET", "/api/v1/market-data/pulse", roles=list(Role))
 register_policy("GET", "/api/v1/market-data/freshness/{symbol}", roles=list(Role))
 register_policy("GET", "/api/v1/market-data/indicators/{symbol}", roles=list(Role))
@@ -167,49 +159,6 @@ async def market_hours_endpoint(
 ) -> MarketHoursResponse:
     now = datetime.now(UTC)
     return MarketHoursResponse(is_open=is_market_open_ist(now), as_of=now.isoformat())
-
-
-@router.get("/holidays")
-async def holidays_endpoint(
-    year: int | None = Query(default=None, ge=2000, le=2100),
-    _current_user: User = Depends(require_role),
-) -> HolidaysResponse:
-    """The trading holidays the calendar knows for a year (default: this IST year), and whether
-    its movable-holiday file has anything for that year at all."""
-    target_year = year if year is not None else datetime.now(IST).year
-    covered = calendar_file_covers_year(target_year)
-    return HolidaysResponse(
-        year=target_year,
-        holidays=[
-            HolidayEntryResponse(
-                date=holiday.day.isoformat(),
-                weekday=holiday.day.strftime("%A"),
-                name=holiday.name,
-                source=holiday.source,
-                on_weekend=holiday.on_weekend,
-            )
-            for holiday in holidays_for_year(target_year)
-        ],
-        special_sessions=[
-            SpecialSessionEntryResponse(
-                date=session.day.isoformat(),
-                weekday=session.day.strftime("%A"),
-                opens=session.opens.strftime("%H:%M"),
-                closes=session.closes.strftime("%H:%M"),
-                name=session.name,
-                on_closed_day=not is_nse_trading_day(session.day),
-            )
-            for session in special_sessions(year=target_year)
-        ],
-        calendar_file_covers_year=covered,
-        warning=None
-        if covered
-        else (
-            f"The holiday calendar file lists no movable holidays for {target_year}: Holi, Eid, "
-            "Diwali and the other movable holidays are being treated as trading days. Add them "
-            "in Settings > NSE holidays from NSE's circular."
-        ),
-    )
 
 
 @router.get("/pulse")
@@ -439,7 +388,7 @@ async def live_option_chain_endpoint(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "no broker is configured -- live option chain requires a real "
-            "broker (Settings > Broker Config)",
+            "broker (Settings > Brokers)",
         )
     try:
         entries = await adapter.get_option_chain(underlying, expiry)
@@ -530,7 +479,7 @@ async def live_option_expiries_endpoint(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "no broker is configured -- live option expiries require a real "
-            "broker (Settings > Broker Config)",
+            "broker (Settings > Brokers)",
         )
     try:
         return await adapter.get_expiries(underlying)

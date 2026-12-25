@@ -6,7 +6,8 @@ more often than needed:
 
 - fundamentals: weekly, or at once for a subscribed symbol that has none yet. Results come out
   once a quarter, within weeks of its end; a week's delay is of no consequence to an agent.
-- macro: daily. MOSPI and RBI publish on their own dates; once a day is cheap.
+- macro: daily. MOSPI and RBI publish on their own dates; once a day is cheap. The coming dates
+  (src/orchestration/calendar_jobs.py) are looked at straight after the released figures.
 """
 
 from collections.abc import Awaitable, Callable
@@ -19,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.core.config import get_settings
 from src.data.fundamentals import NseFilings, last_success, refresh_fundamentals
 from src.data.macro import MacroSources, refresh_macro
+from src.data.macro_dates import DateSources
 from src.models.company_fundamentals import CompanyFundamentals
+from src.orchestration.calendar_jobs import run_economic_dates
 
 logger = structlog.get_logger(__name__)
 
@@ -78,11 +81,21 @@ async def run_macro_job(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     sources: MacroSources | None = None,
+    dates: DateSources | None = None,
     now: datetime | None = None,
 ) -> None:
     if get_settings().company_data_fetch != "on":
         return
     moment = now or datetime.now(UTC)
+    await _refresh_figures(session_factory, sources, moment)
+    await run_economic_dates(session_factory, sources=dates, now=moment)
+
+
+async def _refresh_figures(
+    session_factory: async_sessionmaker[AsyncSession],
+    sources: MacroSources | None,
+    moment: datetime,
+) -> None:
     async with session_factory() as db:
         last = await last_success(db, "macro_data")
         if last is not None and moment - last < MACRO_DUE_AFTER:

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base
 
 MACRO_EVENT_KINDS = ("rbi_policy", "cpi", "iip", "gdp", "other")
+MACRO_EVENT_SOURCES = ("rbi", "mospi", "settings")
 MACRO_INDICATORS = ("cpi_inflation", "iip_growth")
 
 
@@ -16,9 +17,10 @@ class MacroEvent(Base):
     """A dated macro event (gap G28): an RBI Monetary Policy Committee decision, or the release of
     CPI, IIP or GDP figures.
 
-    Past MPC meetings are read from RBI's site (`source` 'rbi'). Neither RBI nor MOSPI publishes
-    upcoming dates in a form the app can read, so those are entered in Settings > Macro calendar
-    (`source` 'settings', with who added them), the way a new year's NSE holidays are.
+    The meetings, past and coming, are read from RBI's site (`source` 'rbi') and the release dates
+    from MOSPI's Advance Release Calendar ('mospi'), both by src.data.macro_dates. A person can add
+    or edit one in Settings > Economic calendar ('settings', with who did); those are never changed
+    by a fetch.
     """
 
     __tablename__ = "macro_events"
@@ -28,7 +30,10 @@ class MacroEvent(Base):
             "kind IN (" + ",".join(f"'{k}'" for k in MACRO_EVENT_KINDS) + ")",
             name="ck_macro_events_kind",
         ),
-        CheckConstraint("source IN ('rbi','settings')", name="ck_macro_events_source"),
+        CheckConstraint(
+            "source IN (" + ",".join(f"'{s}'" for s in MACRO_EVENT_SOURCES) + ")",
+            name="ck_macro_events_source",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

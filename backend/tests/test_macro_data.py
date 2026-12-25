@@ -18,6 +18,7 @@ from src.core.roles import Role
 from src.data.macro import (
     MacroRefreshResult,
     MacroSources,
+    PolicyMeeting,
     cpi_readings,
     iip_readings,
     indicator_summary,
@@ -259,7 +260,11 @@ async def test_the_job_fetches_at_most_once_a_day(db_session_factory, monkeypatc
         await db.commit()
         return MacroRefreshResult(readings=0, meetings=0, failed={})
 
+    async def no_dates(*args, **kwargs):  # the coming dates: test_macro_dates.py
+        return None
+
     monkeypatch.setattr(fundamentals_jobs, "refresh_macro", fake_refresh)
+    monkeypatch.setattr(fundamentals_jobs, "run_economic_dates", no_dates)
     now = datetime.now(UTC)
     for moment in (now, now + timedelta(hours=2), now + timedelta(days=1)):
         await fundamentals_jobs.run_macro_job(db_session_factory, sources=object(), now=moment)
@@ -267,7 +272,7 @@ async def test_the_job_fetches_at_most_once_a_day(db_session_factory, monkeypatc
     assert len(runs) == 2
 
 
-# ---- Settings > Macro calendar ----
+# ---- Settings > Economic calendar ----
 
 
 async def _login(client, make_user, role, email):
@@ -309,16 +314,31 @@ async def test_an_administrator_adds_and_removes_an_upcoming_date_and_each_is_au
     assert actions == ["macro_event.added", "macro_event.removed"]
 
 
-async def test_a_meeting_read_from_rbi_cannot_be_removed(client, make_user, db_session_factory):
+async def test_a_meeting_a_person_removed_is_not_brought_back_by_the_next_fetch(
+    client, make_user, db_session_factory
+):
     admin = await _login(client, make_user, Role.SYSTEM_ADMINISTRATOR, "admin@example.com")
-    async with db_session_factory() as db:
-        event = MacroEvent(day=date(2026, 12, 4), kind="rbi_policy", title="MPC", source="rbi")
-        db.add(event)
-        await db.commit()
 
+    class Rbi(MacroSources):
+        async def cpi(self, year):
+            return []
+
+        async def iip(self, year):
+            return []
+
+        async def policy_meetings(self):
+            return [PolicyMeeting(date(2026, 12, 4), "MPC", None)]
+
+    async def fetch() -> list[MacroEvent]:
+        async with Rbi() as sources, db_session_factory() as db:
+            await refresh_macro(db, sources=sources, today=date(2026, 12, 25))
+            return list((await db.execute(select(MacroEvent))).scalars())
+
+    [event] = await fetch()
     response = await client.delete(f"/api/v1/settings/macro-events/{event.id}", headers=admin)
 
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert await fetch() == []
 
 
 @pytest.mark.parametrize("role", [Role.RISK_MANAGER, Role.READ_ONLY_AUDITOR])

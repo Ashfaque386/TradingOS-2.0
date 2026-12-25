@@ -27,14 +27,16 @@ by trading on a closed day.
 Each entry in the file is either a bare "YYYY-MM-DD" string or an object
 {"date": "YYYY-MM-DD", "name": "Holi"}; the name is only for display.
 
-**Holidays entered in Settings.** Since 2026-12-03 an administrator enters a new year's movable
-holidays in Settings > NSE holidays, from NSE's circular, instead of editing the file: they are
-kept in the `nse_holidays` table (`src.data.nse_holiday_store`) and held here as an overlay, loaded
-at startup and after every change, that every reader below sees together with the file's dates.
+**Holidays from NSE, and those entered in Settings.** The app reads NSE's list every morning
+(`src.data.nse_holiday_fetch`), and an administrator can add, change or remove a date in
+Settings > NSE calendar. Both are kept in the `nse_holidays` table (`src.data.nse_holiday_store`)
+and held here as an overlay, loaded at startup and after every change, that every reader below sees
+together with the file's dates. A movable date a person removed is left out, the file's included.
 """
 
 import json
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from functools import lru_cache
@@ -63,10 +65,14 @@ _REPO_ROOT = _BACKEND_DIR.parent
 SOURCE_FIXED = "built in (fixed date)"
 SOURCE_CALENDAR_FILE = "calendar file"
 SOURCE_SETTINGS = "added in Settings"
+SOURCE_NSE = "from NSE"
 
-# The holidays entered in Settings > NSE holidays, {date: name}. Replaced whole by
-# `set_settings_holidays` (src.data.nse_holiday_store loads it from the database).
+# The holidays in the `nse_holidays` table, {date: name}, which of them were read from NSE, and the
+# movable dates a person removed. Replaced whole by `set_settings_holidays`
+# (src.data.nse_holiday_store loads them from the database).
 _settings_holidays: dict[date, str] = {}
+_from_nse: frozenset[date] = frozenset()
+_left_out: frozenset[date] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +85,7 @@ class SpecialSession:
     name: str
 
 
-# The special sessions entered in Settings > NSE holidays. Replaced whole by
+# The special sessions entered in Settings > NSE calendar. Replaced whole by
 # `set_special_sessions` (src.data.nse_special_session_store loads it from the database). Both
 # clocks read them, the Screener's (src.data.session_clock) and, since gap P5, the trading layer's
 # market hours; `is_nse_trading_day` does not (a special session does not make a holiday a
@@ -112,14 +118,22 @@ def _fixed_holidays() -> frozenset[date]:
     return frozenset(_fixed_holiday_names())
 
 
-def set_settings_holidays(entries: dict[date, str]) -> None:
-    """Replaces the overlay of holidays entered in Settings."""
-    global _settings_holidays
+def set_settings_holidays(
+    entries: dict[date, str],
+    *,
+    from_nse: Iterable[date] = (),
+    left_out: Iterable[date] = (),
+) -> None:
+    """Replaces the overlay: the dates in the table, which of them NSE's list gave, and the dates a
+    person removed."""
+    global _settings_holidays, _from_nse, _left_out
     _settings_holidays = dict(entries)
+    _from_nse = frozenset(from_nse)
+    _left_out = frozenset(left_out)
 
 
 def settings_holidays() -> dict[date, str]:
-    """The holidays entered in Settings, {date: name}."""
+    """The holidays in the table, read from NSE or entered in Settings, {date: name}."""
     return dict(_settings_holidays)
 
 
@@ -144,9 +158,11 @@ def fixed_holiday_name(day: date) -> str | None:
 
 
 def load_extra_holiday_entries(path: str | Path | None = None) -> dict[date, str | None]:
-    """The movable holidays as {date: name or None}: the file's, and those entered in Settings
-    (whose name wins for a date in both)."""
+    """The movable holidays as {date: name or None}: the file's less those a person removed, and
+    those in the table (whose name wins for a date in both)."""
     entries: dict[date, str | None] = dict(load_file_holiday_entries(path))
+    for day in _left_out:
+        entries.pop(day, None)
     entries.update(_settings_holidays)
     return entries
 
@@ -193,7 +209,7 @@ def load_extra_holidays(path: str | Path | None = None) -> frozenset[date]:
 
 
 def calendar_file_covers_year(year: int, *, path: str | Path | None = None) -> bool:
-    """Whether the movable holidays (the file's, or those entered in Settings) include anything for
+    """Whether the movable holidays (the file's, NSE's or those added in Settings) have anything for
     `year`. False means every movable holiday of that year (Holi, Eid, Diwali ...) is currently
     treated as a trading day."""
     return any(day.year == year for day in load_extra_holiday_entries(path))
@@ -204,7 +220,9 @@ def holidays_for_year(year: int, *, path: str | Path | None = None) -> list[Holi
     holidays: dict[date, Holiday] = {}
     for day, name in load_extra_holiday_entries(path).items():
         if day.year == year:
-            source = SOURCE_SETTINGS if day in _settings_holidays else SOURCE_CALENDAR_FILE
+            source = SOURCE_CALENDAR_FILE
+            if day in _settings_holidays:
+                source = SOURCE_NSE if day in _from_nse else SOURCE_SETTINGS
             holidays[day] = Holiday(day, name, source)
     for day, name in _fixed_holiday_names().items():
         if day.year == year:

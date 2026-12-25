@@ -80,6 +80,9 @@ dependencies = [
     # search against, so no Qdrant server is needed in CI. Checked against
     # the existing pins before adding (numpy/httpx/pydantic unchanged).
     "qdrant-client>=1.12,<2",
+    # Two calendars are published only as PDFs: NSE's holiday circular for the next year and MOSPI's
+    # release calendar (src/data/official_calendars.py). Pure Python, no dependencies of its own.
+    "pypdf>=7.4,<8",
 ]
 
 [project.scripts]

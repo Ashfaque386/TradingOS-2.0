@@ -1,4 +1,4 @@
-"""Operating values: the `Settings` fields an administrator sets in Settings > Operating values.
+"""Operating values: the `Settings` fields an administrator sets in the app's Settings pages.
 
 The operator configures this app in its own Settings page, not through `.env`. Until 2026-12-03
 these values (the live account's starting capital, the paper trading limits, the sign-in lockout,
@@ -39,36 +39,135 @@ Kind = Literal["number", "integer", "choice"]
 @dataclass(frozen=True, slots=True)
 class OperatingValue:
     key: str  # the `Settings` field
-    group: str
+    page: str  # the Settings page it is on (SETTINGS_PAGES)
+    heading: str  # what it sits under there
     label: str
-    help: str
+    help: str  # one or two short sentences: what it does, not how
     kind: Kind
     unit: str | None = None
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[str, ...] = ()
+    # What each choice is called on the page, in the order of `choices`. An on/off value needs none.
+    choice_labels: tuple[str, ...] = ()
     # May be left unset (null): the live starting capital (unset: "not measured"), and the
     # orchestrator's cost guards (unset: not checked).
     nullable: bool = False
+    # Rarely changed: under "Advanced" at the end of its page.
+    advanced: bool = False
 
 
-GROUP_LABELS: dict[str, str] = {
-    "live": "Live account",
-    "paper": "Paper trading",
-    "sign_in": "Sign-in",
+# Every page of Settings, by the id in its address. The names are what a message may send a person
+# to ("Settings > Backups"): tests/test_settings_pages.py checks both sides against this.
+SETTINGS_PAGES: dict[str, str] = {
+    "trading-desk": "Trading desk",
+    "risk-limits": "Risk limits",
+    "nse-calendar": "NSE calendar",
+    "economic-calendar": "Economic calendar",
+    "fo-stocks": "F&O stocks",
+    "screener": "Screener",
+    "brokers": "Brokers",
+    "ai-models": "AI models",
+    "alerts": "Alerts",
+    "users": "Users",
+    "security": "Security",
     "backups": "Backups",
-    "engine": "Engine",
-    "orchestrator": "Orchestrator",
 }
 
+ON_OFF = ("on", "off")
+
 OPERATING_VALUES: tuple[OperatingValue, ...] = (
+    # ---- Trading desk ----
+    OperatingValue(
+        "orchestrator",
+        "trading-desk",
+        "The trading day",
+        "Run the trading day",
+        "Watches the session's setups and writes every step, with its reason, on Today. Off, only "
+        "the clock runs.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "orchestrator_playbooks",
+        "trading-desk",
+        "The trading day",
+        "Trade the playbooks",
+        "Takes a setup that passes its odds, size and risk checks, and closes it at its stop, "
+        "target or 3:10 PM. Off, setups are only noted.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "orchestrator_max_trades_per_day",
+        "trading-desk",
+        "The trading day",
+        "Most trades a day",
+        "No new trade is opened after this many.",
+        "integer",
+        unit="trades",
+        minimum=1,
+        maximum=50,
+    ),
+    OperatingValue(
+        "orchestrator_watch_count",
+        "trading-desk",
+        "The trading day",
+        "Stocks to watch",
+        "The most traded F&O stocks of the first 15 minutes.",
+        "integer",
+        unit="stocks",
+        minimum=1,
+        maximum=50,
+    ),
+    OperatingValue(
+        "orchestrator_research",
+        "trading-desk",
+        "The trading day",
+        "Evening research",
+        "Replays the last 30 days with small changes and proposes one that did better. Nothing "
+        "changes until you approve it.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "orchestrator_mode",
+        "trading-desk",
+        "Paper or live",
+        "Trade on",
+        "A dry run checks each order with the broker and sends none. Live needs the go-live "
+        "checks signed off, and trades stocks only. A change starts next session.",
+        "choice",
+        choices=("paper", "dry_run", "live"),
+        choice_labels=("Paper", "Dry run", "Live"),
+    ),
+    OperatingValue(
+        "orchestrator_live_autonomy",
+        "trading-desk",
+        "Paper or live",
+        "Send live trades without asking",
+        "Off, a person types each live trade's exact words before it is sent. Exits never wait.",
+        "choice",
+        choices=("off", "on"),
+    ),
+    OperatingValue(
+        "orchestrator_ticket_seconds",
+        "trading-desk",
+        "Paper or live",
+        "Time to approve a live trade",
+        "The trade is dropped if nobody says yes by then.",
+        "integer",
+        unit="seconds",
+        minimum=30,
+        maximum=600,
+    ),
     OperatingValue(
         "live_starting_capital",
-        "live",
+        "trading-desk",
+        "Paper or live",
         "Live starting capital",
-        "What the live broker account started with. Live equity is this plus what the confirmed "
-        "fills have realized plus open positions at the broker's price. Unset, live equity cannot "
-        "be measured and the live kill switch does not judge drawdown.",
+        "What the live account started with. Without it, live profit and the live loss stop cannot "
+        "be measured.",
         "number",
         unit="₹",
         minimum=1.0,
@@ -76,262 +175,53 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
-        "paper_quote_max_exchange_age_seconds",
-        "paper",
-        "Oldest exchange stamp on a quote",
-        "A quote stamped on an earlier day is always refused; this also refuses one older than "
-        "this many seconds. 0 switches the limit off (a quiet instrument has an old stamp).",
-        "number",
-        unit="s",
-        minimum=0.0,
-        maximum=86400.0,
-    ),
-    OperatingValue(
-        "paper_options_min_days_to_expiry",
-        "paper",
-        "Least days to expiry for a new option",
-        "A new option position is only opened in a contract with more days to expiry than this.",
-        "integer",
-        unit="days",
-        minimum=0,
-        maximum=60,
-    ),
-    OperatingValue(
-        "login_max_failed_attempts",
-        "sign_in",
-        "Wrong passwords before a lock",
-        "This many wrong passwords within the window below lock the account.",
-        "integer",
-        minimum=1,
-        maximum=100,
-    ),
-    OperatingValue(
-        "login_failure_window_minutes",
-        "sign_in",
-        "Counted within",
-        "The window the wrong passwords are counted in.",
-        "integer",
-        unit="min",
-        minimum=1,
-        maximum=1440,
-    ),
-    OperatingValue(
-        "login_lockout_minutes",
-        "sign_in",
-        "Account locked for",
-        "An administrator can unlock it sooner in Users.",
-        "integer",
-        unit="min",
-        minimum=1,
-        maximum=1440,
-    ),
-    OperatingValue(
-        "login_rate_limit_per_minute",
-        "sign_in",
-        "Sign-in attempts per address",
-        "The most sign-in attempts one address may make in a minute, whatever the account.",
-        "integer",
-        unit="per min",
-        minimum=1,
-        maximum=1000,
-    ),
-    OperatingValue(
-        "postgres_backup_keep_count",
-        "backups",
-        "Database backups kept",
-        "The newest this many are always kept (and the newest complete one in any case).",
-        "integer",
-        minimum=1,
-        maximum=365,
-    ),
-    OperatingValue(
-        "postgres_backup_retention_days",
-        "backups",
-        "Also keep backups younger than",
-        "A backup is kept if it is among the newest above or younger than this.",
-        "integer",
-        unit="days",
-        minimum=1,
-        maximum=3650,
-    ),
-    OperatingValue(
-        "backup_stale_after_hours",
-        "backups",
-        "Warn when the newest backup is older than",
-        "Settings and the PostgresBackupStale / LakeBackupStale alerts use this.",
-        "number",
-        unit="h",
-        minimum=1.0,
-        maximum=720.0,
-    ),
-    OperatingValue(
-        "backup_copy_enabled",
-        "backups",
-        "Copy backups off this machine",
-        "Each verified backup, the WAL archive, the agent-memory snapshots, the audit archive and "
-        "the encrypted credential stores are copied to the folder mounted for it (by default "
-        "the OneDrive folder TradingOS-backups), which syncs them elsewhere.",
+        "orchestrator_instrument",
+        "trading-desk",
+        "What it trades",
+        "Trade the setups with",
+        "The stock itself, its near-month future, or an option on it. Stops and targets are always "
+        "set on the stock's own price.",
         "choice",
-        choices=("on", "off"),
+        choices=("cash", "futures", "options"),
+        choice_labels=("Shares", "Futures", "Options"),
     ),
     OperatingValue(
-        "backup_copy_keep_count",
-        "backups",
-        "Backups kept in the copy folder",
-        "Database dumps and base backups kept there, newest first. The WAL archive is mirrored as "
-        "it is here.",
-        "integer",
-        unit="backups",
-        minimum=1,
-        maximum=60,
-    ),
-    OperatingValue(
-        "engine_alert_confirm_seconds",
-        "engine",
-        "Announce a warning after it lasts",
-        "A warning condition is announced once it has lasted this long, so one late price does "
-        "not message anyone. Critical ones are announced at once.",
-        "number",
-        unit="s",
-        minimum=0.0,
-        maximum=3600.0,
-    ),
-    OperatingValue(
-        "order_dispatch_latency_budget_ms",
-        "engine",
-        "Order dispatch budget",
-        "An order handed to the broker slower than this counts against the latency budget "
-        "(and its alert).",
-        "number",
-        unit="ms",
-        minimum=50.0,
-        maximum=10000.0,
-    ),
-    OperatingValue(
-        "company_data_fetch",
-        "engine",
-        "Fetch company results and macro data",
-        "Quarterly results from NSE (for subscribed shares, weekly) and CPI, IIP and RBI policy "
-        "decisions from MOSPI and RBI (daily), for the fundamentals, valuation and macro agents.",
+        "orchestrator_index_instrument",
+        "trading-desk",
+        "What it trades",
+        "NIFTY and BANKNIFTY setups",
+        "While shares are traded, index setups are left out or traded as index futures, on paper "
+        "only. A whole lot must fit the position limit.",
         "choice",
-        choices=("on", "off"),
+        choices=("skip", "futures"),
+        choice_labels=("Leave out", "Trade as futures"),
     ),
     OperatingValue(
-        "fo_universe_fetch",
-        "engine",
-        "Download the F&O universe",
-        "NSE's list of F&O underlyings and lot sizes (daily) and each stock's sector from NSE "
-        "Indices (weekly), for the Screener. Off: upload both files in Settings > F&O universe.",
+        "orchestrator_allow_short",
+        "trading-desk",
+        "What it trades",
+        "Sell short during the day",
+        "A setup that points down is sold first and bought back the same day.",
         "choice",
-        choices=("on", "off"),
+        choices=ON_OFF,
     ),
     OperatingValue(
-        "screener_minute",
-        "engine",
-        "Run the minute Screener",
-        "During the session, read the F&O universe's quotes every 5 seconds and rank its stocks "
-        "each minute (Markets > Boards). Uses broker read calls only, within the "
-        "broker's published limits; analytics, not advice, and never an order.",
+        "orchestrator_skip_playbook",
+        "trading-desk",
+        "What it trades",
+        "Playbook to leave out",
+        "Its setups are noted and not traded.",
         "choice",
-        choices=("on", "off"),
-    ),
-    OperatingValue(
-        "orchestrator",
-        "orchestrator",
-        "Run the trading day",
-        "The orchestrator runs the trading day while the app is up: it watches the session's "
-        "setups and writes every step, with its reason, to the decision log (the Today screen). "
-        "Off, it only keeps the clock.",
-        "choice",
-        choices=("on", "off"),
-    ),
-    OperatingValue(
-        "orchestrator_mode",
-        "orchestrator",
-        "Trade on",
-        "Paper; a dry run of live (every check against the broker, nothing sent); or live "
-        "through the broker. Live: stocks only (futures and options stay on paper), each entry "
-        "waits for a yes that names it unless live autonomy is on, and only after the go-live "
-        "gate passes and is signed off. Read when a session starts: a change during one takes "
-        "effect the next session.",
-        "choice",
-        choices=("paper", "dry_run", "live"),
-    ),
-    OperatingValue(
-        "orchestrator_live_autonomy",
-        "orchestrator",
-        "Live autonomy",
-        "Off: each live entry waits for a person to type its exact words. On: the orchestrator "
-        "sends what its checks passed by itself. Exits always go with their entry's yes.",
-        "choice",
-        choices=("off", "on"),
-    ),
-    OperatingValue(
-        "orchestrator_ticket_seconds",
-        "orchestrator",
-        "Live approval window",
-        "How long a live entry waits for its yes before it expires.",
-        "integer",
-        unit="s",
-        minimum=30,
-        maximum=600,
-    ),
-    OperatingValue(
-        "orchestrator_watch_count",
-        "orchestrator",
-        "Stocks watched",
-        "How many stocks the orchestrator watches each session: the most traded of the F&O "
-        "universe in the first 15 minutes.",
-        "integer",
-        minimum=1,
-        maximum=50,
-    ),
-    OperatingValue(
-        "orchestrator_playbooks",
-        "orchestrator",
-        "Trade the playbooks on paper",
-        "On: when a playbook's setup fires and its odds, size and risk checks pass, the "
-        "orchestrator opens a paper trade and manages it to its stop, target or 3:10 PM. Off: the "
-        "setups are only noted.",
-        "choice",
-        choices=("on", "off"),
-    ),
-    OperatingValue(
-        "orchestrator_max_trades_per_day",
-        "orchestrator",
-        "Trades a day",
-        "No new entry after this many in a day.",
-        "integer",
-        minimum=1,
-        maximum=50,
-    ),
-    OperatingValue(
-        "orchestrator_target_r",
-        "orchestrator",
-        "Target, in R",
-        "The target as a multiple of the risk: 2 means twice the distance to the stop.",
-        "number",
-        minimum=0.5,
-        maximum=10.0,
-    ),
-    OperatingValue(
-        "orchestrator_min_edge",
-        "orchestrator",
-        "Minimum edge",
-        "How far the Time Machine's target-first share must be above break-even, in percentage "
-        "points. 0 takes any trade that is not leaning toward its stop.",
-        "number",
-        unit="points",
-        minimum=-20.0,
-        maximum=50.0,
+        choices=("none", "orb", "ob_retest", "sweep_reversal"),
+        choice_labels=("None", "Opening range", "Order-block retest", "Sweep reversal"),
     ),
     OperatingValue(
         "orchestrator_min_expected_r",
-        "orchestrator",
-        "Least expected R after costs",
-        "Skip a setup whose odds show an average R after costs below this (the costs at the size "
-        "the trade would take). Unset: not checked, only the minimum edge is. The research study "
-        "tries 0 and 0.1 and proposes one when it does better on days it never saw.",
+        "trading-desk",
+        "Which setups it takes",
+        "Least expected result",
+        "In R, the amount a trade risks, after costs. A setup whose odds average less is skipped. "
+        "Empty: not checked.",
         "number",
         unit="R",
         minimum=-2.0,
@@ -339,12 +229,22 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
+        "orchestrator_min_edge",
+        "trading-desk",
+        "Which setups it takes",
+        "Least edge over break-even",
+        "How much more often the target must come before the stop than break-even needs.",
+        "number",
+        unit="points",
+        minimum=-20.0,
+        maximum=50.0,
+    ),
+    OperatingValue(
         "orchestrator_max_cost_r",
-        "orchestrator",
-        "Most costs, in R",
-        "Skip a sized trade whose round-trip costs take more than this share of what it risks at "
-        "its stop: 0.25 means the costs may be at most a quarter of the risk. Unset: not checked. "
-        "The research study tries 0.25 and 0.4.",
+        "trading-desk",
+        "Which setups it takes",
+        "Most a trade may cost",
+        "As a share of what it risks: 0.25 is a quarter. Empty: not checked.",
         "number",
         unit="R",
         minimum=0.01,
@@ -352,12 +252,23 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
+        "orchestrator_target_r",
+        "trading-desk",
+        "Stops and targets",
+        "Target",
+        "In R: 2 means the target is twice as far away as the stop.",
+        "number",
+        unit="R",
+        minimum=0.5,
+        maximum=10.0,
+    ),
+    OperatingValue(
         "orchestrator_min_stop_pct",
-        "orchestrator",
-        "Least stop distance",
-        "Widen a stop that sits closer to the entry than this share of the price, so the "
-        "round-trip costs are a smaller part of what the trade risks; the target moves with it. "
-        "Unset: the playbook's own stop. The research study tries 0.3% and 0.5%.",
+        "trading-desk",
+        "Stops and targets",
+        "Closest a stop may be",
+        "A nearer stop is moved out to this share of the price, and the target with it. Empty: the "
+        "playbook's own stop.",
         "number",
         unit="%",
         minimum=0.05,
@@ -365,136 +276,191 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         nullable=True,
     ),
     OperatingValue(
-        "orchestrator_skip_playbook",
-        "orchestrator",
-        "Playbook left out",
-        "Leave one playbook's setups out: they are noted and not traded. None: all three trade. "
-        "The research study tries each one left out.",
-        "choice",
-        choices=("none", "orb", "ob_retest", "sweep_reversal"),
-    ),
-    OperatingValue(
-        "orchestrator_instrument",
-        "orchestrator",
-        "Trade the setups with",
-        "Cash: the stock itself. Futures: the near-month future, in whole lots. Options: an "
-        "option structure on the setup's direction, in whole lots. Every setup still plans its "
-        "stop and target on the underlying; NIFTY and BANKNIFTY need futures or options.",
-        "choice",
-        choices=("cash", "futures", "options"),
-    ),
-    OperatingValue(
-        "orchestrator_index_instrument",
-        "orchestrator",
-        "Index setups, with cash",
-        "When the setups trade in cash: skip NIFTY's and BANKNIFTY's setups, or trade them as the "
-        "near-month index future, on paper only (live trades stocks only). A lot still has to fit "
-        "the position cap and the most a trade may lose.",
-        "choice",
-        choices=("skip", "futures"),
-    ),
-    OperatingValue(
-        "orchestrator_option_structure",
-        "orchestrator",
-        "Option structure",
-        "Long: the at-the-money call or put. Debit spread: that, with the option two strikes "
-        "further out sold. Credit spread: the at-the-money option on the other side sold, hedged "
-        "two strikes out. Auto: long, or a debit spread when options are dear against the stock's "
-        "own volatility.",
-        "choice",
-        choices=("auto", "long", "debit_spread", "credit_spread"),
-    ),
-    OperatingValue(
-        "orchestrator_max_iv",
-        "orchestrator",
-        "Dearest option to buy",
-        "No long option or debit spread when the options' volatility is above this.",
-        "number",
-        unit="% a year",
-        minimum=5.0,
-        maximum=300.0,
-    ),
-    OperatingValue(
-        "orchestrator_futures_margin_pct",
-        "orchestrator",
-        "Futures margin",
-        "The share of a future's value a trade ties up as margin (an estimate: the exchange's own "
-        "SPAN margin is not computed here).",
-        "number",
-        unit="%",
-        minimum=5.0,
-        maximum=50.0,
-    ),
-    OperatingValue(
         "orchestrator_move_alert_pct",
-        "orchestrator",
-        "Move alert",
-        "An open paper trade that moves this far from its entry, either way, rings the trade alert "
-        "once each way.",
+        "trading-desk",
+        "Stops and targets",
+        "Tell me when a trade moves",
+        "One message each way when an open trade is this far from its entry.",
         "number",
         unit="%",
         minimum=0.1,
         maximum=20.0,
     ),
     OperatingValue(
-        "orchestrator_max_correlation",
-        "orchestrator",
-        "Most a stock may follow NIFTY",
-        "The risk gate refuses an entry whose stock's last daily returns follow NIFTY's more "
-        "closely than this correlation (1 is in lock-step). Index trades are not checked.",
-        "number",
-        minimum=0.5,
-        maximum=1.0,
-    ),
-    OperatingValue(
-        "orchestrator_research",
-        "orchestrator",
-        "Off-day research",
-        "On: once a day without a session, or after 7 PM on one, the playbooks are played again on "
-        "the last 30 recorded days with the current settings and variants of them, and a change is "
-        "proposed when the variant did better on days it never saw. Nothing changes until a person "
-        "approves it.",
-        "choice",
-        choices=("on", "off"),
-    ),
-    OperatingValue(
         "orchestrator_stop_buffer_atr",
-        "orchestrator",
-        "Stop buffer",
-        "How far beyond an order block the order-block retest puts its stop, in average true "
-        "ranges of the minute bars (at least a tick). A sweep reversal's stop moves out by what "
-        "this adds over 0.1.",
+        "trading-desk",
+        "Stops and targets",
+        "Room beyond the order block",
+        "How far past the block a retest puts its stop, in average minute ranges.",
         "number",
         unit="ATR",
         minimum=0.0,
         maximum=3.0,
+        advanced=True,
     ),
     OperatingValue(
-        "orchestrator_allow_short",
-        "orchestrator",
-        "Intraday shorts",
-        "On: a setup that points down is sold short in the cash market, squared off the same day.",
+        "orchestrator_max_correlation",
+        "trading-desk",
+        "Which setups it takes",
+        "Most a stock may follow NIFTY",
+        "1 is in lock-step. A stock that follows more closely is refused; index trades are not "
+        "checked.",
+        "number",
+        minimum=0.5,
+        maximum=1.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "orchestrator_option_structure",
+        "trading-desk",
+        "What it trades",
+        "Option trades",
+        "Automatic buys one option, or a debit spread when options are dear for the stock.",
         "choice",
-        choices=("on", "off"),
+        choices=("auto", "long", "debit_spread", "credit_spread"),
+        choice_labels=("Automatic", "Buy one option", "Debit spread", "Credit spread"),
+        advanced=True,
+    ),
+    OperatingValue(
+        "orchestrator_max_iv",
+        "trading-desk",
+        "What it trades",
+        "Dearest option to buy",
+        "No option is bought when its implied volatility is above this.",
+        "number",
+        unit="% a year",
+        minimum=5.0,
+        maximum=300.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "paper_options_min_days_to_expiry",
+        "trading-desk",
+        "What it trades",
+        "Fewest days to an option's expiry",
+        "A new option trade needs a contract with more days left than this.",
+        "integer",
+        unit="days",
+        minimum=0,
+        maximum=60,
+        advanced=True,
+    ),
+    OperatingValue(
+        "orchestrator_futures_margin_pct",
+        "trading-desk",
+        "What it trades",
+        "Margin for a future",
+        "The share of a future's value a trade ties up. An estimate: the exchange sets the real "
+        "one.",
+        "number",
+        unit="%",
+        minimum=5.0,
+        maximum=50.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "risk_free_rate",
+        "trading-desk",
+        "What it trades",
+        "Interest rate for option prices",
+        "Used to work out implied volatility from Zerodha's prices.",
+        "number",
+        unit="fraction",
+        minimum=0.0,
+        maximum=0.2,
+        advanced=True,
+    ),
+    OperatingValue(
+        "paper_quote_max_exchange_age_seconds",
+        "trading-desk",
+        "Prices and orders",
+        "Oldest price a paper trade uses",
+        "0 switches this off. A price from an earlier day is always refused.",
+        "number",
+        unit="seconds",
+        minimum=0.0,
+        maximum=86400.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "order_dispatch_latency_budget_ms",
+        "trading-desk",
+        "Prices and orders",
+        "Slowest an order may go out",
+        "A slower one counts against the order speed on Health.",
+        "number",
+        unit="ms",
+        minimum=50.0,
+        maximum=10000.0,
+        advanced=True,
+    ),
+    # ---- Market data ----
+    OperatingValue(
+        "nse_calendar_fetch",
+        "nse-calendar",
+        "Keeping it up to date",
+        "Check NSE's holiday list every day",
+        "Every morning at 7:50. Off, you add the dates yourself.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "company_data_fetch",
+        "economic-calendar",
+        "Keeping it up to date",
+        "Fetch economic dates and company results",
+        "RBI's meetings, CPI, IIP and GDP dates and figures every day, and the results of the "
+        "shares you trade every week.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "fo_universe_fetch",
+        "fo-stocks",
+        "Keeping it up to date",
+        "Download the list every day",
+        "NSE's F&O stocks and lot sizes every morning, and each stock's sector every week. Off, "
+        "you upload both files.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "screener_minute",
+        "screener",
+        "The boards",
+        "Rank the F&O stocks every minute",
+        "Reads prices during the session for Markets. It only looks; it never places an order.",
+        "choice",
+        choices=ON_OFF,
     ),
     OperatingValue(
         "screener_feed",
-        "engine",
-        "Minute Screener price feed",
-        "polling: ask the broker for quotes every 5 seconds. streaming: read Zerodha's live "
-        "market-data stream, so each minute's high and low come from each update Zerodha sends "
-        "rather than twelve samples; whenever the stream is not delivering, quotes are read every "
-        "5 seconds "
-        "instead. Zerodha only; with Upstox it stays polling. Read-only market data.",
+        "screener",
+        "The boards",
+        "How prices are read",
+        "Live stream follows every update, with Zerodha only; when the stream stops, prices are "
+        "asked for every 5 seconds.",
         "choice",
         choices=("polling", "streaming"),
+        choice_labels=("Every 5 seconds", "Live stream"),
+    ),
+    OperatingValue(
+        "screener_snapshot_keep_days",
+        "screener",
+        "The boards",
+        "Keep each minute's board for",
+        "Older ones are removed at night. Journal entries keep their own copy.",
+        "integer",
+        unit="days",
+        minimum=7,
+        maximum=3650,
     ),
     OperatingValue(
         "screener_alert_top_n",
-        "engine",
-        "Screener alert: top N",
-        "A `scanner` alert when a stock enters the top this many of the bullish or bearish board "
-        "(once a day per stock and board). Analytics, not advice.",
+        "screener",
+        "Its alerts",
+        "Tell me when a stock enters the top",
+        "Once a day for each stock and board.",
         "integer",
         unit="stocks",
         minimum=1,
@@ -502,37 +468,125 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
     ),
     OperatingValue(
         "screener_alert_hourly_cap",
-        "engine",
-        "Screener alerts per hour, at most",
-        "Screener alerts beyond this many in any 60 minutes are not sent (the boards still show "
-        "them); the alert that reaches the cap says so.",
+        "screener",
+        "Its alerts",
+        "Most Screener alerts an hour",
+        "The one that reaches the limit says so.",
         "integer",
         unit="alerts",
         minimum=1,
         maximum=120,
     ),
+    # ---- Connections ----
     OperatingValue(
-        "screener_snapshot_keep_days",
-        "engine",
-        "Screener boards kept",
-        "Each minute's board is kept as a file for this many days, then removed nightly. The "
-        "sessions the scores are built from are always kept, and journal entries keep their own "
-        "copy of the board.",
+        "engine_alert_confirm_seconds",
+        "alerts",
+        "When you are told",
+        "Wait before sending a warning",
+        "So one late price does not message anyone. Critical alerts never wait.",
+        "number",
+        unit="seconds",
+        minimum=0.0,
+        maximum=3600.0,
+    ),
+    # ---- Safety ----
+    OperatingValue(
+        "login_max_failed_attempts",
+        "security",
+        "Sign-in",
+        "Wrong passwords before a lock",
+        "The account is locked after this many.",
+        "integer",
+        unit="tries",
+        minimum=1,
+        maximum=100,
+    ),
+    OperatingValue(
+        "login_failure_window_minutes",
+        "security",
+        "Sign-in",
+        "Counted within",
+        "Older wrong passwords are forgotten.",
+        "integer",
+        unit="minutes",
+        minimum=1,
+        maximum=1440,
+    ),
+    OperatingValue(
+        "login_lockout_minutes",
+        "security",
+        "Sign-in",
+        "Account locked for",
+        "An administrator can unlock it sooner in Users.",
+        "integer",
+        unit="minutes",
+        minimum=1,
+        maximum=1440,
+    ),
+    OperatingValue(
+        "login_rate_limit_per_minute",
+        "security",
+        "Sign-in",
+        "Tries a minute from one address",
+        "Whichever account they are for.",
+        "integer",
+        unit="a minute",
+        minimum=1,
+        maximum=1000,
+    ),
+    OperatingValue(
+        "postgres_backup_keep_count",
+        "backups",
+        "What is kept",
+        "Database backups to keep",
+        "The newest this many are always kept.",
+        "integer",
+        unit="backups",
+        minimum=3,
+        maximum=365,
+    ),
+    OperatingValue(
+        "postgres_backup_retention_days",
+        "backups",
+        "What is kept",
+        "Also keep those younger than",
+        "Older ones beyond the number above are removed each night.",
         "integer",
         unit="days",
-        minimum=7,
+        minimum=1,
         maximum=3650,
     ),
     OperatingValue(
-        "risk_free_rate",
-        "engine",
-        "Risk-free rate",
-        "Used to work out implied volatility from Zerodha's option prices. Stored as a fraction: "
-        "0.07 is 7%.",
+        "backup_copy_enabled",
+        "backups",
+        "What is kept",
+        "Copy backups to OneDrive",
+        "Each checked backup goes to the TradingOS-backups folder, so one is safe if this computer "
+        "is lost.",
+        "choice",
+        choices=ON_OFF,
+    ),
+    OperatingValue(
+        "backup_copy_keep_count",
+        "backups",
+        "What is kept",
+        "Copies to keep there",
+        "The newest this many. Deleting a backup here does not delete its copy.",
+        "integer",
+        unit="backups",
+        minimum=1,
+        maximum=60,
+    ),
+    OperatingValue(
+        "backup_stale_after_hours",
+        "backups",
+        "What is kept",
+        "Warn when the newest is older than",
+        "An alert opens until a backup succeeds.",
         "number",
-        unit="fraction",
-        minimum=0.0,
-        maximum=0.2,
+        unit="hours",
+        minimum=1.0,
+        maximum=720.0,
     ),
 )
 

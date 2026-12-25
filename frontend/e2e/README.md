@@ -33,8 +33,15 @@ flows named in that pass and has grown since:
   attempts or a server fault or an unreachable server each say what happened.
 - `chat-settings-logic.spec.ts` -- a chat title's rule, the provider choices and their marks, the export file name, the Settings
   address. No browser or backend.
-- `settings-sections.spec.ts` -- the Settings section in the address, and removing a broker's credentials or an LLM key asking
-  first (the keys are stated by stubbed routes, so none is touched).
+- `settings-logic.spec.ts`, `calendars-logic.spec.ts`, `operating-values-logic.spec.ts` -- the words and checks of the Settings
+  pages: a risk limit, a broker's sign-in, the two calendars, how a value is shown and typed. No browser or backend.
+- `settings-pages.spec.ts` -- a page of Settings by its menu, the find box, a phone's list and an address from before the pages
+  were split; the theme cards; and removing a broker's or an AI provider's key asking first (the keys are stated by stubbed
+  routes, so none is touched).
+- `settings-values.spec.ts` -- the settings themselves: a number saved only when it is entered, a choice at the click, undo, the
+  way back to the app's own value, what risks money asking first, and another role reading only.
+- `settings-calendars.spec.ts` -- holidays, special sessions and economic dates added, changed, taken out and put back by hand.
+  The backend calls no site here; what the daily check reads is in the backend's own tests.
 - `scheduled-jobs.spec.ts` -- a schedule edited in System saying it is kept, and the restore. (That a restart applies it is
   in the backend tests: this run cannot restart the app.)
 - `gateway-logic.spec.ts` -- what a lost race says, which skills may still be granted, how a saved change and a narration are
@@ -56,18 +63,18 @@ flows named in that pass and has grown since:
 - `access-control.spec.ts` -- closed registration, accounts made by an administrator, the lock after wrong passwords and
   its unlock, WebSocket tickets, the API headers and the absent docs. It creates accounts with unique emails.
 - `csp.spec.ts` -- every page loaded under the Content-Security-Policy with a listener for violations.
-- `backups-logic.spec.ts` -- the wording of Settings > System and backups (sizes, ages, the one line per
+- `backups-logic.spec.ts` -- the wording of Settings > Backups (sizes, ages, the one line per
   kind of backup, what a row holds). No browser or backend.
 - `backups.spec.ts` -- the same section against the real backend: nothing backed up yet, **Back up now** making
   a real `pg_dump` and manifest (so `pg_dump` must be installed, as CI's `postgresql-client-16` step does), an
-  unfinished dump shown as not usable, and the section refused to other roles. It empties `backend/backups`
+  unfinished dump shown as such, old ones deleted while the newest three stay, and the page refused to other
+  roles. It empties `backend/backups`
   first and afterwards.
 - `engine-alerts-logic.spec.ts` -- the wording of the engine-alert panel, the top-bar
-  count and Settings' Alertmanager line. No browser or backend.
+  count and the line in Settings > Alerts. No browser or backend.
 - `engine-alerts.spec.ts` -- what the trading engine needed a person for: the
   panel on System (open and cleared alerts), the count in the top bar that
-  leads to it, an auditor reading it, and Settings' line about the path from
-  Prometheus to a channel. `backend/scripts/seed_e2e_engine_alerts.py` writes the
+  leads to it, an auditor reading it, and what Settings > Alerts says about who is told. `backend/scripts/seed_e2e_engine_alerts.py` writes the
   episodes the broker check, the engine and Alertmanager would have left.
 
 - `nav-logic.spec.ts`, `api-use-logic.spec.ts` -- every page is in the menu once, every address used before the pages were

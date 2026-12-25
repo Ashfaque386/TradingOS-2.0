@@ -11,7 +11,7 @@ import { todayInIndia } from '@/lib/dates'
 import { profit, results, tone } from '@/lib/format'
 import { periodStart, totals } from '@/lib/journal'
 import { PLAYBOOK_RULES, STEPS, valueWords } from '@/lib/playbooks'
-import { sectionToUrl } from '@/lib/settings-view'
+import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
 import { PlaybookSketch } from './playbook-sketch'
 
@@ -64,14 +64,14 @@ export function PlaybooksView() {
           <Pairs label="Settings">
             {settings.map((v) => <Pair key={v.key} name={v.label}>{v.value === null && GUARDS.includes(v.key) ? 'Off' : valueWords(v.value, v.unit)}</Pair>)}
           </Pairs>
-          <Link className="more-link" href={sectionToUrl('operating')}>Change these in Settings</Link>
+          <Link className="more-link" href={settingsHref('trading-desk')}>Change these in Settings</Link>
           {ownLimits.length > 0 && (
             <>
               <h3>Money limits, which two people change</h3>
               <Pairs label="Money limits">
                 {ownLimits.map((l) => <Pair key={l.name} name={l.label}>{valueWords(l.effective, l.unit)}</Pair>)}
               </Pairs>
-              <Link className="more-link" href={sectionToUrl('risk')}>Ask for a change in Risk limits</Link>
+              <Link className="more-link" href={settingsHref('risk-limits')}>Ask for a change in Risk limits</Link>
             </>
           )}
         </Panel>

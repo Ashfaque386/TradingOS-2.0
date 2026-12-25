@@ -3,8 +3,7 @@
 // directly (e2e/engine-alerts-logic.spec.ts).
 
 import type { EngineAlert, EngineAlertSource, TestAlertStatus } from './api'
-import { many } from './format'
-import { indiaStamp } from './time'
+import { many, momentShort } from './format'
 
 export const SOURCE_LABEL: Record<EngineAlertSource, string> = {
   watcher: 'the broker check',
@@ -79,16 +78,16 @@ export function engineChannelsSummary(status: TestAlertStatus): { tone: 'ok' | '
   if (status.engine_channels.length === 0) {
     return {
       tone: 'warn',
-      text: 'No channel takes engine alerts, so a backup that failed or a broker refusing the credentials reaches nobody. Turn on “Engine alerts” for Discord, Slack or Telegram above.',
+      text: 'Nobody is told. Set up a channel below and tick “Something in the app needs you”.',
     }
   }
   const names = joinNames(status.engine_channels.map((c) => CHANNEL_NAMES[c] ?? c))
-  return { tone: 'ok', text: `Engine alerts go to ${names}.` }
+  return { tone: 'ok', text: `It tells ${names}.` }
 }
 
 /** When a test alert last went out. */
 export function testAlertSummary(status: TestAlertStatus): string {
   return status.last_test_delivered_at
-    ? `The last test alert went out on ${indiaStamp(status.last_test_delivered_at)} IST.`
+    ? `The last test alert went out on ${momentShort(status.last_test_delivered_at)}.`
     : 'No test alert has been sent yet.'
 }

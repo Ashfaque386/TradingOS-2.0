@@ -4,12 +4,13 @@ import { ExternalLink } from 'lucide-react'
 import { ErrorNotice } from '@/components/ui/error-notice'
 import { Empty, Panel } from '@/components/ui/panel'
 import { type MacroEvent, getMacroCalendar } from '@/lib/api'
+import { SOURCE_TAG } from '@/lib/calendars'
 import { MACRO_KIND_LABELS, fetchSummary, indicatorLine } from '@/lib/company-data'
 import { dayShort } from '@/lib/format'
 import { useQuery } from '@/lib/use-query'
 
 // The newest CPI inflation and IIP growth MOSPI has published, RBI's past policy decisions, and the
-// upcoming dates an administrator entered in Settings > Macro calendar.
+// upcoming dates read from their sites or entered in Settings > Economic calendar.
 
 export function MacroDates() {
   const macro = useQuery('macro-calendar', getMacroCalendar)
@@ -25,7 +26,7 @@ export function MacroDates() {
         <>
           <Panel title="Upcoming" note="The macro agent notes them on the day. They change no trade by themselves.">
             {upcoming.length === 0 ? (
-              <p className="empty" data-testid="no-upcoming">No upcoming date is entered. An administrator adds them in Settings &gt; Macro calendar.</p>
+              <p className="empty" data-testid="no-upcoming">No upcoming date is known. They are read every morning, and can be added in Settings &gt; Economic calendar.</p>
             ) : (
               <EventTable events={upcoming} label="Upcoming macro dates" />
             )}
@@ -61,7 +62,7 @@ function EventTable({ events, label }: { events: MacroEvent[]; label: string }) 
               <th scope="row">{dayShort(e.day)}</th>
               <td>{MACRO_KIND_LABELS[e.kind]}</td>
               <td>{e.source_url ? <a className="out-link" href={e.source_url} target="_blank" rel="noreferrer noopener">{e.title} <ExternalLink aria-hidden="true" /></a> : e.title}</td>
-              <td>{e.source === 'rbi' ? 'RBI' : `Settings (${e.added_by ?? 'unknown'})`}</td>
+              <td>{SOURCE_TAG[e.source]}</td>
             </tr>
           ))}
         </tbody>

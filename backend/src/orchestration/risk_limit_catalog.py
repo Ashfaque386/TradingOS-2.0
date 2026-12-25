@@ -34,10 +34,7 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
     RiskLimitSpec(
         name=MAX_DRAWDOWN_LIMIT,
         label="Max drawdown",
-        description=(
-            "The fall from the highest equity, in percent, that trips the kill switch. The "
-            "monitor reads the applied value on every reading."
-        ),
+        description="The fall from the highest equity, in percent, that trips the kill switch.",
         unit="%",
         default=15.0,
         minimum=0.5,
@@ -48,8 +45,8 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         name="orchestrator_capital",
         label="Playbooks' capital",
         description=(
-            "The account the orchestrator's playbooks trade, paper or live: positions and the "
-            "position cap are measured against it."
+            "The account the playbooks trade, paper or live. The size of a trade and the "
+            "largest position are worked out from it."
         ),
         unit="₹",
         default=500_000.0,
@@ -101,8 +98,8 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
     ),
     RiskLimitSpec(
         name=WS_LATENCY_LIMIT,
-        label="WebSocket latency",
-        description="Reserved for the feed-latency guard; nothing reads it yet.",
+        label="Slowest live price",
+        description="For a check on late prices that is not built yet, so it changes nothing.",
         unit="ms",
         default=100.0,
         minimum=1.0,

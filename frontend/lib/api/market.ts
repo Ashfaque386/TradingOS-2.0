@@ -1,6 +1,6 @@
 // Market data: the session, prices, holidays, instruments, results, the economic calendar.
 import { DEFAULT_PARAMS, type IndicatorParams, indicatorQuery } from '@/lib/indicator-params'
-import { apiDelete, apiGet, apiGetPage, apiPost } from './client'
+import { apiDelete, apiGet, apiGetPage, apiPost, apiPut } from './client'
 
 // ---- Market hours ----
 export type MarketHours = { is_open: boolean; as_of: string }
@@ -56,7 +56,11 @@ export type HolidayEntry = {
   date: string
   weekday: string
   name: string | null
-  source: string
+  source: string // in words
+  /** built_in: a fixed date, which cannot be changed; settings: a person's, which the daily check leaves alone. */
+  origin: 'built_in' | 'file' | 'nse' | 'settings'
+  /** Whether NSE's own list has it; null when that year's list was never read. */
+  on_nse_list: boolean | null
   // A holiday that falls on a Saturday or Sunday changes nothing: the exchange is shut anyway
   on_weekend: boolean
 }
@@ -72,10 +76,30 @@ export type SpecialSessionEntry = {
   // The day is otherwise a holiday or a weekend
   on_closed_day: boolean
 }
+/** A listed date somebody removed: it stays removed until it is put back. */
+export type LeftOutHoliday = { date: string; weekday: string; name: string; removed_by: string; on_nse_list: boolean | null }
+export type CalendarChange = { day: string; name: string; what: 'added' | 'renamed' | 'dropped' }
+/** How the daily check of NSE's own list is doing. */
+export type NseCalendarState = {
+  enabled: boolean
+  checked_at: string | null
+  read_at: string | null
+  /** What the newest check could not do, in words. */
+  problem: string | null
+  list_url: string | null
+  /** The day NSE says has Muhurat trading; it publishes the hours later. */
+  muhurat: string | null
+  changed_at: string | null
+  changes: CalendarChange[]
+}
+/** What "Check now" did. */
+export type CalendarCheck = { ok: boolean; summary: string; changes: CalendarChange[] }
 export type Holidays = {
   year: number
   holidays: HolidayEntry[]
   special_sessions: SpecialSessionEntry[]
+  left_out: LeftOutHoliday[]
+  nse: NseCalendarState
   // False: neither the calendar file nor Settings lists anything for this year, so its movable holidays are being treated as trading days
   calendar_file_covers_year: boolean
   warning: string | null
@@ -83,10 +107,13 @@ export type Holidays = {
 export const getHolidays = (year?: number) =>
   apiGet<Holidays>(`/api/v1/market-data/holidays${year === undefined ? '' : `?year=${year}`}`)
 
-// ---- Settings > NSE holidays: a new year's holidays entered from NSE's circular ----
+// ---- Settings > NSE calendar: a person's changes, and reading NSE's list now ----
 export type NseHolidayChange = { date: string; name: string }
 export const addNseHoliday = (date: string, name: string) =>
   apiPost<NseHolidayChange>('/api/v1/settings/nse-holidays', { date, name })
+export const changeNseHoliday = (day: string, date: string, name: string) =>
+  apiPut<NseHolidayChange>(`/api/v1/settings/nse-holidays/${encodeURIComponent(day)}`, { date, name })
+export const checkNseHolidays = () => apiPost<CalendarCheck>('/api/v1/settings/nse-holidays/check')
 export const removeNseHoliday = (date: string) =>
   apiDelete<NseHolidayChange>(`/api/v1/settings/nse-holidays/${encodeURIComponent(date)}`)
 export type NseSpecialSessionChange = { date: string; opens: string; closes: string; name: string }
@@ -237,13 +264,25 @@ export type CompanyValuation = {
 export type CompanyFundamentals = { symbol: string; quarters: CompanyQuarter[]; valuation: CompanyValuation }
 export type FundamentalsCoverage = { symbols: { symbol: string; quarters: number; newest_quarter: string | null }[]; fetch: FetchStatus }
 export type MacroEventKind = 'rbi_policy' | 'cpi' | 'iip' | 'gdp' | 'other'
-export type MacroEvent = { id: string; day: string; kind: MacroEventKind; title: string; source: 'rbi' | 'settings'; source_url: string | null; added_by: string | null; upcoming: boolean }
+export type MacroEvent = { id: string; day: string; kind: MacroEventKind; title: string; source: 'rbi' | 'mospi' | 'settings'; source_url: string | null; added_by: string | null; upcoming: boolean }
 export type MacroIndicator = { indicator: 'cpi_inflation' | 'iip_growth'; month: string; value_pct: string; base_year: string; stale: boolean }
-export type MacroCalendar = { events: MacroEvent[]; indicators: MacroIndicator[]; fetch: FetchStatus }
+export type LeftOutMacroEvent = { day: string; kind: MacroEventKind; title: string; source: 'rbi' | 'mospi'; removed_by: string }
+export type MacroCalendar = {
+  events: MacroEvent[]
+  indicators: MacroIndicator[]
+  /** How the last read of the released figures went, and of the coming dates. */
+  fetch: FetchStatus
+  dates: FetchStatus
+  enabled: boolean
+  left_out: LeftOutMacroEvent[]
+}
 export const getFundamentalsCoverage = () => apiGet<FundamentalsCoverage>('/api/v1/market-data/fundamentals')
 export const getCompanyFundamentals = (symbol: string) =>
   apiGet<CompanyFundamentals>(`/api/v1/market-data/fundamentals/${encodeURIComponent(symbol)}`)
 export const getMacroCalendar = () => apiGet<MacroCalendar>('/api/v1/market-data/macro')
 export const addMacroEvent = (day: string, kind: MacroEventKind, title: string) =>
   apiPost<MacroEvent>('/api/v1/settings/macro-events', { day, kind, title })
+export const changeMacroEvent = (id: string, day: string, kind: MacroEventKind, title: string) =>
+  apiPut<MacroEvent>(`/api/v1/settings/macro-events/${encodeURIComponent(id)}`, { day, kind, title })
+export const checkMacroDates = () => apiPost<CalendarCheck>('/api/v1/settings/macro-events/check')
 export const removeMacroEvent = (id: string) => apiDelete<MacroEvent>(`/api/v1/settings/macro-events/${encodeURIComponent(id)}`)

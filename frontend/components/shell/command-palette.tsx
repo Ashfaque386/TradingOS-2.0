@@ -8,7 +8,7 @@ import { usePreferences } from '@/components/shell/preferences-provider'
 import { SECTION_ICONS } from '@/components/shell/section-icons'
 import { getAgents, getFoUniverse, isAuthenticated } from '@/lib/api'
 import { navFor, sectionLabel } from '@/lib/nav'
-import { SECTION_IDS, SECTION_WORDS, sectionToUrl } from '@/lib/settings-view'
+import { PAGE_IDS, SETTINGS_PAGES, settingsHref } from '@/lib/settings-view'
 import { THEME_CHOICES } from '@/lib/theme'
 import { useFocusTrap } from '@/lib/use-focus-trap'
 
@@ -73,14 +73,14 @@ export function CommandPalette() {
         run: () => go(target.href),
       }
     })
-    const settings: Command[] = SECTION_IDS.map((id) => ({
+    const settings: Command[] = PAGE_IDS.map((id) => ({
       id: `settings-${id}`,
-      label: SECTION_WORDS[id].label,
+      label: SETTINGS_PAGES[id].label,
       hint: 'Settings',
       group: 'Settings',
       icon: SlidersHorizontal,
-      keywords: SECTION_WORDS[id].keywords,
-      run: () => go(sectionToUrl(id)),
+      keywords: SETTINGS_PAGES[id].keywords,
+      run: () => go(settingsHref(id)),
     }))
     const stockCommands: Command[] = stocks.map((stock) => ({
       id: `stock-${stock.symbol}`,

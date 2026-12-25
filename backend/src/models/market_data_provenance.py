@@ -24,7 +24,7 @@ class MarketDataProvenance(Base):
             "'incremental_daily','corporate_actions','instrument_master',"
             "'intraday_minute','bhavcopy_fallback','catalog_refresh','data_lake_backup',"
             "'history_backfill','history_gap_repair','fundamentals','macro_data',"
-            "'fo_universe','fo_sectors'"
+            "'fo_universe','fo_sectors','nse_calendar','macro_dates'"
             ")",
             name="ck_market_data_provenance_pipeline",
         ),

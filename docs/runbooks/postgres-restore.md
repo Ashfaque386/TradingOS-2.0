@@ -8,7 +8,7 @@ and the restore checks itself.
 
 | | |
 |---|---|
-| When | every day at 22:45 IST (after the data lake backup at 22:15), weekends included: the database changes whether or not the market is open. `Settings > System and backups > Back up now` runs the same job on request. |
+| When | every day at 22:45 IST (after the data lake backup at 22:15), weekends included: the database changes whether or not the market is open. `Settings > Backups > Back up now` runs the same job on request. |
 | What | `postgres-<UTC timestamp>.dump` (`pg_dump --format=custom`) and `postgres-<UTC timestamp>.manifest.json` beside it. The dump and the figures in the manifest (schema revision, audit log tip, every table's row count) come from **one** database snapshot, so the manifest describes the dump exactly. |
 | Where | the `tradingos-2.0_backups` volume, mounted at `/app/backups` in the backend container. A volume of its own, apart from `tradingos-2.0_pgdata`, so rebuilding or losing the database volume does not take the backups with it. |
 | Kept | the newest 7 (`POSTGRES_BACKUP_KEEP_COUNT`) and any younger than 14 days (`POSTGRES_BACKUP_RETENTION_DAYS`). The newest complete backup is never removed. A dump with no manifest is an unfinished backup: it is listed as not usable and removed after a day. |
@@ -20,7 +20,7 @@ text**: copy it as carefully as you would the keys.
 
 Since 2026-12-04 the database can also be brought back to a moment, not only to last night: WAL archiving and a
 nightly base backup (`pitr-restore.md`). Every backup, the WAL archive, the agent-memory snapshots, the audit archive
-and the encrypted stores are copied every five minutes to OneDrive's TradingOS-backups (Settings > Operating values >
+and the encrypted stores are copied every five minutes to OneDrive's TradingOS-backups (Settings >
 Backups turns it on or off). Redis holds nothing that needs a backup (every key the backend writes is a cache or has a
 time limit).
 
@@ -128,7 +128,7 @@ move, it was made append-only with `chattr +a`; that needs `chattr -a` first, wh
 
 ### Afterwards, check
 
-- Settings > System and backups shows the newest backup, and `GET /api/v1/system/jwt-signing-key` answers.
+- Settings > Backups shows the newest backup, and `GET /api/v1/system/jwt-signing-key` answers.
 - Paper Desk: positions and the ledger are what the backup held; the kill switch state is the backup's.
 - Mission Control > scheduled jobs: the jobs are running. A restore does not restart the day's market-data work.
 - Broker connections: Zerodha tokens expire daily regardless; Upstox/Zerodha credentials need the encryption key.

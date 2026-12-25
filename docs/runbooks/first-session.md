@@ -20,7 +20,7 @@ The live path stays untouched until the paper numbers below are in hand (Part 8)
 
 Write the findings of each part into the table at the end (**Record**) as you go. Part 9 turns it into doc updates.
 
-**Before anything else (since 2026-12-04):** Settings > System and backups opens with "Before the first live session",
+**Before anything else (since 2026-12-04):** System > Go live lists what to do "Before the first live session",
 the twelve things the app checks for itself (keys, live starting capital, both brokers' tokens today, a recent backup
 copied off the machine, WAL archiving, the holiday calendar, the kill switches, an alert channel a test alert has
 reached, no strategy trading by itself). Clear that list first; each line says where to fix it.
@@ -58,7 +58,7 @@ pulled, a Dependabot pull request merged) before a session.
    hours late, since 2026-11-18); if the backend was not running, one is made about two minutes after it starts and
    finds the newest backup more than a day old (since 2026-11-11). On 2026-11-07, before either, the volume held
    dumps from 2 and 7 November and none for the nights between. Still take one now. There is no command-line dump:
-   press **Back up now** in Settings > System and backups, then check the newest file and copy it out:
+   press **Back up now** in Settings > Backups, then check the newest file and copy it out:
 
    ```bash
    docker exec TradingOS-2.0 python -m scripts.restore_postgres list
@@ -93,24 +93,24 @@ already allocated" and Docker Desktop's "ports are not available" wordings, sinc
 quarantined `scripts\docker-up.cmd` once (it starts PowerShell with `-ExecutionPolicy Bypass`); restore it from
 Norton's quarantine, or use `node scripts/docker-up.js -d`, which does the same.
 
-**Check:** the sign-in page loads, you can sign in with your existing account, and Settings > System and backups opens.
+**Check:** the sign-in page loads, you can sign in with your existing account, and Settings > Backups opens.
 Do not create an account on the sign-in page: registration is closed after the first account on purpose, and a
 fresh page offering "Create the first account" would mean the database is empty, which is a restore problem, not
 a first-run one (see `postgres-restore.md`).
 
 ## Part 1: before the market opens (08:30 IST)
 
-1. **Settings > Broker Config.** For each broker enter the key and secret (write-only: the page never shows them
-   again), check the redirect URL shown is the one registered in the broker's developer console, then **Connect**
+1. **Settings > Brokers.** For each broker enter the key and secret (write-only: the page never shows them
+   again), check the redirect URL shown is the one registered in the broker's developer console, then **Sign in**
    and complete the broker's login. A token that is stored and not expired is what the feed uses; both brokers
-   showing `never-connected` means none was saved.
-2. **Settings > LLM Providers.** Ollama on the host is `http://host.docker.internal:11434`, not `localhost`. Use
-   **Test** on each provider you will rely on; add a hosted provider's key if you have one and test it. Hosted
+   showing "Signed out" from the start means none was saved.
+2. **Settings > AI models.** Ollama on the host is `http://host.docker.internal:11434`, not `localhost`. Use
+   **Ask it something** on each provider you will rely on; add a hosted provider's key if you have one and test it. Hosted
    providers have not been exercised end to end yet. Record the result.
-3. **Settings > Notification Channels.** If you use a channel, save its token, add your own id under allowed
-   senders, subscribe it to the levels you want, including **Engine alerts**, then send a test. Without any
+3. **Settings > Alerts.** If you use a channel, save its token, add your own id under allowed
+   senders, tick what it should be told, including **Something in the app needs you**, then send a test. Without any
    subscribed channel an alert is still listed on the Paper Desk but reaches no one.
-4. **Settings > System and backups.** The newest Postgres backup and data lake backup are listed, and nothing is
+4. **Settings > Backups.** The newest Postgres backup and data lake backup are listed, and nothing is
    marked stale. On a fresh stack the first backup is at 22:45 IST; press **Back up now** once and confirm it
    appears with a size and checksum.
 5. **Mission Control > scheduled jobs.** The jobs are listed and running. The 07:30 history repair and the 08:00
@@ -169,7 +169,7 @@ was closed:
 - **Overview > System Vitals** shows real LLM token use after a chat or pipeline run, and order-dispatch figures
   once anything has been routed (nothing will have been, in this pass; empty is correct, not zero).
 - The **Organization Pulse** orb and the vitals panel change when the **paper** kill switch trips. To see it, use
-  Settings > Risk Limits > "Drill: judge numbers you type", enter an equity well below a peak (say 80 against 100),
+  Settings > Risk limits > "Practise a kill switch", enter an equity well below a peak (say 80 against 100),
   run it on **paper** and type the confirmation. **This really trips the paper switch**, and it stays tripped until
   someone resets it with a reason (kill-switch banner or panel). Reset it straight afterwards and confirm the orb
   returns to normal. Do **not** run it on live.
@@ -225,12 +225,12 @@ pins today's `None` changes with it).
 
 - **2027 holidays.** `config/nse_holidays.json` has 2025 and 2026. 2026's dates were taken from broker pages, not
   NSE's circular. Open NSE's trading-holiday circular for 2026 and compare each date; correct any difference.
-  When NSE publishes 2027's list (normally around December), add its movable dates in Settings > NSE holidays
-  (pick 2027, then the date and the name as the circular has it); fixed-date holidays are generated in code. The
-  calendar has them at once, with no restart. That page and Analysis > Holidays warn while the year has none.
-- **Live starting capital.** Settings > Operating values > Live starting capital: what the live account really
+  Since 25 December 2026 the app reads NSE's own list every morning (and, from December, the circular with next
+  year's) and adds what is missing; a date you add, change or take out in Settings > NSE calendar stays yours.
+  Fixed-date holidays are generated in code. That page and System > Data warn while a year has none.
+- **Live starting capital.** Settings > Trading desk > Live starting capital: what the live account really
   started with, before live autonomy is switched on for any strategy. Unset, live equity cannot be measured.
-- **JWT signing key.** Settings > Security > **Rotate signing key** (SystemAdministrator). Everyone is signed in
+- **JWT signing key.** Settings > Security > **Make a new key** (SystemAdministrator). Everyone is signed in
   again afterwards, so do it when nobody else is. Confirm `GET /api/v1/system/jwt-signing-key` shows the new
   rotation time and that you can sign in. Rotate on a schedule you will keep (every few months), and after any
   suspected leak.

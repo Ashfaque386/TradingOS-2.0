@@ -2,14 +2,7 @@
 // network, no clock (e2e/broker-quotes-logic.spec.ts).
 
 import type { BrokerCredentialStatus } from './api'
-
-/** `2026-11-02T04:01:02Z` -> `09:31 IST`. */
-function istTime(iso: string): string {
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(
-    new Date(iso),
-  )
-  return `${time} IST`
-}
+import { momentShort } from './format'
 
 /** One line about the quotes this broker answered that were refused (their exchange stamp was from a
  * previous day, or older than the limit), or `null` when none were. */
@@ -21,13 +14,13 @@ export function describeQuoteRefusals(
 ): string | null {
   const count = status.quotes_refused_count ?? 0
   if (count <= 0) return null
-  const noun = count === 1 ? 'quote' : 'quotes'
+  const noun = count === 1 ? 'price' : 'prices'
   const latest = [
     status.quotes_refused_last_symbol,
-    status.quotes_refused_last_at ? `at ${istTime(status.quotes_refused_last_at)}` : null,
+    status.quotes_refused_last_at ? `on ${momentShort(status.quotes_refused_last_at)}` : null,
   ]
     .filter(Boolean)
     .join(' ')
   const why = status.quotes_refused_last_reason ? `: ${status.quotes_refused_last_reason}` : ''
-  return `${count} ${noun} refused since the credentials last changed${latest ? `, the latest ${latest}` : ''}${why}. Nothing trades on a refused quote.`
+  return `${count} ${noun} not used since the last sign-in${latest ? `, the latest ${latest}` : ''}${why}. Nothing trades on a price that is not used.`
 }

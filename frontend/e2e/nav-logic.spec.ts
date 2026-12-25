@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Role } from '../lib/api'
 import { NAV_TARGETS, PHONE_SECTIONS, SECTIONS, navFor, sectionFor, targetFor } from '../lib/nav'
-import { SECTION_IDS, SECTION_WORDS } from '../lib/settings-view'
+import { PAGE_IDS, SETTINGS_PAGES, settingsHref } from '../lib/settings-view'
 import oldAddresses from '../lib/old-addresses.json'
 import oldTabs from '../lib/old-tabs.json'
 
@@ -24,7 +24,9 @@ function pagesOnDisk(folder = APP, address = ''): string[] {
 }
 
 test('every page is in the menu once, and every entry of the menu is a page', () => {
-  expect(NAV_TARGETS.map((target) => target.href).sort()).toEqual(pagesOnDisk().sort())
+  // the pages inside Settings are in its own menu, checked below
+  const pages = pagesOnDisk().filter((address) => !address.startsWith('/settings/'))
+  expect(NAV_TARGETS.map((target) => target.href).sort()).toEqual(pages.sort())
 })
 
 test('every section has a page, and its first page is what the sidebar opens', () => {
@@ -87,6 +89,8 @@ test('no link in the app uses an old address', () => {
   expect(readFileSync(path.join(root, 'next.config.mjs'), 'utf8')).toContain('old-addresses.json')
 })
 
-test('every Settings section can be found by name', () => {
-  for (const id of SECTION_IDS) expect(SECTION_WORDS[id].label.length, id).toBeGreaterThan(2)
+test('every Settings page exists, and every page of Settings is in its menu', () => {
+  const pages = pagesOnDisk().filter((address) => address === '/settings' || address.startsWith('/settings/'))
+  expect(PAGE_IDS.map(settingsHref).sort()).toEqual(pages.sort())
+  for (const id of PAGE_IDS) expect(SETTINGS_PAGES[id].label.length, id).toBeGreaterThan(2)
 })

@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login, API_BASE_URL, tokenFor } from './utils'
 
-// Settings > Notification Channels: a failed Disconnect or alert-level change must
-// say so. These calls used to have no error handling at all -- a refusal (the
-// channel already gone in another tab, a server error) surfaced as an unhandled
-// rejection and a card that silently kept showing the old state, and a failed
-// alert-level toggle stayed ticked as if it had been saved.
+// Settings > Alerts: a disconnect or a tick that the server refuses must say so. These calls used to
+// have no error handling at all: a refusal (the channel already gone in another tab, a server error)
+// surfaced as an unhandled rejection and a page that silently kept showing the old state, and a failed
+// tick stayed ticked as if it had been saved.
 //
 // Saving a webhook only stores it (nothing is sent), so a Slack channel can be
 // configured through the API without any network access. The failures themselves
@@ -33,16 +32,22 @@ async function removeSlack(token: string) {
   })
 }
 
-const slackCard = (page: import('@playwright/test').Page) =>
-  page.locator('.set-channel').filter({ hasText: /slack/i }).first()
+const slack = (page: import('@playwright/test').Page) => page.getByRole('region', { name: 'Slack', exact: true })
 
-test('a Disconnect the server refuses says why, and the card is refreshed', async ({ page }) => {
+/** Disconnecting is folded away: nobody meets it while ticking what a channel is told. */
+async function disconnect(page: import('@playwright/test').Page) {
+  await slack(page).getByText('Connect it again, or remove it').click()
+  await slack(page).getByRole('button', { name: 'Disconnect Slack' }).click()
+  return page.getByRole('dialog', { name: 'Disconnect Slack?' })
+}
+
+test('a disconnect the server refuses says why', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
+    await page.goto('/settings/alerts')
     await page.route('**/api/v1/notification-channels/slack', async (route) => {
       if (route.request().method() === 'DELETE') {
         await route.fulfill({
@@ -55,8 +60,7 @@ test('a Disconnect the server refuses says why, and the card is refreshed', asyn
       }
     })
 
-    await slackCard(page).getByRole('button', { name: 'Disconnect' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Disconnect slack?' })
+    const dialog = await disconnect(page)
     await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click()
 
     // the refusal stays in the confirmation, with the server's reason
@@ -66,17 +70,17 @@ test('a Disconnect the server refuses says why, and the card is refreshed', asyn
   }
 })
 
-test('an alert-level change that fails to save is shown as not saved', async ({ page }) => {
+test('a tick that could not be saved is taken back, and the page says so', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
-    const toggle = slackCard(page).getByRole('button', { name: /on slack$/ }).first()
-    const before = await toggle.getAttribute('aria-label')
+    await page.goto('/settings/alerts')
+    const tick = slack(page).getByRole('checkbox', { name: 'The kill switch trips' })
+    await expect(tick).not.toBeChecked()
     await page.route('**/api/v1/notification-channels/slack', async (route) => {
-      // The toggle saves with PATCH (settings only, no secret can travel with it).
+      // A tick saves with PATCH (settings only, no secret can travel with it).
       if (route.request().method() === 'PATCH') {
         await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'boom' }) })
       } else {
@@ -84,40 +88,41 @@ test('an alert-level change that fails to save is shown as not saved', async ({ 
       }
     })
 
-    await toggle.click()
+    await tick.click()
 
-    await expect(slackCard(page).getByRole('alert')).toBeVisible()
+    await expect(slack(page).getByRole('alert')).toBeVisible()
     // Not left showing a change that was never saved.
-    await expect(toggle).toHaveAttribute('aria-label', before as string)
+    await expect(tick).not.toBeChecked()
   } finally {
     await removeSlack(token)
   }
 })
 
-test('engine alerts can be turned on for a channel, next to the other levels', async ({ page }) => {
+test('a channel can be told when the app needs you, beside everything else it can be told', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
-    const levels = slackCard(page).locator('.set-alert-pref')
-    await expect(levels).toHaveText([
-      'Kill-switch trips',
-      'Sign-off items',
-      'Go-live gate passes',
-      'Daily summary',
-      'Engine alerts',
-      "The day's plan and news",
-      'Paper trades (entries, exits, moves)',
-      'Live orders waiting for your yes',
+    await page.goto('/settings/alerts')
+    await expect(slack(page).getByRole('group', { name: 'What it is told' }).locator('label')).toHaveText([
+      'Trades: entries, exits and big moves',
+      'The day’s plan and news',
+      'The day’s summary',
       'Daily and weekly reports',
-      'Screener alerts (analytics)',
+      'A live trade waiting for your yes',
+      'Something in the app needs you',
+      'The kill switch trips',
+      'Something waits for a sign-off',
+      'A go-live check passes',
+      'Screener alerts',
     ])
 
-    await slackCard(page).getByRole('button', { name: 'Enable Engine alerts on slack' }).click()
+    const tick = slack(page).getByRole('checkbox', { name: 'Something in the app needs you' })
+    await tick.click()
 
-    await expect(slackCard(page).getByRole('button', { name: 'Disable Engine alerts on slack' })).toBeVisible()
+    await expect(tick).toBeChecked()
+    await expect(page.getByTestId('engine-alert-channels')).toHaveText('It tells Slack.')
     await expect
       .poll(async () => {
         const res = await fetch(`${API_BASE_URL}/api/v1/notification-channels`, {
@@ -132,16 +137,14 @@ test('engine alerts can be turned on for a channel, next to the other levels', a
   }
 })
 
-test('an alert-level change is saved without losing the channel', async ({ page }) => {
+test('a tick is saved without losing the channel', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
-    const toggle = slackCard(page).getByRole('button', { name: /on slack$/ }).first()
-
-    await toggle.click()
+    await page.goto('/settings/alerts')
+    await slack(page).getByRole('checkbox', { name: 'The day’s summary' }).click()
 
     await expect
       .poll(async () => {
@@ -158,21 +161,20 @@ test('an alert-level change is saved without losing the channel', async ({ page 
   }
 })
 
-test('a Disconnect asks first, names the channel, and cancelling keeps it', async ({ page }) => {
+test('a disconnect asks first, names the channel, and cancelling keeps it', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
+    await page.goto('/settings/alerts')
 
-    await slackCard(page).getByRole('button', { name: 'Disconnect' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Disconnect slack?' })
-    await expect(dialog).toContainText('Alerts stop going to it')
+    const dialog = await disconnect(page)
+    await expect(dialog).toContainText('Alerts stop going to Slack')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
 
     await expect(dialog).toHaveCount(0)
-    await expect(slackCard(page).getByRole('button', { name: 'Disconnect' })).toBeVisible() // still connected
+    await expect(slack(page).getByRole('button', { name: 'Disconnect Slack' })).toBeVisible() // still connected
     const status = await fetch(`${API_BASE_URL}/api/v1/notification-channels`, { headers: { Authorization: `Bearer ${token}` } })
     const channels = (await status.json()) as { channel: string; configured: boolean }[]
     expect(channels.find((c) => c.channel === 'slack')?.configured).toBe(true)
@@ -181,20 +183,52 @@ test('a Disconnect asks first, names the channel, and cancelling keeps it', asyn
   }
 })
 
-test('confirming a Disconnect removes the channel', async ({ page }) => {
+test('confirming a disconnect removes the channel', async ({ page }) => {
   const token = await adminToken()
   await removeSlack(token)
   await configureSlack(token)
   try {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=notifications')
+    await page.goto('/settings/alerts')
 
-    await slackCard(page).getByRole('button', { name: 'Disconnect' }).click()
-    await page.getByRole('dialog', { name: 'Disconnect slack?' }).getByRole('button', { name: 'Disconnect', exact: true }).click()
+    const dialog = await disconnect(page)
+    await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click()
 
-    await expect(slackCard(page).getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
-    await expect(slackCard(page)).toContainText('not configured')
+    await expect(slack(page)).toContainText('Not set up.')
+    await expect(slack(page).getByRole('button', { name: 'Set up Slack' })).toBeVisible()
   } finally {
     await removeSlack(token)
   }
+})
+
+test('a channel can be paused and resumed without losing what it is told', async ({ page }) => {
+  const token = await adminToken()
+  await removeSlack(token)
+  await configureSlack(token)
+  try {
+    await login(page, E2E_USERS.admin)
+    await page.goto('/settings/alerts')
+    const on = slack(page).getByRole('switch', { name: 'Send alerts to Slack' })
+    await slack(page).getByRole('checkbox', { name: 'The day’s summary' }).click()
+    await on.click()
+    await expect(on).not.toBeChecked()
+    await expect(slack(page)).toContainText('Paused: it is told nothing.')
+    await expect(slack(page).getByRole('checkbox', { name: 'The day’s summary' })).toBeChecked()
+    await on.click()
+    await expect(on).toBeChecked()
+  } finally {
+    await removeSlack(token)
+  }
+})
+
+test('a channel is set up a step at a time, and nothing can be saved before it has an address', async ({ page }) => {
+  await removeSlack(await adminToken())
+  await login(page, E2E_USERS.admin)
+  await page.goto('/settings/alerts')
+
+  await slack(page).getByRole('button', { name: 'Set up Slack' }).click()
+  await expect(slack(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(slack(page).getByRole('button', { name: 'Send a test message' })).toBeDisabled()
+  await slack(page).getByLabel('Webhook address').fill(WEBHOOK)
+  await expect(slack(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
 })

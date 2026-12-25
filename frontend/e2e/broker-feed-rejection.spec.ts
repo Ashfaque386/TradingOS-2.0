@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login } from './utils'
 
-// Settings > Broker: the token strip used to be driven by the clock alone (the daily
-// "expires around 06:00 IST" estimate), so a token the broker was refusing still read
-// "Connected". The backend now reports what the broker actually said; this checks the
-// page believes it over the clock.
+// Settings > Brokers: what the page says about a sign-in used to come from the clock alone (it ends
+// around 6 AM), so one the broker was refusing still read "Connected". The backend reports what the
+// broker actually said, and this checks the page believes it over the clock.
 //
 // A real rejection needs a live broker, which CI does not have, so the status response
 // is replaced: this is about how the page renders it.
@@ -43,22 +42,23 @@ test('a token the broker refuses is shown as rejected, not as connected', async 
     feed_rejected_at: new Date().toISOString(),
   })
 
-  await page.goto('/settings?section=broker')
+  await page.goto('/settings/brokers')
 
-  const card = page.locator('.set-broker-card').filter({ hasText: /zerodha/i }).first()
-  await expect(card.getByText('Rejected by the broker — reconnect')).toBeVisible()
-  await expect(card.getByText(/^Connected — expires/)).toHaveCount(0)
-  await expect(card.getByRole('alert')).toContainText('refused the stored token (HTTP 403)')
-  await expect(card.getByRole('alert')).toContainText('only an estimate')
+  const zerodha = page.getByRole('region', { name: 'Zerodha' })
+  await expect(zerodha.getByText('Refused', { exact: true })).toBeVisible()
+  await expect(zerodha.getByText('Signed in', { exact: true })).toHaveCount(0)
+  await expect(zerodha.getByRole('alert')).toContainText(/^Zerodha refused the saved sign-in at .+ \(HTTP 403\), so no prices are coming in\./)
+  await expect(zerodha.getByRole('button', { name: 'Sign in to Zerodha', exact: true })).toBeVisible()
 })
 
 test('a token the broker has not refused still reads as connected', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await stubStatus(page, {})
 
-  await page.goto('/settings?section=broker')
+  await page.goto('/settings/brokers')
 
-  const card = page.locator('.set-broker-card').filter({ hasText: /zerodha/i }).first()
-  await expect(card.getByText(/^Connected — expires/)).toBeVisible()
-  await expect(card.getByText('Rejected by the broker — reconnect')).toHaveCount(0)
+  const zerodha = page.getByRole('region', { name: 'Zerodha' })
+  await expect(zerodha.getByText('Signed in', { exact: true })).toBeVisible()
+  await expect(zerodha.getByText(/^Until about /)).toBeVisible()
+  await expect(zerodha.getByRole('alert')).toHaveCount(0)
 })

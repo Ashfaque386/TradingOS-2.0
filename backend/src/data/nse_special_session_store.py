@@ -1,4 +1,4 @@
-"""The special sessions an administrator enters in Settings > NSE holidays: the database half.
+"""The special sessions an administrator enters in Settings > NSE calendar: the database half.
 
 Mirrors `src.data.nse_holiday_store`: rows in `nse_special_sessions`, loaded into the calendar's
 overlay (`src.data.nse_calendar.set_special_sessions`) at startup and after every change. Only the

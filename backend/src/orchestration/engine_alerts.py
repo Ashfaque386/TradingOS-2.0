@@ -56,7 +56,7 @@ logger = structlog.get_logger(__name__)
 
 Source = Literal["watcher", "event", "alertmanager"]
 
-# The kind of the alert Settings > Notification channels sends to check delivery; the first-session
+# The kind of the alert Settings > Alerts sends to check delivery; the first-session
 # readiness check looks for one that reached a channel.
 TEST_ALERT_NAME = "TradingOSTestAlert"
 Severity = Literal["critical", "warning", "info"]

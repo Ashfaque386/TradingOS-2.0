@@ -147,7 +147,7 @@ function Sectors({ data }: { data: ScreenerOverview }) {
   return (
     <Panel title="Sectors" note="By the median move of their stocks, so one outlier cannot carry a sector. Fewer than 3 stocks with data shows n/a.">
       {lines.length === 0 ? (
-        <Empty>No sector mapping is loaded (Settings &gt; F&amp;O universe).</Empty>
+        <Empty>No sector mapping is loaded (Settings &gt; F&amp;O stocks).</Empty>
       ) : (
         <div className="table-wrap" role="region" aria-label="Sectors table, scrolls sideways" tabIndex={0}>
           <table className="data-table sector-table">

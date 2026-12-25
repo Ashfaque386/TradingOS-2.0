@@ -160,6 +160,7 @@ jobs:
           # A test backend never calls NSE, MOSPI or RBI (G28), nor NSE for the F&O universe.
           COMPANY_DATA_FETCH: "off"
           FO_UNIVERSE_FETCH: "off"
+          NSE_CALENDAR_FETCH: "off"
         run: |
           mkdir -p secrets
           nohup .venv/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &

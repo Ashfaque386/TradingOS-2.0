@@ -104,7 +104,7 @@ def test_the_broker_alert_says_what_is_wrong_and_what_to_do():
     assert candidate.title == "upstox rejected the stored credentials"
     assert candidate.detail.startswith("HTTP 401 since ")
     assert candidate.detail.endswith(
-        " IST. No prices are coming from it. Reconnect the broker in Settings > Broker."
+        " IST. No prices are coming from it. Reconnect the broker in Settings > Brokers."
     )
 
 

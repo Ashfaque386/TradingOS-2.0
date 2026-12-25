@@ -2,74 +2,72 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login } from './utils'
 
-// Settings > F&O universe, through the real API with downloading off (as in CI): an administrator
-// uploads trimmed copies of NSE's two files (backend/tests/fixtures/fo_universe), sees where each
-// fact came from and the one stock left unclassified rather than guessed, and has a malformed file
-// refused with the reason. Another role reads the list and is offered nothing to change.
+// Settings > F&O stocks, through the real API with downloading off (as in CI): an administrator loads
+// trimmed copies of NSE's two files (backend/tests/fixtures/fo_universe), sees the one stock left without
+// a sector rather than guessed, finds a stock by name, symbol or sector, and has a malformed file refused
+// with the reason. Another role reads the list and is offered nothing to change.
 
 test.describe.configure({ mode: 'serial' })
 
 const FIXTURES = path.resolve(__dirname, '../../backend/tests/fixtures/fo_universe')
-const section = (page: import('@playwright/test').Page) => page.getByTestId('fo-universe-section')
+const table = (page: import('@playwright/test').Page) => page.getByRole('table', { name: 'F&O stocks and indices' })
 
-test('an administrator loads the list and the sectors from NSE files and reads where each came from', async ({ page }) => {
+test('an administrator loads the list and the sectors from NSE’s files', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=universe')
-  const universe = section(page)
-  await expect(universe.getByRole('heading', { name: 'F&O universe' })).toBeVisible()
+  await page.goto('/settings/fo-stocks')
 
-  // Downloading is off in the test stack, so the refresh button says why it cannot be used.
-  await expect(universe.getByRole('button', { name: 'Refresh from NSE now' })).toBeDisabled()
+  // Downloading is off here: the button is still offered, and the server says why it cannot.
+  await page.getByRole('button', { name: 'Refresh now' }).click()
+  await expect(page.getByTestId('fo-refresh-result')).toHaveAttribute('data-tone', 'warn')
+  await expect(page.getByTestId('fo-refresh-result')).toContainText('switched off')
 
-  await universe.getByLabel('Upload fo_mktlots.csv').setInputFiles(path.join(FIXTURES, 'fo_mktlots_trimmed.csv'))
-  await expect(universe.getByRole('status')).toContainText('fo_mktlots_trimmed.csv loaded: 6 indices and 7 stocks listed')
-  await universe.getByLabel('Upload sector file').setInputFiles(path.join(FIXTURES, 'nifty_total_market_trimmed.csv'))
-  await expect(universe.getByRole('status')).toContainText('nifty_total_market_trimmed.csv loaded')
-  await expect(universe.getByRole('status')).toContainText('1 unclassified')
+  await page.getByRole('button', { name: 'Show: NSE not answering?' }).click()
+  await page.getByLabel('Load the file: Stocks and lot sizes').setInputFiles(path.join(FIXTURES, 'fo_mktlots_trimmed.csv'))
+  const loaded = page.getByTestId('fo-file-result')
+  await expect(loaded).toContainText('fo_mktlots_trimmed.csv is loaded. 7 stocks and 6 indices')
+  await page.getByLabel('Load the file: Sectors').setInputFiles(path.join(FIXTURES, 'nifty_total_market_trimmed.csv'))
+  await expect(loaded).toContainText('nifty_total_market_trimmed.csv is loaded.')
 
-  const sources = universe.getByRole('list', { name: 'Where the universe comes from' })
-  await expect(sources).toContainText(`6 indices and 7 stocks, from uploaded by ${E2E_USERS.admin.email}`)
-  await expect(sources).toContainText('1 unclassified (not in that file, so not guessed): TMPV.')
-  await expect(sources).toContainText('Not cross-checked')
-
-  const table = universe.getByRole('table', { name: 'F&O underlyings' })
-  await expect(table.getByRole('row', { name: /^TMPV / })).toContainText('Unclassified')
-  await expect(table.getByRole('row', { name: /^NIFTY NIFTY 50/ })).toContainText('Index')
-  await expect(table.getByRole('row', { name: /^HDFCBANK / })).toContainText('650 (DEC-26)')
-  await expect(table.getByRole('row', { name: /^HDFCBANK / })).toContainText('Financial Services')
+  await expect(page.getByTestId('fo-status').getByRole('heading')).toHaveText('7 stocks and 6 indices')
+  await expect(page.getByText('1 stock has no sector, because NSE’s sector list does not name it: TMPV.')).toBeVisible()
+  await expect(table(page).locator('tr[data-symbol="TMPV"]')).toContainText('No sector')
+  await expect(table(page).locator('tr[data-symbol="NIFTY"]')).toContainText('Index')
+  await expect(table(page).locator('tr[data-symbol="HDFCBANK"]')).toContainText('650')
+  await expect(table(page).locator('tr[data-symbol="HDFCBANK"]')).toContainText('Financial Services')
 
   // Symbol, name or sector: FINNIFTY is "NIFTY FINANCIAL SERVICES", the two banks are in that sector.
-  await universe.getByLabel('Find an underlying').fill('financial')
-  await expect(universe).toContainText('3 of 13 shown.')
-  await expect(table.getByRole('row')).toHaveCount(4) // the header, FINNIFTY, HDFCBANK, UJJIVANSFB
-  await universe.getByLabel('Find an underlying').fill('unclassified')
-  await expect(universe).toContainText('1 of 13 shown.')
-  await page.screenshot({ path: 'test-results/fo-universe.png', fullPage: true })
+  const find = page.getByRole('searchbox', { name: 'Find a stock' })
+  await find.fill('financial')
+  await expect(page.getByText('3 of 13 match.')).toBeVisible()
+  await expect(table(page).locator('tr[data-symbol]')).toHaveCount(3)
+  await find.fill('no sector')
+  await expect(page.getByText('1 of 13 match.')).toBeVisible()
+  await page.screenshot({ path: 'test-results/settings-fo-stocks.png', fullPage: true })
 })
 
 test('a file laid out differently is refused with the reason and changes nothing', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=universe')
-  const universe = section(page)
-  await expect(universe.getByRole('table', { name: 'F&O underlyings' })).toBeVisible()
+  await page.goto('/settings/fo-stocks')
+  await expect(table(page)).toBeVisible()
 
-  await universe.getByLabel('Upload fo_mktlots.csv').setInputFiles({
+  await page.getByRole('button', { name: 'Show: NSE not answering?' }).click()
+  await page.getByLabel('Load the file: Stocks and lot sizes').setInputFiles({
     name: 'lots.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('Symbol,Lot\nINFY,400\n'),
   })
-  await expect(universe.getByRole('status')).toContainText('The file was not loaded')
-  await expect(universe.getByRole('status')).toContainText('UNDERLYING, SYMBOL')
-  await expect(universe.getByRole('list', { name: 'Where the universe comes from' })).toContainText('6 indices and 7 stocks')
+  const refused = page.getByTestId('fo-file-result')
+  await expect(refused).toHaveAttribute('data-tone', 'warn')
+  await expect(refused).toContainText('The file was not loaded')
+  await expect(refused).toContainText('UNDERLYING, SYMBOL')
+  await expect(page.getByTestId('fo-status').getByRole('heading')).toHaveText('7 stocks and 6 indices')
 })
 
-test('another role reads the universe but is offered nothing to change', async ({ page }) => {
+test('another role reads the list but is offered nothing to change', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/settings?section=universe')
-  const universe = section(page)
+  await page.goto('/settings/fo-stocks')
 
-  await expect(universe.getByRole('table', { name: 'F&O underlyings' })).toBeVisible()
-  await expect(universe).toContainText('Read-only — SystemAdministrator role required to load the universe.')
-  await expect(universe.getByRole('button', { name: 'Refresh from NSE now' })).toHaveCount(0)
-  await expect(universe.getByLabel('Upload fo_mktlots.csv')).toHaveCount(0)
+  await expect(table(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Refresh now' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /NSE not answering/ })).toHaveCount(0)
 })

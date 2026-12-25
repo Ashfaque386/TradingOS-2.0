@@ -177,15 +177,19 @@ async def test_lake_backups_are_listed_with_their_files_and_rows(client, admin, 
     assert (broken["status"], broken["note"]) == ("incomplete", "the manifest is missing")
 
 
-async def test_only_the_newest_ten_are_listed(client, admin, folders):
+async def test_every_backup_is_listed_newest_first_with_the_three_that_are_protected(
+    client, admin, folders
+):
     for n in range(12):
         _pg_backup(folders[0], hours_ago=1 + n * 2)
 
-    body = (await client.get("/api/v1/system/backups", headers=admin)).json()["postgres"]
+    whole = (await client.get("/api/v1/system/backups", headers=admin)).json()
+    body = whole["postgres"]
 
-    assert len(body["backups"]) == 10
     ids = [b["backup_id"] for b in body["backups"]]
-    assert ids == sorted(ids, reverse=True)
+    assert len(ids) == 12 and ids == sorted(ids, reverse=True)
+    assert [b["protected"] for b in body["backups"]] == [True] * 3 + [False] * 9
+    assert body["total_bytes"] == 12 * len(b"not a real dump") and whole["protected_count"] == 3
 
 
 @pytest.mark.parametrize("path", ["/system/backups"])

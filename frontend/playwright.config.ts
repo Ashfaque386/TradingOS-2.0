@@ -17,7 +17,7 @@ export const SMOKE_SPECS = [
   'register',
   'kill-switch',
   'trades-journal',
-  'settings-sections',
+  'settings-pages',
   'analysis',
   'agent-fleet',
   'stage-c',

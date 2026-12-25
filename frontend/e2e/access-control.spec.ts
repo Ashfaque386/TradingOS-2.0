@@ -166,12 +166,12 @@ test('unlocking from Settings > Users shows who is locked and lets them back in'
   for (let attempt = 0; attempt < 5; attempt++) await signIn(email, 'not-the-password')
 
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=users')
+  await page.goto('/settings/users')
   const target = row(page, email)
   await expect(target).toHaveAttribute('data-state', 'locked', { timeout: 15_000 })
   await expect(target.getByTestId('user-state')).toContainText('Locked,')
 
-  await target.getByRole('button', { name: 'Unlock' }).click()
+  await target.getByRole('button', { name: 'Unlock', exact: true }).click()
 
   await expect(page.getByTestId('users-result')).toContainText(`${email} can sign in again.`)
   await expect(target).toHaveAttribute('data-state', 'active')
@@ -183,15 +183,15 @@ test('unlocking from Settings > Users shows who is locked and lets them back in'
 test('an administrator creates an account, changes its role, deactivates it and brings it back', async ({ page }) => {
   const email = unique('person')
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=users')
+  await page.goto('/settings/users')
   const section = page.getByTestId('users-section')
   await expect(section.getByTestId('user-row').first()).toBeVisible({ timeout: 15_000 })
 
-  const form = section.getByRole('form', { name: 'Create an account' })
+  const form = section.getByRole('form', { name: 'Add someone' })
   await form.getByLabel('Email address').fill(email)
   await form.getByLabel('First password').fill(PASSWORD)
-  await form.getByRole('combobox').selectOption('RiskManager') // its label's name includes the chosen option
-  await form.getByRole('button', { name: 'Create account' }).click()
+  await form.getByLabel('Role').selectOption('RiskManager')
+  await form.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByTestId('users-result')).toContainText(`Created ${email} as Risk Manager`)
   await expect(row(page, email)).toHaveAttribute('data-state', 'active')
   expect((await signIn(email, PASSWORD)).status).toBe(200)
@@ -223,8 +223,8 @@ test('signing a person out everywhere ends their session', async ({ page, browse
   await expect(theirs).toHaveURL('/')
 
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=users')
-  await row(page, email).getByRole('button', { name: 'Sign out everywhere' }).click()
+  await page.goto('/settings/users')
+  await row(page, email).getByRole('button', { name: `Sign out ${email} everywhere` }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere' }).click()
   await expect(page.getByTestId('users-result')).toContainText(`of ${email} ended.`)
 
@@ -234,7 +234,7 @@ test('signing a person out everywhere ends their session', async ({ page, browse
 
 test('the last administrator cannot be demoted or deactivated, and the page says why', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=users')
+  await page.goto('/settings/users')
   const own = row(page, E2E_USERS.admin.email)
   await expect(own).toBeVisible({ timeout: 15_000 })
 
@@ -249,20 +249,20 @@ test('the last administrator cannot be demoted or deactivated, and the page says
   await expect(dialog.getByRole('alert')).toContainText('last active SystemAdministrator')
 })
 
-test('anyone else sees the section but no accounts and no buttons', async ({ page }) => {
+test('anyone else is told who can see the accounts, and sees none', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/settings?section=users')
+  await page.goto('/settings/users')
 
-  await expect(page.getByTestId('users-section')).toContainText('Read-only — SystemAdministrator role required.')
+  await expect(page.getByText('Only an administrator can see and change the accounts.')).toBeVisible()
   await expect(page.getByTestId('user-row')).toHaveCount(0)
-  await expect(page.getByRole('form', { name: 'Create an account' })).toHaveCount(0)
+  await expect(page.getByRole('form', { name: 'Add someone' })).toHaveCount(0)
 })
 
 // ---- Settings > Security ----
 
 test('Security says who is signed in and what the sign-in rules are', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/settings?section=security')
+  await page.goto('/settings/security')
   const policy = page.getByTestId('sign-in-policy')
 
   await expect(policy.getByTestId('signed-in-as')).toContainText(E2E_USERS.pm.email)
@@ -270,6 +270,6 @@ test('Security says who is signed in and what the sign-in rules are', async ({ p
   await expect(policy.getByTestId('session-rule')).toContainText('renewed every 15 minutes')
   await expect(policy.getByTestId('session-rule')).toContainText('7 days')
   await expect(policy.getByTestId('lock-rule')).toContainText(
-    '5 wrong passwords within 15 minutes lock that account for 15 minutes',
+    '5 wrong passwords within 15 minutes lock an account for 15 minutes',
   )
 })

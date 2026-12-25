@@ -45,6 +45,9 @@
   "DELETE /api/v1/settings/operating-values/{key}": [
     "SystemAdministrator"
   ],
+  "DELETE /api/v1/system/backups/{kind}/{backup_id}": [
+    "SystemAdministrator"
+  ],
   "DELETE /api/v1/system/scheduled-jobs/{scheduler_name}/{job_id}/schedule": [
     "SystemAdministrator"
   ],
@@ -753,10 +756,19 @@
   "POST /api/v1/settings/macro-events": [
     "SystemAdministrator"
   ],
+  "POST /api/v1/settings/macro-events/check": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/settings/nse-holidays": [
     "SystemAdministrator"
   ],
+  "POST /api/v1/settings/nse-holidays/check": [
+    "SystemAdministrator"
+  ],
   "POST /api/v1/settings/nse-special-sessions": [
+    "SystemAdministrator"
+  ],
+  "POST /api/v1/system/backups/{kind}/prune": [
     "SystemAdministrator"
   ],
   "POST /api/v1/system/encryption-key/custody": [
@@ -796,6 +808,12 @@
     "SystemAdministrator"
   ],
   "PUT /api/v1/settings/llm-providers/{provider}/default-model": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/settings/macro-events/{event_id}": [
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/settings/nse-holidays/{day}": [
     "SystemAdministrator"
   ],
   "PUT /api/v1/settings/operating-values/{key}": [

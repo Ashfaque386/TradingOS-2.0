@@ -45,7 +45,7 @@ def test_the_reminder_says_where_to_add_them():
     (condition,) = missing_holiday_conditions(date(2026, 12, 4))
 
     assert condition.title == "NSE's 2027 holidays are not in yet"
-    assert "Settings > NSE holidays" in condition.detail
+    assert "Settings > NSE calendar" in condition.detail
 
 
 async def _open(db_session_factory) -> dict[str, bool]:

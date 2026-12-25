@@ -206,6 +206,13 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "tests/test_nse_holiday_settings.py::"
         "test_removing_a_holiday_makes_the_day_a_trading_day_again_and_a_repeat_is_a_404",
     ),
+    ("PUT", "/settings/nse-holidays/{day}"): (S, "saves the holiday's name and day"),
+    ("POST", "/settings/nse-holidays/check"): (R, "reads NSE's list; the body says what changed"),
+    ("PUT", "/settings/macro-events/{event_id}"): (S, "saves the date's day, kind and title"),
+    ("POST", "/settings/macro-events/check"): (
+        R,
+        "reads RBI's and MOSPI's dates; the body says what changed",
+    ),
     ("POST", "/settings/nse-special-sessions"): (
         N,
         "adds a special session (an overlapping one is a 409)",
@@ -286,6 +293,11 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "tests/test_backup_copy.py::test_custody_is_asked_for_once_per_key_and_audited",
     ),
     ("POST", "/system/postgres-backup"): (N, "makes a new backup every time"),
+    ("DELETE", "/system/backups/{kind}/{backup_id}"): (
+        X,
+        "tests/test_backup_deletion.py::test_deleting_a_backup_is_audited_and_a_repeat_is_a_404",
+    ),
+    ("POST", "/system/backups/{kind}/prune"): (R, "the body lists what was deleted"),
     ("POST", "/webhooks/telegram"): (N, "inbound webhook"),
     ("POST", "/webhooks/discord"): (N, "inbound webhook"),
     ("POST", "/webhooks/slack"): (N, "inbound webhook"),

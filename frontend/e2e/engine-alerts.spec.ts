@@ -97,12 +97,12 @@ test('an auditor can read the alerts too, and nothing on the panel changes them'
 
 test('Settings says which channels hear engine alerts', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=notifications')
+  await page.goto('/settings/alerts')
 
   const line = page.getByTestId('engine-alert-channels')
   await expect(line).toBeVisible()
   // This test deployment has no notification channel set up.
   await expect(line).toHaveAttribute('data-tone', 'warn')
-  await expect(line).toContainText('No channel takes engine alerts')
-  await expect(page.getByRole('button', { name: 'Send a test alert' })).toBeDisabled()
+  await expect(line).toContainText('Nobody is told.')
+  await expect(page.getByRole('button', { name: 'Send a test', exact: true })).toBeDisabled()
 })

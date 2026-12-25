@@ -14,6 +14,7 @@ from src.models.agent_to_agent_policy import AgentToAgentPolicy
 from src.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.models.audit_log import AuditLog
 from src.models.base import Base
+from src.models.calendar_exclusion import CalendarExclusion
 from src.models.chat_message import ChatMessage, ChatMessageRole
 from src.models.chat_session import ChatSession
 from src.models.company_fundamentals import CompanyFundamentals
@@ -59,6 +60,7 @@ __all__ = [
     "ApprovalStatus",
     "AuditLog",
     "Base",
+    "CalendarExclusion",
     "ChatMessage",
     "ChatMessageRole",
     "ChatSession",

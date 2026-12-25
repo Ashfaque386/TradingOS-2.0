@@ -240,7 +240,7 @@ async def test_callback_lands_on_frontend_base_url(client, tmp_path, monkeypatch
             "/api/v1/broker-credentials/zerodha/callback?status=error", follow_redirects=False
         )
         assert resp.status_code == 302
-        assert resp.headers["location"].startswith("http://localhost:3003/settings?")
+        assert resp.headers["location"].startswith("http://localhost:3003/settings/brokers?")
     finally:
         _clear_overrides()
         monkeypatch.delenv("FRONTEND_BASE_URL")

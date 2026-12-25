@@ -3,7 +3,7 @@ proposals a study makes.
 
 Every role may read the studies. Starting one, and approving or rejecting a proposal, is for an
 administrator or a portfolio manager, and each is written to the audit log. Approving a proposal
-saves the operating value it names exactly as Settings > Operating values does (and says so in the
+saves the operating value it names exactly as its Settings page does (and says so in the
 audit log): a study never changes a setting itself.
 """
 

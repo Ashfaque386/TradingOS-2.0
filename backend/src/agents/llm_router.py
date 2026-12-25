@@ -286,7 +286,7 @@ def resolve_model(provider: LlmProvider, model: str, defaults: dict[LlmProvider,
     resolved = defaults.get(provider) or HOSTED_DEFAULT_MODELS.get(provider)
     if resolved is None:
         raise LlmProviderError(
-            f"{provider.value}: no default model set -- pick one in Settings > LLM Providers"
+            f"{provider.value}: no default model set -- pick one in Settings > AI models"
         )
     return resolved
 

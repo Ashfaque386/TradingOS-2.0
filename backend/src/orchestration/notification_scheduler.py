@@ -1,5 +1,5 @@
 """Autonomous scheduling for the fourth fixed alert level (Build Spec §18,
-app/settings/page.tsx's ALERT_LEVELS: "daily" summary) -- the other three
+the console's ALERT_LEVELS: "daily" summary) -- the other three
 (kill-switch, sign-off, go-live) fire synchronously from the real event
 that produces them (src.orchestration.kill_switch/approvals/strategies);
 a daily summary has no single triggering event, so it's the one alert

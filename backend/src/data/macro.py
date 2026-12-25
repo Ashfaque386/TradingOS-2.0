@@ -1,5 +1,5 @@
-"""Macro data for the macro agent (gap G28): released figures, past policy meetings, and dates
-entered by hand.
+"""Macro data for the macro agent (gap G28): released figures, policy meetings, and the dates a
+person adds.
 
 - **Released figures**, from MOSPI's API (api.mospi.gov.in): all-India CPI inflation (combined,
   general index) and IIP growth (general index), each year on year, by month. MOSPI's API carries
@@ -8,8 +8,9 @@ entered by hand.
   newest is old, so a stale figure is never read as this month's.
 - **Past Monetary Policy Committee decisions**, from RBI's Monetary Policy page: the resolution
   of each meeting, dated its last day.
-- **Upcoming dates** (the next MPC meeting, CPI, IIP and GDP releases): neither RBI nor MOSPI
-  publishes them in a form the app can read, so they are entered in Settings > Macro calendar.
+- **Coming dates** (the next MPC meetings, CPI, IIP and GDP releases) are read from RBI's meeting
+  schedule and MOSPI's release calendar by `src.data.macro_dates`; a person can add, change or
+  remove one in Settings > Economic calendar.
 """
 
 import re
@@ -21,10 +22,11 @@ from typing import Any
 
 import httpx
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.fundamentals import USER_AGENT
+from src.models.calendar_exclusion import CalendarExclusion
 from src.models.macro import MACRO_EVENT_KINDS, MacroEvent, MacroIndicator
 from src.models.market_data_provenance import MarketDataProvenance
 
@@ -54,6 +56,7 @@ MONTHS = {
 }
 MOSPI_PAGE_SIZE = 200  # the most MOSPI's API gives per page
 MOSPI_MAX_PAGES = 200  # a bound, in case its page count is ever wrong
+CALENDAR = "macro"  # in calendar_exclusions
 # A newest figure older than this (from its month's start) is called stale.
 STALE_AFTER = timedelta(days=75)
 
@@ -297,15 +300,20 @@ async def refresh_macro(
         meetings = await sources.policy_meetings()
     except (MacroSourceError, httpx.HTTPError) as exc:
         failed["rbi"] = str(exc)[:300] or type(exc).__name__
+    left_out = await exclusions(db)
     for meeting in meetings:
-        exists = (
+        held_event = (
             await db.execute(
-                select(MacroEvent.id).where(
+                select(MacroEvent).where(
                     MacroEvent.day == meeting.day, MacroEvent.kind == "rbi_policy"
                 )
             )
-        ).first()
-        if exists is None:
+        ).scalars().first()  # fmt: skip
+        if held_event is not None:
+            # A meeting known from the schedule gets its resolution, once RBI has published it.
+            if held_event.source == "rbi" and held_event.title != meeting.title:
+                held_event.title, held_event.source_url = meeting.title, meeting.url
+        elif (meeting.day, "rbi_policy") not in left_out:
             db.add(
                 MacroEvent(
                     day=meeting.day,
@@ -384,9 +392,20 @@ class MacroEventError(ValueError):
     """An entry Settings cannot take."""
 
 
-async def add_event(
-    db: AsyncSession, *, day: date, kind: str, title: str, added_by: str
-) -> MacroEvent:
+async def exclusions(db: AsyncSession) -> dict[tuple[date, str], CalendarExclusion]:
+    """The dates a person took out of the calendar, by day and kind."""
+    rows = await db.execute(
+        select(CalendarExclusion)
+        .where(CalendarExclusion.calendar == CALENDAR)
+        .order_by(CalendarExclusion.day)
+    )
+    return {(row.day, row.kind): row for row in rows.scalars()}
+
+
+async def _checked(
+    db: AsyncSession, day: date, kind: str, title: str, *, but: MacroEvent | None = None
+) -> str:
+    """The title as kept, once the calendar can take the entry."""
     title = re.sub(r"\s+", " ", title).strip()
     if kind not in MACRO_EVENT_KINDS:
         raise MacroEventError(f"kind must be one of {', '.join(MACRO_EVENT_KINDS)}")
@@ -398,20 +417,67 @@ async def add_event(
                 MacroEvent.day == day, MacroEvent.kind == kind, MacroEvent.title == title
             )
         )
-    ).first()
-    if clash is not None:
+    ).scalar_one_or_none()
+    if clash is not None and (but is None or clash != but.id):
         raise MacroEventError("that entry is already in the calendar")
+    return title
+
+
+async def add_event(
+    db: AsyncSession, *, day: date, kind: str, title: str, added_by: str
+) -> MacroEvent:
+    """Adds a date, or puts back one a person had removed (then it is the source's again)."""
+    title = await _checked(db, day, kind, title)
     event = MacroEvent(day=day, kind=kind, title=title, source="settings", added_by=added_by)
+    left_out = (await exclusions(db)).get((day, kind))
+    if left_out is not None:
+        if left_out.name == title:
+            event.source, event.source_url = left_out.source, left_out.source_url
+            event.added_by = None
+        await db.delete(left_out)
     db.add(event)
     await db.flush()
     return event
 
 
-async def remove_event(db: AsyncSession, event_id: Any) -> MacroEvent | None:
-    """Removes an entry made in Settings; one read from RBI is not removable (it would come back
-    at the next refresh). Returns what was removed, or None."""
+async def _leave_out(db: AsyncSession, event: MacroEvent, removed_by: str) -> None:
+    """Writes down that a date read from RBI or MOSPI is not wanted, so no fetch brings it back."""
+    if event.source != "settings" and (event.day, event.kind) not in await exclusions(db):
+        db.add(
+            CalendarExclusion(
+                calendar=CALENDAR,
+                day=event.day,
+                kind=event.kind,
+                name=event.title,
+                source=event.source,
+                source_url=event.source_url,
+                removed_by=removed_by[:64],
+            )
+        )
+
+
+async def change_event(
+    db: AsyncSession, event_id: Any, *, day: date, kind: str, title: str, changed_by: str
+) -> MacroEvent | None:
+    """Changes a date; it is the person's from then on. None when there is no such date."""
     event = await db.get(MacroEvent, event_id)
-    if event is None or event.source != "settings":
+    if event is None:
         return None
-    await db.execute(delete(MacroEvent).where(MacroEvent.id == event.id))
+    title = await _checked(db, day, kind, title, but=event)
+    if (day, kind) != (event.day, event.kind):
+        await _leave_out(db, event, changed_by)
+    event.day, event.kind, event.title = day, kind, title
+    event.source, event.added_by = "settings", changed_by[:64]
+    await db.flush()
+    return event
+
+
+async def remove_event(db: AsyncSession, event_id: Any, *, removed_by: str) -> MacroEvent | None:
+    """Removes a date. Returns what was removed, or None."""
+    event = await db.get(MacroEvent, event_id)
+    if event is None:
+        return None
+    await _leave_out(db, event, removed_by)
+    await db.delete(event)
+    await db.flush()
     return event

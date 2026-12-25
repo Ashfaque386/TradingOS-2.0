@@ -81,7 +81,7 @@ async def _download(args: argparse.Namespace) -> int:
     async with AsyncSessionLocal() as db:
         members = await MinuteScreener(store).load_universe(db, reader, today)
     if not members:
-        print("The F&O universe is not loaded (Settings > F&O universe).", file=sys.stderr)
+        print("The F&O universe is not loaded (Settings > F&O stocks).", file=sys.stderr)
         return 1
     print(f"Downloading {args.sessions} sessions for {len(members)} stocks into {store.root}")
     summary = await download_sessions(reader, members, store, today, args.sessions)

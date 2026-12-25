@@ -1,4 +1,4 @@
-"""Removing old Agent Gateway config versions (Settings > Agent Gateway Config > history).
+"""Removing old Agent Gateway config versions (Agents > Setup > Configuration).
 
 Every apply writes a version (src.gateway.apply), and until 21 Nov 2026 every restart wrote a copy
 of an unchanged file too, so the live history had 215 versions of which 194 repeated the one before
