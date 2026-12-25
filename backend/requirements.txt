@@ -10,7 +10,7 @@ alembic==1.20.1
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
-APScheduler==3.11.3
+APScheduler==3.11.4
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
 asyncpg==0.32.0
@@ -29,7 +29,7 @@ dnspython==2.9.2
 duckdb==1.5.6
 email-validator==2.4.0
 execnet==2.1.2
-fastapi==0.168.3
+fastapi==0.168.4
 filelock==4.7.0
 glob2==0.7
 greenlet==3.5.6
@@ -40,7 +40,7 @@ hpack==4.2.0
 httpcore==1.0.9
 httptools==0.9.0
 httpx==0.29.0
-hyperframe==6.1.0
+hyperframe==6.2.0
 idna==3.22
 iniconfig==2.3.1
 json5==0.17.3
@@ -102,7 +102,7 @@ ruff==0.7.4
 six==1.17.0
 sortedcontainers==2.4.0
 SQLAlchemy==2.1.10
-starlette==1.11.1
+starlette==1.11.2
 stevedore==5.10.0
 structlog==24.4.0
 toml==0.10.2
