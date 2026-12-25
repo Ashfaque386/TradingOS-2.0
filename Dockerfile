@@ -18,10 +18,15 @@
 # ---- Web app (Next.js standalone output) ----
 FROM node:24-alpine AS web-deps
 WORKDIR /web
-RUN apk add --no-cache libc6-compat && corepack enable
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 # extra_ca: a TLS-intercepting antivirus/proxy's root on this machine (scripts/docker-up.js passes
 # .local/extra-ca.pem); absent, nothing changes.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && export SSL_CERT_FILE=/tmp/ca.pem; \
+    fi \
+    && apk add --no-cache libc6-compat && corepack enable && rm -f /tmp/ca.pem
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi \
     && pnpm install --frozen-lockfile
@@ -37,9 +42,13 @@ ARG NEXT_PUBLIC_API_URL=""
 ARG NEXT_PUBLIC_WS_URL=""
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} \
     NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL}
+# The bundler fetches the font itself and reads its certificates from SSL_CERT_FILE, not from Node's.
 RUN --mount=type=secret,id=extra_ca,required=false \
-    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi \
-    && pnpm build
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca SSL_CERT_FILE=/tmp/ca.pem; \
+    fi \
+    && pnpm build && rm -f /tmp/ca.pem
 
 # ---- Qdrant: only its server binary is taken ----
 FROM qdrant/qdrant:v1.20.4 AS qdrant
@@ -59,11 +68,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # critical CVEs, and Trivy failed the image. Unset in a local build, which keeps its own layer cache.
 ARG APT_REFRESH=
 
-RUN echo "apt refresh: ${APT_REFRESH:-local build}" \
+# extra_ca (see web-deps): the key and the Node setup script come over https with curl, and those two
+# repositories over https with apt. Used for this step only; nothing of it stays in the image.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    echo "apt refresh: ${APT_REFRESH:-local build}" \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         curl ca-certificates gnupg lsb-release supervisor gzip \
         redis-server nginx-light gettext-base libunwind8 \
+    && if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && echo 'Acquire::https::CAInfo "/tmp/ca.pem";' > /etc/apt/apt.conf.d/99extra-ca \
+        && export CURL_CA_BUNDLE=/tmp/ca.pem NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; \
+    fi \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail \
         https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -74,7 +91,7 @@ RUN echo "apt refresh: ${APT_REFRESH:-local build}" \
     && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -f /etc/nginx/sites-enabled/default
+    && rm -f /etc/nginx/sites-enabled/default /etc/apt/apt.conf.d/99extra-ca /tmp/ca.pem
 
 # ---- API ----
 WORKDIR /app

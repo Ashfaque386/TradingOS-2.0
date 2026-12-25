@@ -8,6 +8,8 @@
 #   docker run --rm --name TradingOS-2.0-Test -v "$PWD:/src:ro" tradingos-2.0-test backend -n 4
 #
 # `--rm`: the container (and its throwaway database) is gone when the command finishes.
+# On a machine whose antivirus re-signs https (its root certificate in .local/extra-ca.pem), build with
+#   EXTRA_CA_PEM="$(cat .local/extra-ca.pem)" docker build --secret id=extra_ca,env=EXTRA_CA_PEM ...
 # Commands: backend [pytest args] | lint | mutation <module> | web | e2e [playwright args] | shell.
 FROM python:3.12-slim
 
@@ -17,9 +19,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
     PGDATA=/var/lib/postgresql/data
 
-RUN apt-get update \
+# extra_ca: that root, if there is one, for this step's downloads only.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    apt-get update \
     && apt-get install -y --no-install-recommends \
         curl ca-certificates gnupg lsb-release redis-server rsync procps \
+    && if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && echo 'Acquire::https::CAInfo "/tmp/ca.pem";' > /etc/apt/apt.conf.d/99extra-ca \
+        && export CURL_CA_BUNDLE=/tmp/ca.pem NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; \
+    fi \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail \
         https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -30,7 +39,7 @@ RUN apt-get update \
     && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && npm install -g corepack@latest && corepack enable \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99extra-ca /tmp/ca.pem
 
 # ---- Backend: the same pins as CI (pip install -c requirements.txt ".[dev]") ----
 COPY backend/pyproject.toml backend/requirements.txt /opt/backend/
