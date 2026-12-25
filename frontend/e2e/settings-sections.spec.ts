@@ -27,7 +27,7 @@ test.describe('the section is in the address', () => {
   test('choosing a section puts it in the address, the first section is the bare page, and a reload opens the same one', async ({ page }) => {
     await login(page, E2E_USERS.admin)
     await page.goto('/settings')
-    await expect(nav(page, /^Agent Gateway Config/)).toHaveAttribute('aria-current', 'page')
+    await expect(nav(page, /^Operating values/)).toHaveAttribute('aria-current', 'page')
 
     await nav(page, /^Security/).click()
     await expect(page).toHaveURL(/\/settings\?section=security$/)
@@ -35,7 +35,7 @@ test.describe('the section is in the address', () => {
     await expect(nav(page, /^Security/)).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('heading', { name: 'Sign-in', level: 2 })).toBeVisible()
 
-    await nav(page, /^Agent Gateway Config/).click()
+    await nav(page, /^Operating values/).click()
     await expect(page).toHaveURL(/\/settings$/)
   })
 
@@ -45,7 +45,7 @@ test.describe('the section is in the address', () => {
     await expect(nav(page, /^System and backups/)).toHaveAttribute('aria-current', 'page')
 
     await page.goto('/settings?section=nonsense')
-    await expect(nav(page, /^Agent Gateway Config/)).toHaveAttribute('aria-current', 'page')
+    await expect(nav(page, /^Operating values/)).toHaveAttribute('aria-current', 'page')
     await expect(page).toHaveURL(/\/settings$/)
   })
 

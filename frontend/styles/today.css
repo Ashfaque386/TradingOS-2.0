@@ -106,9 +106,13 @@
     position: absolute;
     top: 0;
     bottom: 1.65rem;
+  }
+  .day-now::before {
+    position: absolute;
+    inset: 0 auto 0 -1px;
     width: 2px;
-    margin-left: -1px;
     background: var(--ink);
+    content: '';
   }
   .day-now span {
     position: absolute;

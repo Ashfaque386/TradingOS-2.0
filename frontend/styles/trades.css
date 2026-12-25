@@ -123,6 +123,13 @@
   .row-pick[data-picked] > * {
     background: var(--accent-soft);
   }
+  /* the highlight reaches a little past the words at each end */
+  .row-pick[data-picked] > :first-child {
+    box-shadow: -0.6rem 0 0 var(--accent-soft);
+  }
+  .row-pick[data-picked] > :last-child {
+    box-shadow: 0.6rem 0 0 var(--accent-soft);
+  }
   .trade-table td {
     color: var(--ink-2);
     white-space: nowrap;
@@ -225,29 +232,6 @@
   }
   .reports > * {
     min-width: 0;
-  }
-  .pick-list {
-    margin: 0.5rem -0.6rem 0;
-  }
-  .pick-list button {
-    display: grid;
-    width: 100%;
-    padding: 0.5rem 0.6rem;
-    border-radius: var(--rs);
-    text-align: left;
-  }
-  .pick-list button:hover {
-    background: var(--hover);
-  }
-  .pick-list button[aria-current] {
-    background: var(--accent-soft);
-  }
-  .pick-list b {
-    font-weight: 600;
-  }
-  .pick-list span {
-    color: var(--ink-2);
-    font-size: var(--t1);
   }
   .as-written {
     margin-top: 0.6rem;
@@ -405,9 +389,6 @@
     }
   }
   @media (max-width: 720px) {
-    .wide-only {
-      display: none;
-    }
     .trade-table :is(td, th) {
       padding-right: 0.5rem;
     }

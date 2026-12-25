@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { GoLiveState } from '../lib/api'
-import { goLiveRows } from '../lib/go-live'
+import { goLiveAnswer, goLiveRows } from '../lib/go-live'
 
 // The go-live gate's checks in words (lib/go-live.ts).
 
@@ -21,4 +21,22 @@ test('each check says where it stands and against what', () => {
   ])
   expect(goLiveRows({ ...state, excluded_modelled: 0, win_rate: null })[0].value).toBe('31 of 30')
   expect(goLiveRows({ ...state, win_rate: null, research_win_rate: null })[3].value).toBe('— against —, within 20 points')
+})
+
+test('how far along each check is, the one that is not a count left out', () => {
+  expect(goLiveRows(state).map((r) => r.share)).toEqual([1, 12 / 21, 0.3, null])
+})
+
+test('the page opens with the answer: what is missing, who has to agree, or that it may', () => {
+  expect(goLiveAnswer(state)).toBe('2 of the four things it needs are still missing.')
+  expect(goLiveAnswer({ ...state, checks: { ...state.checks, min_calendar_days: true } })).toBe('1 of the four things it needs is still missing.')
+  expect(goLiveAnswer({ ...state, checks: {} })).toBe('None of the four things it needs is done.')
+  const ready = { ...state, eligible: true, checks: { min_trades: true, min_calendar_days: true, clean_shadow_streak: true, win_rate_divergence: true } }
+  const signOff = (over: object) => ({ ...ready, sign_off: { status: 'pending', problem: null, ...over } }) as unknown as GoLiveState
+  expect(goLiveAnswer(ready)).toBe('Its record is good enough; the sign-off has not been asked for yet.')
+  expect(goLiveAnswer(signOff({}))).toBe('Its record is good enough; a second person has still to approve it.')
+  expect(goLiveAnswer(signOff({ status: 'approved', problem: 'the sign-off is 31 days old' }))).toBe('Its record is good enough, but the sign-off is 31 days old.')
+  expect(goLiveAnswer({ ...ready, live_allowed: true })).toBe('Its record is good enough and the sign-off is approved.')
+  // a request that is waiting does not make a poor record good
+  expect(goLiveAnswer({ ...signOff({}), checks: state.checks })).toBe('2 of the four things it needs are still missing.')
 })

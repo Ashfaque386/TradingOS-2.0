@@ -71,9 +71,9 @@ test.describe('granting skills', () => {
 
   test('a skill is tagged when it is a placeholder and when it sends something', () => {
     expect(skillTags(entry('x'))).toEqual([])
-    expect(skillTags(entry('x', { working: false }))).toEqual(['placeholder'])
-    expect(skillTags(entry('x', { effect: 'action' }))).toEqual(['sends messages'])
-    expect(skillTags(entry('x', { working: false, effect: 'action' }))).toEqual(['placeholder', 'sends messages'])
+    expect(skillTags(entry('x', { working: false }))).toEqual(['Placeholder'])
+    expect(skillTags(entry('x', { effect: 'action' }))).toEqual(['Sends messages'])
+    expect(skillTags(entry('x', { working: false, effect: 'action' }))).toEqual(['Placeholder', 'Sends messages'])
   })
 })
 
@@ -114,7 +114,7 @@ test.describe('who wrote a config version, in words', () => {
     expect(versionSourceWords('startup')).toBe('app start')
     expect(versionSourceWords('hot-reload')).toBe('file edited')
     expect(versionSourceWords('api:ada@example.com')).toBe('saved by ada@example.com')
-    expect(versionSourceWords('rollback:ada@example.com')).toBe('rolled back by ada@example.com')
+    expect(versionSourceWords('rollback:ada@example.com')).toBe('put back by ada@example.com')
     expect(versionSourceWords('cli')).toBe('cli')
     expect(versionSourceWords('smoke')).toBe('smoke')
   })

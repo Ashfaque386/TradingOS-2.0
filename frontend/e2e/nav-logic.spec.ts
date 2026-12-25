@@ -5,6 +5,7 @@ import type { Role } from '../lib/api'
 import { NAV_TARGETS, PHONE_SECTIONS, SECTIONS, navFor, sectionFor, targetFor } from '../lib/nav'
 import { SECTION_IDS, SECTION_WORDS } from '../lib/settings-view'
 import oldAddresses from '../lib/old-addresses.json'
+import oldTabs from '../lib/old-tabs.json'
 
 // Where everything is: every page is in the menu exactly once and exists on disk, and every address the
 // console used before its pages were regrouped still opens the right one. No browser, no backend.
@@ -14,7 +15,8 @@ const ROLES: Role[] = ['SystemAdministrator', 'PortfolioManager', 'RiskManager',
 
 /** The addresses the app folder defines; a folder in brackets groups pages without being in the address. */
 function pagesOnDisk(folder = APP, address = ''): string[] {
-  return readdirSync(folder).flatMap((name) => {
+  // `[...missing]` is every address that is not a page
+  return readdirSync(folder).filter((name) => !name.startsWith('[')).flatMap((name) => {
     const full = path.join(folder, name)
     if (statSync(full).isDirectory()) return pagesOnDisk(full, name.startsWith('(') ? address : `${address}/${name}`)
     return name === 'page.tsx' ? [address || '/'] : []
@@ -49,15 +51,23 @@ test('every old address leads to a page that exists, and to one that is not old 
   const pages = pagesOnDisk()
   const from = oldAddresses.map((entry) => entry.from)
   expect(new Set(from).size).toBe(from.length)
-  // the pages as they were on 24 December 2026, less those that kept their address
+  // the pages as they were on 24 December 2026, less those that kept their address, and the one that has moved since
   expect([...from].sort()).toEqual(
-    ['/agent-fleet', '/analysis', '/audit', '/backtests', '/chat', '/investor-reports', '/mission-control', '/playbooks', '/portfolio', '/research', '/screener', '/screener/chart', '/screener/journal', '/screener/method', '/screener/overview'],
+    ['/agent-fleet', '/analysis', '/audit', '/backtests', '/chat', '/investor-reports', '/markets/analysis', '/mission-control', '/playbooks', '/portfolio', '/research', '/screener', '/screener/chart', '/screener/journal', '/screener/method', '/screener/overview'],
   )
   for (const { from: old, to } of oldAddresses) {
     expect(pages, `${old} -> ${to}`).toContain(to)
     expect(pages, `${old} is still a page`).not.toContain(old)
     expect(from, `${to} is redirected again`).not.toContain(to)
   }
+})
+
+test('every old view leads to a page that exists, and is sent there before its page is', () => {
+  const pages = pagesOnDisk()
+  for (const { from, key, value, to } of oldTabs) expect(pages, `${from}?${key}=${value}`).toContain(to.split('?')[0])
+  const config = readFileSync(path.resolve(__dirname, '../next.config.mjs'), 'utf8')
+  expect(config.indexOf('...oldTabs')).toBeGreaterThan(0)
+  expect(config.indexOf('...oldTabs')).toBeLessThan(config.indexOf('...oldAddresses'))
 })
 
 test('no link in the app uses an old address', () => {

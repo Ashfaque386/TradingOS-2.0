@@ -1,4 +1,5 @@
 import type { PlaybookBacktest } from './api'
+import { many, profit, results } from './format'
 
 // Backtests of the playbooks (lib/api/research.ts PlaybookBacktest): their words and their curve.
 
@@ -12,10 +13,9 @@ export function verdict(bt: PlaybookBacktest): string {
   if (bt.status === 'running') return 'Running: about a minute a day.'
   if (bt.status === 'failed') return `Failed: ${bt.error ?? 'no reason given'}`
   const s = bt.results.score
-  if (!s || s.trades === 0) return `No trade over ${bt.days} day${bt.days === 1 ? '' : 's'}.`
-  const avg = s.avg_r === null ? '' : `, ${s.avg_r >= 0 ? '+' : ''}${s.avg_r.toFixed(2)}R a trade`
-  const net = `${s.net >= 0 ? '+' : '−'}₹${Math.abs(s.net).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
-  return `${s.trades} trades over ${bt.days} days, ${s.won} won, ${net} after costs${avg}.`
+  if (!s || s.trades === 0) return `No trade over ${many(bt.days, 'day')}.`
+  const avg = s.avg_r === null ? '' : `, ${results(s.avg_r)} a trade`
+  return `${many(s.trades, 'trade')} over ${many(bt.days, 'day')}, ${s.won} won, ${profit(s.net)} after costs${avg}.`
 }
 
 /** The settings a backtest changed, in words; "the current settings" when none. */

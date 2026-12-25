@@ -59,13 +59,15 @@ export function tableCells(line: string): string[] {
   return cells
 }
 
-export function parseMarkdown(source: string): MdBlock[] {
+/** `keepLines`: a line break inside a paragraph stays one, as in a chat message; a document's lines run on. */
+export function parseMarkdown(source: string, keepLines = false): MdBlock[] {
   const blocks: MdBlock[] = []
   let paragraph: string[] = []
   let list: { ordered: boolean; items: string[] } | null = null
 
   const flushParagraph = () => {
-    if (paragraph.length > 0) blocks.push({ kind: 'paragraph', inline: parseInline(paragraph.join(' ')) })
+    const texts = keepLines || paragraph.length === 0 ? paragraph : [paragraph.join(' ')]
+    for (const text of texts) blocks.push({ kind: 'paragraph', inline: parseInline(text) })
     paragraph = []
   }
   const flushList = () => {

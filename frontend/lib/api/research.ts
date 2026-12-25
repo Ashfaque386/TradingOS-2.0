@@ -29,7 +29,16 @@ export const getPlaybookBacktest = (id: string) => apiGet<PlaybookBacktest>(`/ap
 export const startPlaybookBacktest = (body: PlaybookBacktestRequest) => apiPost<PlaybookBacktest>('/api/v1/research/backtests', body)
 // ---- The off-day research (backend/src/orchestrator/research.py, Phase 6) ----
 
-export interface ResearchScore { trades: number; won: number; net: number; avg_r: number | null; by_playbook: Record<string, number> }
+export interface ResearchScore {
+  trades: number
+  won: number
+  net: number
+  avg_r: number | null
+  /** The average before costs and what the costs were, in R; an older study has neither. */
+  gross_r?: number | null
+  cost_r?: number | null
+  by_playbook: Record<string, number>
+}
 export interface WalkForwardStep {
   part: number
   train: [string, string]

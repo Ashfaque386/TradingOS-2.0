@@ -16,8 +16,8 @@ function Inlines({ inline }: { inline: Inline[] }) {
 
 /** A document drawn from `lib/markdown.ts`. Headings start `firstHeading` levels deep, so a document's
  * own top heading sits under the page's one `h1`. */
-export function Markdown({ source, firstHeading = 2, className = '' }: { source: string; firstHeading?: number; className?: string }) {
-  const blocks = useMemo(() => parseMarkdown(source), [source])
+export function Markdown({ source, firstHeading = 2, keepLines = false, className = '' }: { source: string; firstHeading?: number; keepLines?: boolean; className?: string }) {
+  const blocks = useMemo(() => parseMarkdown(source, keepLines), [source, keepLines])
   return (
     <div className={`md-doc ${className}`}>
       {blocks.map((block, i) => {

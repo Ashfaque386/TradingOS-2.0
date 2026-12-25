@@ -1,6 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, Loader2, WifiOff } from 'lucide-react'
 import { AuthFrame } from '@/components/shell/auth-frame'
@@ -85,7 +86,7 @@ export default function RegisterPage() {
         <button type="submit" disabled={status === 'loading' || closed} className="signin-submit">{status === 'loading' ? <><Loader2 className="size-4 animate-spin" />Creating the account…</> : 'Create account'}</button>
       </form>
       <p className="signin-foot">
-        Already have an account? <a href="/login">Sign in</a>
+        Already have an account? <Link href="/login">Sign in</Link>
       </p>
     </AuthFrame>
   )

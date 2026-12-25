@@ -11,7 +11,6 @@ import {
   pageWindow,
   queryFor,
   rangeProblem,
-  shortHash,
   verifyChecks,
   verifyFailed,
 } from '../lib/audit'
@@ -143,11 +142,6 @@ test.describe('times and hashes', () => {
   test('a missing or unreadable time is a dash', () => {
     expect(indiaStamp(null)).toBe('—')
     expect(indiaStamp('not a time')).toBe('—')
-  })
-
-  test('a long hash is shortened to its two ends, a short one is left alone', () => {
-    expect(shortHash('0123456789abcdef0123456789abcdef')).toBe('01234567…abcdef')
-    expect(shortHash('abc123')).toBe('abc123')
   })
 })
 

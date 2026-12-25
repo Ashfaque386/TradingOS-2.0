@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Holidays, MacroCalendar } from '../lib/api'
 import { comingUp, holidayOn, shutDays } from '../lib/coming-up'
-import { MINUS, change, dayLong, dayMonth, dayNamed, dayShort, many, momentShort, monthLong, profit, results, rupees, tone } from '../lib/format'
+import { MINUS, change, dayLong, dayMonth, dayNamed, dayShort, daySpan, many, momentShort, monthLong, plainly, profit, results, rupees, tone } from '../lib/format'
 import { rupeeTicks, weekStart } from '../lib/journal'
 
 // How figures and days read (lib/format.ts), and what is next on the calendars (lib/coming-up.ts).
@@ -25,6 +25,15 @@ test('days are named the same in every browser', () => {
   expect([monthLong('2026-12-24'), many(1, 'trade'), many(2, 'trade'), many(1200, 'replay')]).toEqual(['December 2026', '1 trade', '2 trades', '1,200 replays'])
   expect([momentShort('2026-12-21T01:30:00Z'), momentShort('2026-12-20T18:35:00Z'), momentShort('later')]).toEqual(['21 Dec 2026, 7:00 AM', '21 Dec 2026, 12:05 AM', '—'])
   expect([weekStart('2026-12-24'), weekStart('2026-12-21'), weekStart('2026-12-27')]).toEqual(['2026-12-21', '2026-12-21', '2026-12-21'])
+})
+
+test('a stretch of days names its year once', () => {
+  expect([daySpan('2026-11-12', '2026-12-24'), daySpan('2025-12-31', '2026-01-02'), daySpan('2026-12-24', '2026-12-24'), daySpan(null, '2026-12-24')]).toEqual(['12 Nov to 24 Dec 2026', '31 Dec 2025 to 2 Jan 2026', '24 Dec 2026', '24 Dec 2026'])
+})
+
+test('the server\'s own words get this app\'s days and minus signs, and nothing else changes', () => {
+  expect(plainly('On 2026-11-12 it lost ₹-304, -0.04R a trade (-5 points).')).toBe(`On 12 Nov 2026 it lost ${MINUS}₹304, ${MINUS}0.04R a trade (${MINUS}5 points).`)
+  expect(plainly('order-block, 9:15-3:30, 2026-13-45, x-1')).toBe('order-block, 9:15-3:30, 2026-13-45, x-1')
 })
 
 test('a chart of rupees has a few round lines, zero among them', () => {

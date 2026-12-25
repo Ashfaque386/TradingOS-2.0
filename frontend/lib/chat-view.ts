@@ -15,7 +15,7 @@ export function titleProblem(text: string): string | null {
 }
 
 export interface ProviderChoice {
-  /** '' is "auto": the configured fallback order. */
+  /** '' is "auto": the models in the order the configuration gives, the first that answers. */
   value: string
   label: string
 }
@@ -25,10 +25,10 @@ export interface ProviderChoice {
 export function providerChoices(statuses: LlmProviderStatus[] | null): ProviderChoice[] {
   const configured = statuses ? new Set(statuses.filter((s) => s.configured).map((s) => s.provider)) : null
   return [
-    { value: '', label: 'Auto (the fallback order)' },
+    { value: '', label: 'The first model that answers' },
     ...LLM_PROVIDERS.map((provider) => ({
       value: provider,
-      label: `${LLM_PROVIDER_LABELS[provider]}${configured && !configured.has(provider) ? ' (not configured)' : ''}`,
+      label: `${LLM_PROVIDER_LABELS[provider]}${configured && !configured.has(provider) ? ' (not set up)' : ''}`,
     })),
   ]
 }

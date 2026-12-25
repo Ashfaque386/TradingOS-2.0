@@ -22,20 +22,20 @@ function alert(overrides: Partial<EngineAlert> = {}): EngineAlert {
 
 test.describe('how long it lasted', () => {
   test('seconds, minutes, hours, days', () => {
-    expect(formatDuration(0)).toBe('0s')
-    expect(formatDuration(44.6)).toBe('45s')
-    expect(formatDuration(59.4)).toBe('59s')
-    expect(formatDuration(60)).toBe('1 min')
-    expect(formatDuration(1860)).toBe('31 min')
-    expect(formatDuration(3599)).toBe('60 min')
-    expect(formatDuration(3600)).toBe('1.0 h')
-    expect(formatDuration(9000)).toBe('2.5 h')
-    expect(formatDuration(86_400)).toBe('1 d')
-    expect(formatDuration(3 * 86_400)).toBe('3 d')
+    expect(formatDuration(0)).toBe('0 seconds')
+    expect(formatDuration(44.6)).toBe('45 seconds')
+    expect(formatDuration(59.4)).toBe('59 seconds')
+    expect(formatDuration(60)).toBe('1 minute')
+    expect(formatDuration(1860)).toBe('31 minutes')
+    expect(formatDuration(3599)).toBe('1 hour')
+    expect(formatDuration(3600)).toBe('1 hour')
+    expect(formatDuration(9000)).toBe('2.5 hours')
+    expect(formatDuration(86_400)).toBe('1 day')
+    expect(formatDuration(3 * 86_400)).toBe('3 days')
   })
 
   test('a clock that is a little behind never shows a negative time', () => {
-    expect(formatDuration(-5)).toBe('0s')
+    expect(formatDuration(-5)).toBe('0 seconds')
   })
 })
 
@@ -43,36 +43,36 @@ test.describe('what an alert says about itself', () => {
   const now = new Date('2026-11-02T04:31:00Z')
 
   test('an open one says who raised it, how long, and that the channels have not been told', () => {
-    expect(alertFacts(alert(), now)).toEqual(['Raised by: Broker check', 'Open for 31 min', 'Not sent to the channels yet'])
+    expect(alertFacts(alert(), now)).toEqual(['Raised by the broker check', 'open for 31 minutes', 'not sent to the alert channels yet'])
   })
 
   test('an open one that was announced says so', () => {
     expect(alertFacts(alert({ source: 'alertmanager', notified_at: '2026-11-02T04:02:00Z' }), now)).toEqual([
-      'Raised by: Prometheus',
-      'Open for 31 min',
-      'Sent to the channels',
+      'Raised by the old alert service',
+      'open for 31 minutes',
+      'sent to the alert channels',
     ])
   })
 
   test('a cleared one says how long it lasted', () => {
     expect(alertFacts(alert({ resolved_at: '2026-11-02T04:12:00Z', notified_at: '2026-11-02T04:02:00Z' }), now)).toEqual([
-      'Raised by: Broker check',
-      'Lasted 12 min',
-      'Sent to the channels',
+      'Raised by the broker check',
+      'lasted 12 minutes',
+      'sent to the alert channels',
     ])
   })
 
   test('one that cleared before it was announced says that', () => {
     expect(alertFacts(alert({ resolved_at: '2026-11-02T04:01:00Z' }), now)).toEqual([
-      'Raised by: Broker check',
-      'Lasted 1 min',
-      'Cleared before it was sent',
+      'Raised by the broker check',
+      'lasted 1 minute',
+      'cleared before it was sent',
     ])
   })
 
   test('something that happened at a moment (a stop-loss exit) has no duration', () => {
     const stop = alert({ source: 'event', resolved_at: '2026-11-02T04:00:00Z', notified_at: '2026-11-02T04:00:00Z' })
-    expect(alertFacts(stop, now)).toEqual(['Raised by: Engine', 'Happened at the time shown', 'Sent to the channels'])
+    expect(alertFacts(stop, now)).toEqual(['Raised by the desk', 'it happened once', 'sent to the alert channels'])
   })
 })
 

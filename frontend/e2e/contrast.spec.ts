@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PAGES, THEMES, type ThemeName, emptyPages, fillPages, themeOf, setTheme } from './pages'
+import { PAGES, THEMES, type ThemeName, emptyPages, fillPages, marketOpen, themeOf, setTheme } from './pages'
 import { E2E_USERS, login } from './utils'
 
 // WCAG 2.1 AA text contrast (1.4.3) on what the pages actually draw, in all four themes
@@ -150,7 +150,7 @@ test.afterAll(emptyPages)
 async function auditPages(page: Page, theme: ThemeName) {
   const all: Miss[] = []
   let checked = 0
-  for (const path of [...PAGES, ...filled]) {
+  const look = async (path: string) => {
     await page.goto(path)
     await expect(page.getByRole('button', { name: E2E_USERS.admin.email, exact: true })).toBeVisible({ timeout: 30_000 })
     await expect.poll(() => themeOf(page)).toBe(theme)
@@ -159,6 +159,10 @@ async function auditPages(page: Page, theme: ThemeName) {
     checked += result.checked
     all.push(...result.found)
   }
+  for (const path of [...PAGES, ...filled]) await look(path)
+  await marketOpen(page)
+  await look('/')
+  await expect(page.getByText('Now 11:00 AM')).toBeVisible()
   expect(checked).toBeGreaterThan(500) // the probe saw the pages, not an empty shell
   expect(all.map((m) => `${m.page} "${m.text}" ${m.ratio}:1 < ${m.need} (${m.fg} on ${m.bg}) ${m.where}`)).toEqual([])
 }

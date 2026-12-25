@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { LlmProviderStatus } from '../lib/api'
 import { MAX_TITLE, exportFilename, providerChoices, titleProblem } from '../lib/chat-view'
-import { SECTION_IDS, sectionFromQuery, sectionToUrl } from '../lib/settings-view'
+import { SECTION_IDS, placeOf, sectionFromQuery, sectionToUrl } from '../lib/settings-view'
 
 // What the Chat page and the Settings address decide, with no browser and no backend: each case states
 // the answer worked out by hand.
@@ -27,9 +29,9 @@ test.describe('a chat title', () => {
 test.describe('which provider answers a chat', () => {
   test('before the statuses are known there is auto and every provider, with no marks', () => {
     const choices = providerChoices(null)
-    expect(choices[0]).toEqual({ value: '', label: 'Auto (the fallback order)' })
+    expect(choices[0]).toEqual({ value: '', label: 'The first model that answers' })
     expect(choices.slice(1).map((c) => c.value)).toEqual(['anthropic', 'openai', 'gemini', 'deepseek', 'huggingface', 'ollama', 'custom'])
-    expect(choices.slice(1).every((c) => !c.label.includes('not configured'))).toBe(true)
+    expect(choices.slice(1).every((c) => !c.label.includes('not set up'))).toBe(true)
     expect(choices[1].label).toBe('Anthropic')
   })
 
@@ -37,9 +39,9 @@ test.describe('which provider answers a chat', () => {
     const choices = providerChoices([status('anthropic', true), status('openai', false)])
     const label = (value: string) => choices.find((c) => c.value === value)!.label
     expect(label('anthropic')).toBe('Anthropic')
-    expect(label('openai')).toBe('OpenAI (not configured)')
-    expect(label('gemini')).toBe('Google Gemini (not configured)')
-    expect(choices[0].label).toBe('Auto (the fallback order)') // auto is never marked
+    expect(label('openai')).toBe('OpenAI (not set up)')
+    expect(label('gemini')).toBe('Google Gemini (not set up)')
+    expect(choices[0].label).toBe('The first model that answers') // auto is never marked
   })
 })
 
@@ -59,12 +61,23 @@ test.describe('the Settings address', () => {
   })
 
   test('is the bare page for the section it opens on, and carries any other', () => {
-    expect(sectionToUrl('gateway')).toBe('/settings')
+    expect(sectionToUrl('operating')).toBe('/settings')
     expect(sectionToUrl('security')).toBe('/settings?section=security')
   })
 
   test('survives a round trip for every section', () => {
-    expect(SECTION_IDS).toHaveLength(13)
-    for (const id of SECTION_IDS) expect(sectionFromQuery(sectionToUrl(id).split('?')[1] ? `?${sectionToUrl(id).split('?')[1]}` : '') ?? 'gateway').toBe(id)
+    expect(SECTION_IDS).toHaveLength(11)
+    for (const id of SECTION_IDS) expect(sectionFromQuery(sectionToUrl(id).split('?')[1] ? `?${sectionToUrl(id).split('?')[1]}` : '') ?? 'operating').toBe(id)
   })
+})
+
+test('a readiness check leads to the Settings page it names', () => {
+  // every place backend/src/orchestration/readiness.py names
+  const checks = readFileSync(path.resolve(__dirname, '../../backend/src/orchestration/readiness.py'), 'utf8')
+  const places = [...checks.matchAll(/^\s+"(Settings > [^"]*|Risk)",$/gm)].map((m) => m[1])
+  expect(places.length).toBeGreaterThan(8)
+  for (const place of places) expect(placeOf(place)?.href, place).toMatch(/^\/settings/)
+  expect(placeOf('Settings > System and backups > Back up now')?.href).toBe('/settings?section=backups')
+  expect(placeOf('Settings > Operating values')?.href).toBe('/settings')
+  expect(placeOf('Somewhere else')).toBeNull()
 })

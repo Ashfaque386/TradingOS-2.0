@@ -1,11 +1,12 @@
-// What Markets > Data is showing, kept in its address (`/markets/analysis?tab=freshness&symbol=RELIANCE`)
+// What System > Data is showing, kept in its address (`/system/data?tab=freshness&symbol=RELIANCE`)
 // so a reload, a bookmark or a link lands on the same view. Anything in the address that is not a view the
-// page knows is ignored, not obeyed. The views that were about one stock are on Markets > Stock and the
-// market pulse is on Markets > Overview; next.config.mjs sends their old addresses there.
+// page knows is ignored, not obeyed. The views this page once had for one stock, the market pulse and the
+// connections are on Markets > Stock, Markets > Overview and System > Health; next.config.mjs sends their
+// old addresses there.
 
 import { isSymbol } from './stock-view'
 
-export const DATA_TABS = ['datalake', 'freshness', 'providers', 'holidays', 'macro', 'brokers'] as const
+export const DATA_TABS = ['datalake', 'freshness', 'holidays', 'macro', 'brokers'] as const
 export type DataTab = (typeof DATA_TABS)[number]
 
 export interface DataView {

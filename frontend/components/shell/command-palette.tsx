@@ -39,7 +39,7 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const [agents, setAgents] = useState<{ name: string; department: string }[]>([])
+  const [agents, setAgents] = useState<{ id: string; name: string; department: string }[]>([])
   const [stocks, setStocks] = useState<{ symbol: string; sector: string | null }[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -97,7 +97,7 @@ export function CommandPalette() {
       hint: `${agent.department} agent`,
       group: 'Agents',
       icon: Bot,
-      run: () => go('/agents'),
+      run: () => go(`/agents?agent=${encodeURIComponent(agent.id)}`),
     }))
     const actions: Command[] = [
       {
@@ -107,7 +107,7 @@ export function CommandPalette() {
         group: 'Actions',
         icon: ShieldCheck,
         keywords: 'approve review queue view sign-off',
-        run: () => go('/system?view=queue'),
+        run: () => go('/system/go-live'),
       },
       {
         id: 'action-power-save',
@@ -188,7 +188,7 @@ export function CommandPalette() {
     void Promise.allSettled([getAgents(), getFoUniverse()]).then(([agentsRead, universe]) => {
       if (cancelled) return
       if (agentsRead.status === 'fulfilled') {
-        setAgents(agentsRead.value.map((agent) => ({ name: agent.display_name, department: agent.department })))
+        setAgents(agentsRead.value.map((agent) => ({ id: agent.agent_id, name: agent.display_name, department: agent.department })))
       }
       if (universe.status === 'fulfilled') {
         setStocks(universe.value.underlyings.map((u) => ({ symbol: u.symbol, sector: u.sector })))

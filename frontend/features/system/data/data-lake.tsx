@@ -4,7 +4,7 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import { Stat, Stats } from '@/components/ui/figures'
 import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import { type PipelineStatusEntry, getDatalakeStatus, listProvenance } from '@/lib/api'
-import { behindWords, pipelineLabel, sourceLabel, statusLight } from '@/lib/datalake'
+import { behindWords, pipelineLabel, plainError, sourceLabel, statusLight } from '@/lib/datalake'
 import { dayShort, momentShort } from '@/lib/format'
 import { usePolling } from '@/lib/use-polling'
 
@@ -51,17 +51,17 @@ export function DataLake() {
           <ScrollBox label="Recent runs">
             <table className="data-table">
               <thead>
-                <tr><th scope="col">Download</th><th scope="col">Finished</th><th scope="col">Result</th><th scope="col">From</th><th scope="col" className="num">Stocks</th><th scope="col" className="num">Rows</th></tr>
+                <tr><th scope="col">Download</th><th scope="col" className="wide-only">Finished</th><th scope="col">Result</th><th scope="col" className="wide-only">From</th><th scope="col" className="num wide-only">Stocks</th><th scope="col" className="num wide-only">Rows</th></tr>
               </thead>
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.id}>
-                    <th scope="row">{pipelineLabel(r.pipeline)}</th>
-                    <td className="when">{momentShort(r.completed_at)}</td>
-                    <td><span className={r.status === 'failed' ? 'down' : r.status === 'partial' ? 'warn' : ''}>{runWords(r.status)}</span>{r.error_message && <small className="cell-note">{r.error_message}</small>}</td>
-                    <td>{sourceLabel(r.source)}</td>
-                    <td className="num">{r.symbols_processed.toLocaleString('en-IN')}</td>
-                    <td className="num">{r.rows_ingested.toLocaleString('en-IN')}</td>
+                    <th scope="row">{pipelineLabel(r.pipeline)}<small className="cell-note narrow-only">{momentShort(r.completed_at)}</small></th>
+                    <td className="when wide-only">{momentShort(r.completed_at)}</td>
+                    <td><span className={r.status === 'failed' ? 'down' : r.status === 'partial' ? 'warn' : ''}>{runWords(r.status)}</span>{r.error_message && <small className="cell-note">{plainError(r.error_message)}</small>}</td>
+                    <td className="wide-only">{sourceLabel(r.source)}</td>
+                    <td className="num wide-only">{r.symbols_processed.toLocaleString('en-IN')}</td>
+                    <td className="num wide-only">{r.rows_ingested.toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -79,7 +79,7 @@ function Pipeline({ pipeline: p }: { pipeline: PipelineStatusEntry }) {
       <b>{pipelineLabel(p.pipeline)}</b>
       <span>
         {p.last_run_status ? `${runWords(p.last_run_status)}, ${momentShort(p.last_run_at)}` : 'Never run'}
-        {p.last_error && <small>{p.last_error}</small>}
+        {p.last_error && <small>{plainError(p.last_error)}</small>}
         {p.last_run_status === 'failed' && p.last_success_at && <small>Last done {momentShort(p.last_success_at)}</small>}
       </span>
     </li>

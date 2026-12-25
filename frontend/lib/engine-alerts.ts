@@ -3,38 +3,42 @@
 // directly (e2e/engine-alerts-logic.spec.ts).
 
 import type { EngineAlert, EngineAlertSource, TestAlertStatus } from './api'
+import { many } from './format'
 import { indiaStamp } from './time'
 
 export const SOURCE_LABEL: Record<EngineAlertSource, string> = {
-  watcher: 'Broker check',
-  event: 'Engine',
-  alertmanager: 'Prometheus',
+  watcher: 'the broker check',
+  event: 'the desk',
+  alertmanager: 'the old alert service',
 }
 
-/** `45s`, `31 min`, `2.5 h`, `3 d`: how long a thing lasted. */
+/** `45 seconds`, `31 minutes`, `2.5 hours`, `3 days`: how long a thing lasted. */
 export function formatDuration(seconds: number): string {
   const s = Math.max(0, seconds)
-  if (s < 60) return `${Math.round(s)}s`
-  if (s < 3600) return `${Math.round(s / 60)} min`
-  if (s < 86_400) return `${(s / 3600).toFixed(1)} h`
-  return `${Math.round(s / 86_400)} d`
+  if (s < 59.5) return many(Math.round(s), 'second')
+  if (s < 3570) return many(Math.round(s / 60), 'minute')
+  if (s < 86_400) {
+    const hours = Math.round(s / 360) / 10
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  }
+  return many(Math.round(s / 86_400), 'day')
 }
 
 const seconds = (from: string, to: string | Date) => (new Date(to).getTime() - new Date(from).getTime()) / 1000
 
 /** What an alert says about itself under its title, in the order a person reads it. */
 export function alertFacts(alert: EngineAlert, now: Date): string[] {
-  const facts = [`Raised by: ${SOURCE_LABEL[alert.source]}`]
+  const facts = [`Raised by ${SOURCE_LABEL[alert.source]}`]
   if (alert.resolved_at === null) {
-    facts.push(`Open for ${formatDuration(seconds(alert.opened_at, now))}`)
+    facts.push(`open for ${formatDuration(seconds(alert.opened_at, now))}`)
   } else if (alert.resolved_at === alert.opened_at) {
-    facts.push('Happened at the time shown')
+    facts.push('it happened once')
   } else {
-    facts.push(`Lasted ${formatDuration(seconds(alert.opened_at, alert.resolved_at))}`)
+    facts.push(`lasted ${formatDuration(seconds(alert.opened_at, alert.resolved_at))}`)
   }
-  if (alert.notified_at !== null) facts.push('Sent to the channels')
-  else if (alert.resolved_at !== null) facts.push('Cleared before it was sent')
-  else facts.push('Not sent to the channels yet')
+  if (alert.notified_at !== null) facts.push('sent to the alert channels')
+  else if (alert.resolved_at !== null) facts.push('cleared before it was sent')
+  else facts.push('not sent to the alert channels yet')
   return facts
 }
 

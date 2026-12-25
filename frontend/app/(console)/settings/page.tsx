@@ -9,7 +9,6 @@ import {
   Bell,
   CalendarDays,
   Landmark,
-  Braces,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -20,32 +19,24 @@ import {
   Users,
   ExternalLink,
   GripVertical,
-  History,
   KeyRound,
   Lock,
   Pencil,
   Plug,
-  RefreshCw,
   RotateCcw,
-  Search,
   Send,
-  ShieldCheck,
   SlidersHorizontal,
   Gauge,
   Layers,
-  Sparkles,
   Timer,
-  Trash2,
   Wand2,
   Webhook,
-  X,
   XCircle,
   Zap,
 } from 'lucide-react'
 import { PageHeader } from '@/components/ui/page-header'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorNotice } from '@/components/ui/error-notice'
-import { TabList } from '@/components/ui/tab-list'
 import { EngineAlertTest } from '@/features/settings/engine-alert-test'
 import { BackupsSection } from '@/features/settings/backups-section'
 import { MacroCalendarSection } from '@/features/settings/macro-calendar-section'
@@ -55,25 +46,19 @@ import { OperatingValuesSection } from '@/features/settings/operating-values-sec
 import { SignInPolicyCard } from '@/features/settings/sign-in-policy'
 import { UsersSection } from '@/features/settings/users-section'
 import { describeQuoteRefusals } from '@/lib/broker-quotes'
-import { editFailure, skillTags, skillsAfter, versionSourceWords } from '@/lib/gateway-edit'
-import { indiaStamp } from '@/lib/time'
+import { editFailure } from '@/lib/gateway-edit'
 import { InboundSettings } from '@/features/settings/inbound-settings'
 import { RiskLimitsSection } from '@/features/settings/risk-limits-section'
 import { SigningKeyCard } from '@/features/settings/signing-key-card'
 import { EncryptionKeyCard } from '@/features/settings/encryption-key-card'
-import { ReadinessCard } from '@/features/settings/readiness-card'
 import { useAuth } from '@/components/shell/auth-provider'
 import {
-  type AgentSummary,
   type AlertLevel,
   type BrokerCredentialStatus,
-  type ConfigVersionSummary,
-  type GatewayConfigResponse,
   type LlmProviderModel,
   type LlmProviderName,
   type LlmProviderStatus,
   type NotificationChannelStatus,
-  type SkillCatalogEntry,
   ALERT_LEVELS,
   DEFAULT_ALERT_LEVELS,
   ApiError,
@@ -86,24 +71,15 @@ import {
   setLlmProviderDefaultModel,
   deleteNotificationChannel,
   detectTelegramChatId,
-  getAgents,
   getBrokerLoginUrl,
   getGatewayConfig,
-  getSkillCatalog,
   listBrokerCredentialStatus,
-  listGatewayConfigVersions,
   listLlmProviderModels,
   listLlmProviderStatus,
   listNotificationChannels,
-  patchAgentSettings,
-  putGatewayConfig,
   putLlmProviderOrder,
-  rollbackGatewayConfig,
-  removeRepeatedConfigVersions,
-  deleteConfigVersion,
   testLlmProvider,
   testNotificationChannel,
-  validateGatewayConfig,
   writeBrokerCredentials,
   writeBrokerRedirectUri,
   writeLlmProviderCredentials,
@@ -113,16 +89,14 @@ import {
 import { can } from '@/lib/permissions'
 import { type SectionId, sectionFromQuery, sectionToUrl } from '@/lib/settings-view'
 
-const SECTIONS: { id: SectionId; label: string; icon: typeof Braces; desc: string }[] = [
-  { id: 'gateway', label: 'Agent Gateway Config', icon: Braces, desc: 'Infra & agent defaults' },
+const SECTIONS: { id: SectionId; label: string; icon: typeof Gauge; desc: string }[] = [
+  { id: 'operating', label: 'Operating values', icon: Gauge, desc: 'Live capital, paper limits, lockout' },
+  { id: 'risk', label: 'Risk Limits', icon: SlidersHorizontal, desc: 'Dual-control thresholds' },
   { id: 'llm', label: 'LLM Providers', icon: Cpu, desc: 'Keys, test, fallback order' },
   { id: 'broker', label: 'Broker Config', icon: KeyRound, desc: 'Zerodha / Upstox OAuth' },
   { id: 'notifications', label: 'Notification Channels', icon: Bell, desc: 'Telegram / Discord / Slack' },
-  { id: 'skills', label: 'Skill Marketplace', icon: Sparkles, desc: 'Grant tools to agents' },
-  { id: 'risk', label: 'Risk Limits', icon: SlidersHorizontal, desc: 'Dual-control thresholds' },
   { id: 'users', label: 'Users', icon: Users, desc: 'Accounts, roles, locks' },
   { id: 'security', label: 'Security', icon: Lock, desc: 'Sign-in rules, signing key' },
-  { id: 'operating', label: 'Operating values', icon: Gauge, desc: 'Live capital, paper limits, lockout' },
   { id: 'holidays', label: 'NSE holidays', icon: CalendarDays, desc: 'Trading holidays by year' },
   { id: 'universe', label: 'F&O universe', icon: Layers, desc: 'Underlyings, lot sizes, sectors' },
   { id: 'macro', label: 'Macro calendar', icon: Landmark, desc: 'RBI, CPI, IIP and GDP dates' },
@@ -234,204 +208,6 @@ function StatusStrip({ onNavigate, refreshKey }: { onNavigate: (s: SectionId) =>
           <span className="set-status-chip-text"><strong className="capitalize">{c.label}</strong><small>{c.detail}</small></span>
         </button>
       ))}
-    </div>
-  )
-}
-
-/* ------------------------------- Section 1 -------------------------------- */
-
-function GatewaySection() {
-  const { role } = useAuth()
-  const canEdit = can(role, 'PUT /api/v1/gateway/config')
-  const [tab, setTab] = useState<'form' | 'raw'>('form')
-  const [config, setConfig] = useState<GatewayConfigResponse | null>(null)
-  const [rawText, setRawText] = useState('')
-  const [versions, setVersions] = useState<ConfigVersionSummary[]>([])
-  const [validateErrors, setValidateErrors] = useState<string[] | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [rollingBack, setRollingBack] = useState<ConfigVersionSummary | null>(null)
-  const [deleting, setDeleting] = useState<ConfigVersionSummary | null>(null)
-  const [removingRepeats, setRemovingRepeats] = useState(false)
-  const [historyNote, setHistoryNote] = useState<string | null>(null)
-
-  const reload = useCallback(
-    () =>
-      Promise.all([getGatewayConfig(), listGatewayConfigVersions()]).then(([cfg, vers]) => {
-        setConfig(cfg)
-        setRawText(cfg.raw_text)
-        setVersions(vers)
-      }),
-    [],
-  )
-
-  useEffect(() => { void reload() }, [reload])
-
-  async function handleValidate() {
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await validateGatewayConfig(rawText)
-      setValidateErrors(result.errors)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Validation failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleSave() {
-    setBusy(true)
-    setError(null)
-    try {
-      if (config?.version_id == null) throw new Error('The configuration has not loaded yet, so nothing can be saved.')
-      const result = await putGatewayConfig(rawText, config.version_id)
-      await reload()
-      setValidateErrors(result.status === 'rejected' ? result.errors : null)
-      // A text the app cannot run on is recorded as a rejected version and the file is left as it was.
-      if (result.status === 'rejected') setError('That text was not applied: it is not a configuration the app can run on. The file and the running configuration are unchanged.')
-    } catch (err) {
-      const failure = editFailure(err, 'Save failed')
-      setError(failure.message)
-      // The editor still holds what the person typed over the version they read: show the current one.
-      if (failure.stale) await reload().catch(() => undefined)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // Confirmed in the dialog below, which reports a failure by the error this throws.
-  async function handleRollback(versionId: number) {
-    await rollbackGatewayConfig(versionId)
-    await reload()
-  }
-
-  async function handleRemoveRepeats() {
-    const { removed } = await removeRepeatedConfigVersions()
-    await reload()
-    setHistoryNote(`Removed ${removed} repeated cop${removed === 1 ? 'y' : 'ies'}.`)
-  }
-
-  async function handleDelete(versionId: number) {
-    await deleteConfigVersion(versionId)
-    await reload()
-    setHistoryNote(`Deleted v${versionId}.`)
-  }
-
-  // The version in force stays even when it repeats the one before it, so it is not counted.
-  const repeats = versions.filter((v) => v.same_as !== null && v.id !== config?.version_id).length
-
-  const parsed = config?.parsed as GatewaySummary | undefined
-
-  return (
-    <div className="set-block">
-      <div className="set-block-head">
-        <div><h2>Agent Gateway Config</h2><p>Resolved configuration across infra defaults, agent defaults, per-agent overrides, and channel bindings.</p></div>
-        <TabList label="Gateway config view" className="set-tabgroup">
-          <button role="tab" aria-selected={tab === 'form'} tabIndex={tab === 'form' ? 0 : -1} className={tab === 'form' ? 'active' : ''} onClick={() => setTab('form')}><SlidersHorizontal className="size-3.5" /> Summary</button>
-          <button role="tab" aria-selected={tab === 'raw'} tabIndex={tab === 'raw' ? 0 : -1} className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}><Braces className="size-3.5" /> Raw JSON</button>
-        </TabList>
-      </div>
-      {error && <div className="mb-3 rounded-lg border border-down/30 bg-down/10 p-3 text-xs text-down">{error}</div>}
-
-      {tab === 'form' ? (
-        <div className="set-form-grid">
-          <fieldset className="set-fieldset">
-            <legend>LLM provider order</legend>
-            <p className="text-xs text-ink-2">{parsed?.infra?.llmProviders?.order?.join(' → ') ?? '—'}</p>
-          </fieldset>
-          <fieldset className="set-fieldset">
-            <legend>Broker failover</legend>
-            <p className="text-xs text-ink-2">{parsed?.infra?.brokerFailover?.primary ?? '—'} → {parsed?.infra?.brokerFailover?.fallback ?? '—'}</p>
-          </fieldset>
-          <fieldset className="set-fieldset">
-            <legend>Risk threshold pointers (read-only)</legend>
-            <p className="text-xs text-ink-2">Max drawdown {parsed?.infra?.riskThresholdRefs?.maxDrawdownPct ?? '—'}% · WS latency {parsed?.infra?.riskThresholdRefs?.wsLatencyMs ?? '—'}ms — set via the Risk Limits section, not here.</p>
-          </fieldset>
-          <fieldset className="set-fieldset">
-            <legend>Agent defaults</legend>
-            <p className="text-xs text-ink-2">Model {parsed?.agents?.defaults?.model ?? 'auto'} · Heartbeat {parsed?.agents?.defaults?.heartbeatEnabled ? 'on' : 'off'} · Skills {(parsed?.agents?.defaults?.skills ?? []).join(', ') || '—'}</p>
-          </fieldset>
-          <fieldset className="set-fieldset set-fieldset-wide">
-            <legend>Per-agent overrides ({Object.keys(parsed?.agents?.entries ?? {}).length})</legend>
-            <div className="set-override-list">{Object.entries(parsed?.agents?.entries ?? {}).map(([id, entry]) => <div key={id} className="set-override-row"><code>{id}</code><span className="set-override-model">{entry.model ?? 'default model'}</span><span className="set-override-extra">{entry.enabled === false ? 'disabled' : ''} {entry.heartbeatEnabled !== undefined ? `heartbeat:${entry.heartbeatEnabled}` : ''}</span></div>)}{Object.keys(parsed?.agents?.entries ?? {}).length === 0 && <p className="text-xs text-ink-2">No per-agent overrides: use Agents &gt; Team or the Raw JSON tab to add one.</p>}</div>
-          </fieldset>
-          <fieldset className="set-fieldset set-fieldset-wide">
-            <legend>Channel bindings ({(parsed?.bindings ?? []).length})</legend>
-            <div className="set-binding-row">{(parsed?.bindings ?? []).map((b, i) => <div key={i} className="set-binding bound"><span className="set-binding-dot" /><strong>{b.agentId}</strong><small>{b.match?.channel} · {b.match?.accountId ?? 'any account'}</small></div>)}{(parsed?.bindings ?? []).length === 0 && <p className="text-xs text-ink-2">No channel bindings configured.</p>}</div>
-          </fieldset>
-        </div>
-      ) : (
-        <div>
-          <textarea className="set-raw-editor" style={{ width: '100%', minHeight: 260 }} value={rawText} onChange={(e) => setRawText(e.target.value)} disabled={!canEdit} spellCheck={false} />
-          {!canEdit && <p className="mt-2 text-xs text-ink-2">Read-only — SystemAdministrator role required to edit.</p>}
-        </div>
-      )}
-
-      {canEdit && (
-        <div className="set-validate-bar">
-          <button className="set-btn set-btn-secondary" onClick={handleValidate} disabled={busy}><ShieldCheck className="size-3.5" /> Validate</button>
-          <button className="set-btn set-btn-primary" onClick={handleSave} disabled={busy}>{busy ? <RefreshCw className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Save & apply</button>
-          {validateErrors && (
-            <div className="set-validate-result">
-              <p className="set-validate-title"><AlertTriangle className="size-3.5" /> {validateErrors.length === 0 ? 'No schema issues' : `${validateErrors.length} schema issues found`}</p>
-              {validateErrors.map((err) => <div key={err} className="set-validate-err"><span>{err}</span></div>)}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="set-versions">
-        <div className="set-versions-head">
-          <p className="set-versions-title"><History className="size-3.5" /> Config version history ({versions.length})</p>
-          {canEdit && repeats > 0 && <button className="set-btn set-btn-secondary" disabled={busy} onClick={() => setRemovingRepeats(true)}><Trash2 className="size-3.5" /> Remove repeated copies ({repeats})</button>}
-        </div>
-        <p className="set-versions-help">Each save, agent edit, file edit and rollback is kept here, so an earlier configuration can be restored. Rollback applies an older one again as a new version.</p>
-        {historyNote && <p role="status" className="set-versions-note">{historyNote}</p>}
-        <ul className="set-versions-list">
-          {versions.map((cv) => (
-            <li key={cv.id} className={cv.same_as !== null ? 'set-version-repeat' : undefined}>
-              <span className="set-version-tag mono">v{cv.id}</span>
-              <span className="set-version-when mono">{indiaStamp(cv.created_at)}</span>
-              <span className="set-version-author">{versionSourceWords(cv.source)}</span>
-              <span className="set-version-note">{cv.status === 'rejected' ? 'rejected' : cv.same_as !== null ? `same as v${cv.same_as}` : ''}</span>
-              {cv.id === config?.version_id ? <span className="set-version-current">Current</span> : canEdit ? <span className="set-version-actions">{cv.status !== 'rejected' && <button className="set-rollback" disabled={busy} onClick={() => setRollingBack(cv)}><RotateCcw className="size-3" /> Rollback</button>}<button className="set-rollback" disabled={busy} aria-label={`Delete v${cv.id}`} title={`Delete v${cv.id}`} onClick={() => setDeleting(cv)}><Trash2 className="size-3" /></button></span> : null}
-            </li>
-          ))}
-        </ul>
-      </div>
-      {removingRepeats && (
-        <ConfirmDialog
-          title={`Remove ${repeats} repeated cop${repeats === 1 ? 'y' : 'ies'}?`}
-          description={`Each of these is word for word the same as the version before it, so nothing is lost: the first of each run, every different version and the one in force stay, and can still be rolled back to. The audit log keeps its record of every change.`}
-          confirmLabel={`Remove ${repeats}`}
-          busyLabel="Removing…"
-          tone="danger"
-          onConfirm={handleRemoveRepeats}
-          onClose={() => setRemovingRepeats(false)}
-        />
-      )}
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete v${deleting.id}?`}
-          description={`v${deleting.id} (${versionSourceWords(deleting.source)}, ${indiaStamp(deleting.created_at)} India time) is removed from the history and can no longer be rolled back to.${deleting.same_as !== null ? ` It is the same as v${deleting.same_as}, which stays.` : ''} The audit log keeps its record of it.`}
-          confirmLabel={`Delete v${deleting.id}`}
-          busyLabel="Deleting…"
-          tone="danger"
-          onConfirm={() => handleDelete(deleting.id)}
-          onClose={() => setDeleting(null)}
-        />
-      )}
-      {rollingBack && (
-        <ConfirmDialog
-          title={`Roll back to v${rollingBack.id}?`}
-          description={`The configuration written as v${rollingBack.id} (${versionSourceWords(rollingBack.source)}, ${indiaStamp(rollingBack.created_at)} India time) is applied again as a new version, in place of the one running now. Every agent, binding and provider order in it takes effect.`}
-          confirmLabel={`Roll back to v${rollingBack.id}`}
-          busyLabel="Rolling back…"
-          onConfirm={() => handleRollback(rollingBack.id)}
-          onClose={() => setRollingBack(null)}
-        />
-      )}
     </div>
   )
 }
@@ -977,82 +753,6 @@ function BrokerConfigSection({ oauthBanner, onStatusChanged }: { oauthBanner: { 
   )
 }
 
-/* ------------------------------- Section 2 -------------------------------- */
-
-function initials(name: string) {
-  return name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase()
-}
-
-function SkillsSection() {
-  const { role } = useAuth()
-  const canEdit = can(role, 'PATCH /api/v1/agents/{agent_id}')
-  const [agents, setAgents] = useState<AgentSummary[]>([])
-  const [catalog, setCatalog] = useState<SkillCatalogEntry[]>([])
-  const [query, setQuery] = useState('')
-  const [selectedSkill, setSelectedSkill] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useSectionLoad()
-  async function reload() { await load.track(async () => { const [nextAgents, nextCatalog] = await Promise.all([getAgents(), getSkillCatalog()]); setAgents(nextAgents); setCatalog(nextCatalog) }) }
-  // Once on mount, with the latest `reload` (it also runs after every change and on Retry).
-  const loadOnMount = useEffectEvent(() => { void reload() })
-  useEffect(() => { loadOnMount() }, [])
-
-  const filteredSkills = catalog.filter((s) => s.skill_id.toLowerCase().includes(query.toLowerCase()) || s.summary.toLowerCase().includes(query.toLowerCase()))
-  const selected = catalog.find((s) => s.skill_id === selectedSkill) ?? null
-
-  async function toggleGrant(skillId: string, agent: AgentSummary) {
-    setBusy(true)
-    setError(null)
-    try {
-      if (agent.config_version_id === null) throw new Error('The configuration has not loaded yet, so nothing can be changed.')
-      await patchAgentSettings(agent.agent_id, { skills: skillsAfter(agent.skills, skillId, !agent.skills.includes(skillId)) }, agent.config_version_id)
-      await reload()
-    } catch (err) {
-      const failure = editFailure(err, 'Could not change that grant')
-      setError(failure.message)
-      if (failure.stale) await reload()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="set-block">
-      <div className="set-block-head">
-        <div><h2>Skill Marketplace</h2><p>The skills the app ships with, who holds each, and whether it does anything yet. Granting is a choice from this fixed set, on the same configuration Agents &gt; Team&apos;s per-agent Skills tab edits.</p></div>
-        <label className="set-search"><Search className="size-3.5" /><input placeholder="Search skills..." aria-label="Search skills" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-      </div>
-      <SectionStatus load={load} what="the skills" onRetry={reload} />
-      <div className="set-skill-grid">
-        {filteredSkills.map((s) => {
-          const granted = agents.filter((a) => a.skills.includes(s.skill_id))
-          return (
-            <button key={s.skill_id} className="set-skill-card" onClick={() => { setError(null); setSelectedSkill(s.skill_id) }}>
-              <div className="set-skill-card-top"><code>{s.skill_id}</code>{skillTags(s).map((tag) => <small key={tag} className="skill-tag">{tag}</small>)}</div>
-              <p className="set-skill-summary">{s.summary}</p>
-              <div className="set-skill-card-foot"><div className="avatar-stack">{granted.slice(0, 4).map((a) => <span key={a.agent_id} title={a.display_name}>{initials(a.display_name)}</span>)}</div><small>{granted.length} agent{granted.length === 1 ? '' : 's'} granted</small></div>
-            </button>
-          )
-        })}
-        {load.loaded && filteredSkills.length === 0 && <p className="text-xs text-ink-2">{catalog.length === 0 ? 'The app lists no skills.' : 'No skill matches that search.'}</p>}
-      </div>
-
-      {selected && (
-        <div className="set-modal-scrim" onClick={() => setSelectedSkill(null)}>
-          <div className="set-detail" role="dialog" aria-modal="true" aria-label={`Grants of ${selected.skill_id}`} onClick={(e) => e.stopPropagation()}>
-            <div className="set-detail-head"><div><code>{selected.skill_id}</code></div><button className="set-icon-btn" onClick={() => setSelectedSkill(null)} aria-label="Close"><X className="size-4" /></button></div>
-            <p className="set-matrix-title">{selected.summary}</p>
-            {error && <ErrorNotice className="mb-2" message={error} />}
-            <div className="set-matrix"><table><thead><tr><th>Agent</th><th>{selected.skill_id}</th></tr></thead><tbody>{agents.map((a) => <tr key={a.agent_id}><td>{a.display_name}</td><td><button className={`set-check ${a.skills.includes(selected.skill_id) ? 'on' : ''}`} disabled={!canEdit || busy} onClick={() => toggleGrant(selected.skill_id, a)} aria-label={`${a.skills.includes(selected.skill_id) ? 'Revoke' : 'Grant'} ${selected.skill_id} for ${a.display_name}`}>{a.skills.includes(selected.skill_id) && <Check className="size-3.5" />}</button></td></tr>)}</tbody></table></div>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
 /* --------------------------- Notification wizard --------------------------- */
 
 const ALERT_LABELS: Record<AlertLevel, string> = { 'kill-switch': 'Kill-switch trips', 'sign-off': 'Sign-off items', 'go-live': 'Go-live gate passes', daily: 'Daily summary', engine: 'Engine alerts', plan: "The day's plan and news", trade: 'Paper trades (entries, exits, moves)', approval: 'Live orders waiting for your yes', report: 'Daily and weekly reports', scanner: 'Screener alerts (analytics)' }
@@ -1191,20 +891,6 @@ function WebhookWizard({ channel, status, canEdit, onChanged }: { channel: 'disc
   )
 }
 
-// The parts of the gateway config the summary tab shows (the raw JSON tab shows everything).
-type GatewaySummary = {
-  infra?: {
-    llmProviders?: { order?: string[] }
-    brokerFailover?: { primary?: string; fallback?: string }
-    riskThresholdRefs?: { maxDrawdownPct?: number; wsLatencyMs?: number }
-  }
-  agents?: {
-    defaults?: { model?: string; heartbeatEnabled?: boolean; skills?: string[] }
-    entries?: Record<string, { model?: string; enabled?: boolean; heartbeatEnabled?: boolean }>
-  }
-  bindings?: { agentId: string; match?: { channel?: string; accountId?: string } }[]
-}
-
 function ChannelWizardCard({ channel, status, canEdit, onChanged }: { channel: 'telegram' | 'discord' | 'slack'; status: NotificationChannelStatus; canEdit: boolean; onChanged: () => void }) {
   const [prefs, setPrefs] = useState<Record<string, boolean>>(() => Object.fromEntries(ALERT_LEVELS.map((l) => [l, status.alert_levels.includes(l)])))
   const [busy, setBusy] = useState(false)
@@ -1309,7 +995,7 @@ function NotificationsSection({ onStatusChanged }: { onStatusChanged: () => void
 function Settings() {
   // The address opens a section (`?section=`), and a broker's OAuth return lands with its outcome.
   const searchParams = useSearchParams()
-  const [section, setSection] = useState<SectionId>(() => sectionFromQuery(`?${searchParams.toString()}`) ?? 'gateway')
+  const [section, setSection] = useState<SectionId>(() => sectionFromQuery(`?${searchParams.toString()}`) ?? 'operating')
   const [oauthBanner] = useState<{ broker: string; ok: boolean; error?: string } | null>(() => {
     const oauth = searchParams.get('oauth')
     const broker = searchParams.get('broker')
@@ -1330,7 +1016,7 @@ function Settings() {
   return (
     <>
       <div className="set-page mx-auto w-full max-w-[1500px] pb-10">
-        <PageHeader title="Settings">How the app trades, what it connects to, who may use it and what it keeps.</PageHeader>
+        <PageHeader title="Settings">How the app trades, what it connects to, who may use it and what it keeps. What the agents run on is in Agents, Setup.</PageHeader>
 
         <StatusStrip onNavigate={setSection} refreshKey={statusRefreshKey} />
 
@@ -1350,11 +1036,9 @@ function Settings() {
           </nav>
 
           <section className="set-content">
-            {section === 'gateway' && <GatewaySection />}
             {section === 'llm' && <LlmProvidersSection onStatusChanged={bumpStatus} />}
             {section === 'broker' && <BrokerConfigSection oauthBanner={oauthBanner} onStatusChanged={bumpStatus} />}
             {section === 'notifications' && <NotificationsSection onStatusChanged={bumpStatus} />}
-            {section === 'skills' && <SkillsSection />}
             {section === 'risk' && <RiskLimitsSection />}
             {section === 'users' && <UsersSection />}
             {section === 'security' && (
@@ -1368,12 +1052,7 @@ function Settings() {
             {section === 'holidays' && <NseHolidaysSection />}
             {section === 'universe' && <FoUniverseSection />}
             {section === 'macro' && <MacroCalendarSection />}
-            {section === 'backups' && (
-              <>
-                <ReadinessCard />
-                <BackupsSection />
-              </>
-            )}
+            {section === 'backups' && <BackupsSection />}
           </section>
         </div>
       </div>

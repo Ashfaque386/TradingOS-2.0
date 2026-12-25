@@ -93,11 +93,6 @@ export function filterToUrl(filter: AuditFilterState): string {
   return text ? `?${text}` : ''
 }
 
-/** `3f9a1c2e…b7d4e1`: enough to tell two hashes apart in a list; the whole value is in the entry's details. */
-export function shortHash(hash: string): string {
-  return hash.length <= 16 ? hash : `${hash.slice(0, 8)}…${hash.slice(-6)}`
-}
-
 export type VerifyCheck = { label: string; ok: boolean; detail: string }
 
 /** The three things a verification checks, each with whether it held and what that means. */

@@ -1,0 +1,206 @@
+/* System: health, data, going live and the audit log. */
+
+@layer components {
+  /* ---- what needs a person ---- */
+  .needs-you {
+    scroll-margin-top: 4.5rem;
+    border-color: var(--warn);
+  }
+  .needs-you:is([data-calm], :has(> .panel-head:only-child)) {
+    border-color: var(--line);
+  }
+  .needs-you[data-calm] h2 {
+    color: var(--up);
+  }
+  .needs-you .panel-head:last-child {
+    margin-bottom: 0;
+  }
+  .state-list a {
+    display: block;
+    width: fit-content;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .state-list a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .cleared-alerts .state-list {
+    margin-top: 0.5rem;
+  }
+
+  /* ---- the computer ---- */
+  .load {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .load .meter {
+    width: 6rem;
+  }
+
+  /* ---- what was done ---- */
+  .did-list {
+    padding-top: 0.6rem;
+  }
+  .did-list li {
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+  .did-list b {
+    font-weight: 600;
+  }
+  .did-list small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+
+  /* ---- may it trade real money ---- */
+  .answer {
+    max-width: 60ch;
+    font-size: var(--t4);
+    line-height: 1.45;
+  }
+  .answer b {
+    font-weight: 700;
+  }
+  .gate {
+    display: grid;
+    gap: 1.1rem 2rem;
+    margin: 1.25rem 0 1rem;
+  }
+  .gate li {
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+  }
+  .gate li > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .gate b {
+    color: var(--ink);
+    font-size: var(--t3);
+    font-weight: 600;
+  }
+  .gate small {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  @media (min-width: 700px) {
+    .gate {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .checks-list li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .gate + .note {
+    margin-bottom: 1rem;
+  }
+
+  /* ---- is the log intact ---- */
+  .chain {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem 1.375rem;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--edge);
+    border-radius: var(--r);
+    background: var(--panel);
+  }
+  .chain[data-state='intact'] {
+    border-left-color: var(--up);
+  }
+  .chain[data-state='broken'] {
+    border-color: var(--down);
+  }
+  .chain > div:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1.5rem;
+  }
+  .chain p {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .chain p b {
+    display: block;
+    color: var(--ink);
+    font-size: var(--t3);
+    font-weight: 650;
+  }
+
+  /* ---- the log ---- */
+  .log .more {
+    margin-bottom: 0.9rem;
+  }
+  .log .more .fields {
+    padding-top: 0.75rem;
+  }
+  .log-table tr[data-open] > * {
+    background: var(--accent-soft);
+  }
+  .log-table .num:last-child {
+    padding-right: 0.6rem;
+  }
+  .log-table td:first-child {
+    width: 2.25rem;
+    padding-right: 0.25rem;
+  }
+  .log-table .cell-note {
+    max-width: 22rem;
+    overflow: hidden;
+    font-family: var(--mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .log-table td:nth-child(4) {
+      padding-right: 0;
+    }
+    .log-table .narrow-only .name-btn {
+      font-size: var(--t1);
+    }
+    .log-table .nowrap {
+      min-width: 5.5rem;
+      white-space: normal;
+    }
+  }
+  .log-table .log-open > td {
+    padding: 0.75rem 0 1rem 2.25rem;
+    border-top: 0;
+  }
+  .entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .entry dl {
+    display: grid;
+    gap: 0.35rem;
+    font-size: var(--t2);
+  }
+  .entry dl > div {
+    display: grid;
+    align-items: baseline;
+    gap: 0 1rem;
+  }
+  .entry dt {
+    color: var(--ink-2);
+  }
+  .entry code {
+    font: var(--t1) var(--mono);
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 700px) {
+    .entry dl > div {
+      grid-template-columns: 11rem minmax(0, 1fr);
+    }
+  }
+}

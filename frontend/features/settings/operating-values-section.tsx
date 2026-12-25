@@ -1,6 +1,6 @@
 'use client'
 
-import { GoLivePanel } from '@/features/settings/go-live-panel'
+import Link from 'next/link'
 import { useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { useAuth } from '@/components/shell/auth-provider'
@@ -188,7 +188,7 @@ export function OperatingValuesSection() {
             </ul>
           </section>
         ))}
-      {data && <GoLivePanel />}
+      {data && <p className="set-inbound-note">&ldquo;Trade on&rdquo; can be set to live only once the desk&apos;s own record allows it and a second person agrees. <Link href="/system/go-live">See where that stands</Link></p>}
     </div>
   )
 }

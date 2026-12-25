@@ -106,13 +106,14 @@ test('the page reminds an administrator what no backup holds', async ({ page }) 
 
 test('an administrator sees what the app checks before the first live session', async ({ page }) => {
   await login(page, E2E_USERS.admin)
-  await page.goto('/settings?section=backups')
+  await page.goto('/system/go-live')
 
-  const card = page.getByTestId('readiness-card')
-  await expect(card).toContainText('Before the first live session')
+  const card = page.getByRole('region', { name: 'Before the first live session' })
   await expect(card.locator('[data-testid^="readiness-"][data-ok]')).toHaveCount(12)
   // This test deployment has no WAL archive and no live starting capital.
   await expect(card.getByTestId('readiness-wal_archive')).toHaveAttribute('data-ok', 'false')
+  // What is missing says where to put it right, and leads there.
+  await expect(card.getByTestId('readiness-live_starting_capital').getByRole('link')).toHaveAttribute('href', /^\/settings/)
   await expect(card.getByTestId('readiness-summary')).toContainText('checks pass')
 })
 
@@ -134,7 +135,9 @@ test('anyone else sees the section but no backups and no button, and the API ref
   await expect(page.getByTestId('backup-now')).toHaveCount(0)
   await expect(page.getByTestId('backups-postgres')).toHaveCount(0)
   await expect(page.getByTestId('key-custody')).toHaveCount(0)
-  await expect(page.getByTestId('readiness-card')).toHaveCount(0)
+  await page.goto('/system/go-live')
+  await expect(page.getByRole('heading', { name: 'Can the desk trade real money?' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Before the first live session' })).toHaveCount(0)
 
   for (const user of [E2E_USERS.pm, E2E_USERS.auditor]) {
     const token = await tokenFor(user)

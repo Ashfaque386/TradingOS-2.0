@@ -19,7 +19,8 @@ const securityHeaders = [
 // browser that kept a permanent one would go on using it after a rollback.
 const oldAddresses = JSON.parse(readFileSync(new URL('./lib/old-addresses.json', import.meta.url), 'utf8'))
 
-// Views of one stock, and the market pulse, that were tabs of /markets/analysis until 25 December 2026.
+// A tab, section or view that became a page of its own, or part of another: matched before the addresses
+// above, which would otherwise take the whole page's traffic.
 const oldTabs = JSON.parse(readFileSync(new URL('./lib/old-tabs.json', import.meta.url), 'utf8'))
 
 const nextConfig = {
@@ -37,8 +38,8 @@ const nextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
+      ...oldTabs.map(({ from, key, value, to }) => ({ source: from, has: [{ type: 'query', key, value }], destination: to, permanent: false })),
       ...oldAddresses.map(({ from, to }) => ({ source: from, destination: to, permanent: false })),
-      ...oldTabs.map(({ tab, to }) => ({ source: '/markets/analysis', has: [{ type: 'query', key: 'tab', value: tab }], destination: to, permanent: false })),
     ]
   },
   async headers() {

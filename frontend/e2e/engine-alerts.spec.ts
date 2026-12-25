@@ -1,40 +1,39 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, login, parseSeedOutput, runSeedScript } from './utils'
 
-// What the trading engine has needed a person for: the panel on System, the count in the top
+// What the trading engine has needed a person for: the panel at the top of Health, the count in the top
 // bar that leads to it, and Settings' line about which channels hear them. The episodes
 // are written by backend/scripts/seed_e2e_engine_alerts.py, as the broker check, the engine and
 // (before December 2026) Alertmanager would leave them; each run has its own symbol, and other specs may leave alerts of
 // their own, so nothing here counts alerts in total.
 
-test('System lists open and cleared alerts', async ({ page }) => {
+test('Health lists open and cleared alerts, under how many things need a person', async ({ page }) => {
   const { symbol, suffix } = parseSeedOutput(runSeedScript('seed_e2e_engine_alerts.py'))
 
   await login(page, E2E_USERS.pm)
   await page.goto('/system')
   const panel = page.getByRole('region', { name: 'Engine alerts' })
-  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('heading', { name: /^\d+ things? needs? you$/ })).toBeVisible()
 
   const stalled = panel.getByTestId('engine-alert').filter({ hasText: `The orchestrator's loop has stopped (${suffix})` })
   await expect(stalled).toHaveAttribute('data-state', 'open')
   await expect(stalled).toContainText('No tick for 3 minutes while the market is open.')
-  await expect(stalled).toContainText('Raised by: Prometheus')
-  await expect(stalled).toContainText(/Open for 1[23] min/)
-  await expect(stalled).toContainText('Sent to the channels')
+  await expect(stalled).toContainText('Raised by the old alert service')
+  await expect(stalled).toContainText(/open for 1[23] minutes/)
+  await expect(stalled).toContainText('sent to the alert channels')
 
-  const prometheus = panel.getByTestId('engine-alert').filter({ hasText: `arriving too old to act on (${suffix})` })
-  await expect(prometheus).toContainText('Raised by: Prometheus')
+  const late = panel.getByTestId('engine-alert').filter({ hasText: `arriving too old to act on (${suffix})` })
+  await expect(late).toContainText('Raised by the old alert service')
 
   // What has cleared stays in the panel, folded away.
-  const cleared = panel.locator('details.pt-engine-cleared')
+  const cleared = panel.locator('details.cleared-alerts')
   await cleared.locator('summary').click()
   const stop = cleared.getByTestId('engine-alert').filter({ hasText: `${symbol}: stop hit, trade closed` })
-  await expect(stop).toContainText('Raised by: Engine')
-  await expect(stop).toContainText('Happened at the time shown')
+  await expect(stop).toContainText('Raised by the desk')
+  await expect(stop).toContainText('it happened once')
   const refused = cleared.getByTestId('engine-alert').filter({ hasText: `e2e${suffix.toLowerCase()} rejected the stored credentials` })
-  await expect(refused).toContainText('Raised by: Broker check')
-  await expect(refused).toContainText('Cleared before it was sent')
-
+  await expect(refused).toContainText('Raised by the broker check')
+  await expect(refused).toContainText('cleared before it was sent')
 })
 
 test('the top bar counts open alerts from any page and leads to the panel', async ({ page }) => {

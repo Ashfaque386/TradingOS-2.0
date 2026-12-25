@@ -1,9 +1,9 @@
 import { Suspense } from 'react'
 import { Empty } from '@/components/ui/panel'
-import { DataPage } from '@/features/markets/data/data-page'
+import { DataPage } from '@/features/system/data/data-page'
 
 // Which view is open is in the address, read on the client; see next.config.mjs for the views that moved.
-export default function MarketDataPage() {
+export default function SystemDataPage() {
   return (
     <Suspense fallback={<Empty role="status">Loading…</Empty>}>
       <DataPage />

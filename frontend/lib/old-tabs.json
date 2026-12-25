@@ -1,6 +1,15 @@
 [
-  { "tab": "pulse", "to": "/markets/overview" },
-  { "tab": "technical", "to": "/markets/stock?view=indicators" },
-  { "tab": "chain", "to": "/markets/stock?view=options" },
-  { "tab": "fundamentals", "to": "/markets/stock?view=results" }
+  { "from": "/markets/analysis", "key": "tab", "value": "pulse", "to": "/markets/overview" },
+  { "from": "/markets/analysis", "key": "tab", "value": "technical", "to": "/markets/stock?view=indicators" },
+  { "from": "/markets/analysis", "key": "tab", "value": "chain", "to": "/markets/stock?view=options" },
+  { "from": "/markets/analysis", "key": "tab", "value": "fundamentals", "to": "/markets/stock?view=results" },
+  { "from": "/markets/analysis", "key": "tab", "value": "providers", "to": "/system" },
+  { "from": "/analysis", "key": "tab", "value": "pulse", "to": "/markets/overview" },
+  { "from": "/analysis", "key": "tab", "value": "technical", "to": "/markets/stock?view=indicators" },
+  { "from": "/analysis", "key": "tab", "value": "chain", "to": "/markets/stock?view=options" },
+  { "from": "/analysis", "key": "tab", "value": "fundamentals", "to": "/markets/stock?view=results" },
+  { "from": "/analysis", "key": "tab", "value": "providers", "to": "/system" },
+  { "from": "/settings", "key": "section", "value": "gateway", "to": "/agents/setup?view=config" },
+  { "from": "/settings", "key": "section", "value": "skills", "to": "/agents/setup" },
+  { "from": "/system", "key": "view", "value": "queue", "to": "/system/go-live" }
 ]

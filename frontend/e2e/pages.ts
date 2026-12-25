@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { DATA_TABS } from '../lib/analysis-view'
+import { DATA_TABS } from '../lib/data-view'
 import { NAV_TARGETS, sectionLabel, targetFor } from '../lib/nav'
 import { SECTION_IDS, sectionToUrl } from '../lib/settings-view'
 import { STOCK_TABS } from '../lib/stock-view'
@@ -11,6 +11,7 @@ import { parseSeedOutput, runSeedScript } from './utils'
 
 export const PAGES: readonly string[] = [
   ...NAV_TARGETS.map((target) => target.href),
+  '/agents/setup?view=config',
   ...SECTION_IDS.map((id) => sectionToUrl(id)).filter((address) => address !== '/settings'),
 ]
 
@@ -25,13 +26,26 @@ export function fillPages(): string[] {
   runSeedScript('seed_e2e_screener.py', [], SEED_ENV)
   return [
     ...STOCK_TABS.map((tab) => `/markets/stock?symbol=${tab === 'indicators' ? bars.symbol : 'E2EUPA'}&view=${tab}`),
-    ...DATA_TABS.slice(1).map((tab) => `/markets/analysis?tab=${tab}`),
+    ...DATA_TABS.slice(1).map((tab) => `/system/data?tab=${tab}`),
   ]
 }
 
 /** Takes the made-up stocks away again, so no later spec meets them. */
 export function emptyPages() {
   runSeedScript('seed_e2e_screener.py', ['--remove'], SEED_ENV)
+}
+
+/** From here on the desk says it is 11 AM in a session, whatever the hour: Today then marks the time on
+ * its day line, which a run in the evening or on a holiday would otherwise never look at. */
+export async function marketOpen(page: Page) {
+  await page.route('**/api/v1/orchestrator/status', async (route) => {
+    const answer = await route.fetch()
+    const status = (await answer.json()) as { now: string }
+    await route.fulfill({
+      response: answer,
+      json: { ...status, state: 'open', now: `${status.now.slice(0, 10)}T11:00:00+05:30`, session: { opens: '09:15', closes: '15:30', kind: 'regular' } },
+    })
+  })
 }
 
 export const THEMES = ['midnight', 'espresso', 'light', 'contrast'] as const

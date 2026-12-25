@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { E2E_USERS, api, login, parseSeedOutput, runSeedScript, tokenFor } from './utils'
 
-// The heavy lists are read a page at a time: the instrument master behind Markets > Data answers the
+// The heavy lists are read a page at a time: the instrument master behind System > Data answers the
 // rows of one page and how many there are in all. The rows are written directly: see
 // backend/scripts/seed_e2e_instruments.py.
 
@@ -9,7 +9,7 @@ test.describe('the instrument master', () => {
   test('the symbol list is the first page of the master with the total, and what is typed narrows it on the server', async ({ page }) => {
     const seeded = parseSeedOutput(runSeedScript('seed_e2e_instruments.py'))
     await login(page, E2E_USERS.pm)
-    await page.goto('/markets/analysis?tab=freshness')
+    await page.goto('/system/data?tab=freshness')
 
     await expect(page.getByText(/The first 50 of [\d,]+\./)).toBeVisible()
     await expect(page.locator('button[data-listed]')).toHaveCount(50)
@@ -29,7 +29,7 @@ test.describe('the instrument master', () => {
   test('a search is by any part of the symbol, in any case', async ({ page }) => {
     const seeded = parseSeedOutput(runSeedScript('seed_e2e_instruments.py'))
     await login(page, E2E_USERS.pm)
-    await page.goto('/markets/analysis?tab=freshness')
+    await page.goto('/system/data?tab=freshness')
 
     await page.getByLabel('Symbol').fill(`${seeded.equity_prefix.toLowerCase()}12`)
 

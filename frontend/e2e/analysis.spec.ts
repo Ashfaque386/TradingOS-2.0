@@ -1,7 +1,7 @@
 import { expect, test, type Route } from '@playwright/test'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
-// Markets > Data: the view tabs, and the connections saying what the broker said, not what the clock says.
+// System > Data's tabs, and the connections on System > Health saying what the broker said, not what the clock says.
 
 function respond(route: Route, body: unknown, status = 200) {
   const origin = route.request().headers()['origin'] ?? '*'
@@ -15,7 +15,7 @@ function respond(route: Route, body: unknown, status = 200) {
 
 test('the view tabs are a tab list: arrow keys move between them and open them', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/markets/analysis')
+  await page.goto('/system/data')
   const tabs = page.getByRole('tablist', { name: 'Data views' })
   await expect(tabs).toBeVisible()
 
@@ -30,9 +30,7 @@ test('the view tabs are a tab list: arrow keys move between them and open them',
 
 test('the connections list the brokers and the AI models', async ({ page }) => {
   await login(page, E2E_USERS.pm)
-  await page.goto('/markets/analysis')
-
-  await page.getByRole('tab', { name: 'Connections' }).click()
+  await page.goto('/system')
 
   await expect(page.getByRole('region', { name: 'AI models' }).getByRole('listitem').first()).toBeVisible()
   await expect(page.getByRole('region', { name: 'Brokers' })).toContainText('Orders can be sent')
@@ -50,21 +48,19 @@ test('a broker that refused its token is shown as refused, not as valid by the c
 
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, refused))
-  await page.goto('/markets/analysis')
-  await page.getByRole('tab', { name: 'Connections' }).click()
+  await page.goto('/system')
 
   const broker = page.getByRole('region', { name: 'Brokers' }).getByRole('listitem').filter({ hasText: new RegExp(name, 'i') })
   await expect(broker).toContainText('Refused the stored sign-in (HTTP 401), so live prices are not flowing.')
   await expect(broker).not.toContainText('Signed in')
 })
 
-test('a provider status that cannot be read says so, with a way to try again', async ({ page }) => {
+test('connections that cannot be read say so, with a way to try again', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.route('**/api/v1/broker-credentials', (route) => respond(route, { detail: 'down' }, 500))
-  await page.goto('/markets/analysis')
-  await page.getByRole('tab', { name: 'Connections' }).click()
+  await page.goto('/system')
 
-  const notice = page.getByRole('alert').filter({ hasText: 'Could not load the provider status' })
+  const notice = page.getByRole('alert').filter({ hasText: 'Could not load what the app is connected to' })
   await expect(notice).toBeVisible()
   await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible()
 })

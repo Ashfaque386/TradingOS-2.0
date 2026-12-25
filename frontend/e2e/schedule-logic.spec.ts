@@ -1,28 +1,34 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { entityLabel, entityOptions, isRoutineEvent, describeEvent } from '../lib/activity-feed'
-import { describeTrigger } from '../lib/schedule-format'
+import type { ScheduledJob } from '../lib/api'
+import { actionOptions, actionWords, actorWords, entityLabel, entityOptions, isRoutineEvent, newsworthy } from '../lib/activity-feed'
+import { describeTrigger, jobName, nextRun, secondsBetween, splitJobs, timeOfDay } from '../lib/schedule-format'
 
-// Mission Control's schedule and the activity feeds, after the 2026-11-21 review found the first
+// The schedule on the Health page and the activity feeds, after the 2026-11-21 review found the first
 // showing APScheduler's raw text and the second mostly sign-ins and webhooks under two spellings.
 
-test.describe('describeTrigger', () => {
+test.describe('when a job runs, in words', () => {
   test('an interval reads as how often', () => {
-    expect(describeTrigger('interval[0:00:03]')).toBe('every 3 s')
-    expect(describeTrigger('interval[0:01:00]')).toBe('every minute')
-    expect(describeTrigger('interval[0:05:00]')).toBe('every 5 min')
-    expect(describeTrigger('interval[0:10:00]')).toBe('every 10 min')
-    expect(describeTrigger('interval[1:00:00]')).toBe('every hour')
-    expect(describeTrigger('interval[6:00:00]')).toBe('every 6 h')
-    expect(describeTrigger('interval[1 day, 0:00:00]')).toBe('every day')
-    expect(describeTrigger('interval[0:01:30]')).toBe('every 90 s')
+    const words = (trigger: string) => describeTrigger(`interval[${trigger}]`)
+    expect(['0:00:03', '0:01:00', '0:05:00', '1:00:00', '6:00:00', '1 day, 0:00:00', '0:01:30'].map(words)).toEqual([
+      'Every 3 seconds', 'Every minute', 'Every 5 minutes', 'Every hour', 'Every 6 hours', 'Every day', 'Every 90 seconds',
+    ])
   })
 
-  test('a cron time reads in IST, with its days', () => {
-    expect(describeTrigger("cron[hour='7', minute='30']")).toBe('daily 07:30 IST')
-    expect(describeTrigger("cron[hour='22', minute='45']")).toBe('daily 22:45 IST')
-    expect(describeTrigger("cron[day_of_week='mon-fri', hour='8', minute='30']")).toBe('Mon–Fri 08:30 IST')
-    expect(describeTrigger("cron[day_of_week='mon', hour='7', minute='0']")).toBe('Mondays 07:00 IST')
-    expect(describeTrigger("cron[day_of_week='mon,wed', hour='9', minute='5']")).toBe('Mon, Wed 09:05 IST')
+  test('a time of day reads as a person says it, with its days', () => {
+    expect(describeTrigger("cron[hour='7', minute='30']")).toBe('Daily at 7:30 AM')
+    expect(describeTrigger("cron[hour='22', minute='45']")).toBe('Daily at 10:45 PM')
+    expect(describeTrigger("cron[hour='0', minute='5']")).toBe('Daily at 12:05 AM')
+    expect(describeTrigger("cron[hour='12']")).toBe('Daily at 12:00 PM')
+    expect(describeTrigger("cron[day_of_week='mon-fri', hour='8', minute='30']")).toBe('Monday to Friday at 8:30 AM')
+    expect(describeTrigger("cron[day_of_week='mon', hour='7', minute='0']")).toBe('Mondays at 7:00 AM')
+    expect(describeTrigger("cron[day_of_week='mon,wed', hour='9', minute='5']")).toBe('Monday and Wednesday at 9:05 AM')
+  })
+
+  test('one that runs by the minute or the second reads as how often', () => {
+    expect(describeTrigger("cron[minute='*/5']")).toBe('Every 5 minutes')
+    expect(describeTrigger("cron[second='5']")).toBe('Every minute')
   })
 
   test('anything it does not recognise is shown as sent', () => {
@@ -38,6 +44,43 @@ test.describe('describeTrigger', () => {
       expect(describeTrigger(raw)).toBe(raw)
     }
   })
+})
+
+test('what can be changed about a job: the time of one that has it, the gap of one that repeats', () => {
+  expect([timeOfDay("cron[day_of_week='mon-fri', hour='8', minute='5']"), timeOfDay("cron[minute='*/5']"), timeOfDay('interval[0:05:00]')]).toEqual(['08:05', null, null])
+  expect([secondsBetween('interval[0:05:00]'), secondsBetween("cron[minute='*/5']")]).toEqual([300, null])
+})
+
+test('when a job runs next, in India time', () => {
+  const now = new Date('2026-12-25T06:30:00Z') // 12:00 noon, a Friday
+  expect(['2026-12-25T06:30:20Z', '2026-12-25T06:42:00Z', '2026-12-25T12:30:00Z', '2026-12-25T18:35:00Z', '2026-12-28T02:00:00Z'].map((at) => nextRun(at, now))).toEqual([
+    'now', 'in 12 min', 'today, 6:00 PM', 'tomorrow, 12:05 AM', 'Mon 28 Dec, 7:30 AM',
+  ])
+  expect(nextRun(null, now)).toBe('Not planned')
+})
+
+test('jobs with a time of day come first, soonest first; the ones around the clock are listed apart', () => {
+  const job = (job_id: string, trigger: string, next_run_time: string | null = null) => ({ job_id, trigger, next_run_time }) as ScheduledJob
+  const { timed, always } = splitJobs([
+    job('postgres_backup', "cron[hour='18', minute='0']", '2026-12-25T12:30:00Z'),
+    job('orchestrator_tick', 'interval[0:00:15]'),
+    job('macro_refresh', "cron[hour='17', minute='0']", '2026-12-25T11:30:00Z'),
+    job('backup_copy', "cron[minute='*/5']"),
+    job('paused_one', "cron[hour='6', minute='0']"),
+  ])
+  expect(timed.map((j) => j.job_id)).toEqual(['macro_refresh', 'postgres_backup', 'paused_one'])
+  expect(always.map((j) => jobName(j.job_id))).toEqual(['Copy the backups off this machine', 'Run the trading desk'])
+  expect(jobName('some_new_job')).toBe('Some new job')
+})
+
+test('every job the backend schedules has a name in words', () => {
+  const walk = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(folder, e.name)) : e.name.endsWith('.py') ? [path.join(folder, e.name)] : []))
+  const ids = new Set(walk(path.resolve(__dirname, '../../backend/src')).flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/^[A-Z_]*JOB_ID = "([a-z0-9_]+)"/gm)].map((m) => m[1])))
+  ids.delete('broker_quote_recording') // two jobs, each with its time behind it
+  for (const id of ['broker_quote_recording_1030', 'broker_quote_recording_1550', 'notifications_broker_reconnect_0830', 'notifications_broker_reconnect_0900']) ids.add(id)
+  expect(ids.size).toBeGreaterThan(30)
+  const spelled = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ')
+  expect([...ids].filter((id) => jobName(id) === spelled(id))).toEqual([])
 })
 
 test.describe('activity feed labels', () => {
@@ -70,12 +113,30 @@ test.describe('activity feed labels', () => {
     expect(isRoutineEvent({ entity_type: 'user', action: 'auth.account_locked' })).toBe(false)
   })
 
-  test('a row names the entity in the console words', () => {
-    expect(
-      describeEvent({ actor: 'webhook:telegram', action: 'POST /api/v1/webhooks/telegram', entity_type: 'webhooks', entity_id: null }),
-    ).toBe('webhook:telegram · POST /api/v1/webhooks/telegram Webhooks')
-    expect(
-      describeEvent({ actor: 'startup', action: 'agent_gateway.config_applied', entity_type: 'agent_config_version', entity_id: '502' }),
-    ).toBe('startup · agent_gateway.config_applied Agent Gateway 502')
+  test('what was done reads in words, and one it does not know is spelled out', () => {
+    expect([
+      'PUT /api/v1/settings/operating-values/{key}', 'POST /api/v1/webhooks/telegram', 'operator_setting.changed',
+      'PATCH /api/v1/new-things/{id}', 'nse_lists.refreshed', 'something odd (raw)',
+    ].map(actionWords)).toEqual(['Changed a setting', 'Message from Telegram', 'Setting changed', 'Changed: new things', 'NSE lists refreshed', 'something odd (raw)'])
+    expect(['startup', 'broker_oauth:upstox', 'orchestrator', 'pm@example.com', '0b9f6a52-6f0e-4b55-9d0b-7f3a1c2d4e5f'].map(actorWords)).toEqual(['The app, starting', 'Upstox sign-in', 'The desk', 'pm@example.com', 'Someone signed in'])
+  })
+
+  test('the news leaves out sign-ins, and the request behind an event that says it better', () => {
+    const row = (id: string, action: string, at: string, entity_type = 'settings') => ({ id, actor: 'a', action, entity_type, entity_id: null, created_at: `2026-12-25T06:00:${at}Z` })
+    const events = [
+      row('login', 'POST /api/v1/auth/login', '00', 'auth'),
+      row('event', 'operator_setting.changed', '10.1'),
+      row('its-request', 'PUT /api/v1/settings/operating-values/{key}', '10.3'),
+      row('other-request', 'POST /api/v1/research/studies', '40'),
+    ]
+    expect(newsworthy(events).map((e) => e.id)).toEqual(['event', 'other-request'])
+  })
+
+  test('two actions that read the same are told apart in the filter', () => {
+    expect(actionOptions(['POST /api/v1/kill-switch/{mode}/check', 'POST /api/v1/kill-switch/{mode}/evaluate', 'POST /api/v1/admin/users'])).toEqual([
+      { value: 'POST /api/v1/admin/users', label: 'Added a person' },
+      { value: 'POST /api/v1/kill-switch/{mode}/check', label: 'Checked the kill switch (POST /api/v1/kill-switch/{mode}/check)' },
+      { value: 'POST /api/v1/kill-switch/{mode}/evaluate', label: 'Checked the kill switch (POST /api/v1/kill-switch/{mode}/evaluate)' },
+    ])
   })
 })

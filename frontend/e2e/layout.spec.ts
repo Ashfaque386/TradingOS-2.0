@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PAGES, emptyPages, fillPages } from './pages'
+import { PAGES, emptyPages, fillPages, marketOpen } from './pages'
 import { E2E_USERS, login } from './utils'
 
 // Every page lays out from a phone (390 px) to a wide screen (1920 px) without these faults. The themes
@@ -132,12 +132,15 @@ for (const size of WIDTHS) {
     await login(page, E2E_USERS.admin)
     const all: string[] = []
     await page.setViewportSize(size)
-    for (const path of [...PAGES, ...filled]) {
+    const look = async (path: string) => {
       await page.goto(path)
       await expect(page.locator('main, [role="main"]').first()).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(1_500) // let the page's own requests fill it
       all.push(...(await faults(page, `${size.width}px ${path}`)))
     }
+    for (const path of [...PAGES, ...filled]) await look(path)
+    await marketOpen(page)
+    await look('/')
     // One line per fault and place: a repeated row (a table of 50) shows once.
     expect([...new Set(all)]).toEqual([])
   })

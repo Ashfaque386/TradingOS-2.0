@@ -12,6 +12,7 @@ const PIPELINES: Record<string, string> = {
   history_backfill: 'Older history',
   history_gap_repair: 'Missing days filled in',
   fo_universe: 'F&O stock list',
+  macro_data: 'Economic figures',
 }
 
 /** What a download fetches, in words; one this list does not know keeps its own name, spaced out. */
@@ -20,10 +21,13 @@ export function pipelineLabel(pipeline: string): string {
   return PIPELINES[pipeline] ?? spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
-const SOURCES: Record<string, string> = { broker_market_data: 'Broker', local_filesystem: 'This computer', duckdb_catalog: 'This computer' }
+const SOURCES: Record<string, string> = { broker_market_data: 'Broker', local_filesystem: 'This computer', duckdb_catalog: 'This computer', 'mospi+rbi': 'MOSPI and RBI', 'NSE fo_mktlots.csv': 'NSE' }
 
 /** Where a run's data came from, in words. */
 export const sourceLabel = (source: string) => SOURCES[source] ?? source
+
+/** What went wrong, without the name the code gives the error. */
+export const plainError = (error: string) => error.replace(/^\w+(Error|Exception): (?=.)/, '')
 
 export type Light = 'green' | 'amber' | 'red' | 'gray'
 

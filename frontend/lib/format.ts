@@ -80,6 +80,24 @@ export function dayLong(iso: string | null | undefined): string {
   return p ? `${WEEKDAYS[p.weekday]}, ${p.d} ${MONTHS[p.m - 1]} ${p.y}` : '—'
 }
 
+/** `12 Nov to 24 Dec 2026`: a stretch of days, or the one day when both ends are the same. */
+export function daySpan(first: string | null | undefined, last: string | null | undefined): string {
+  const a = first ? parts(first) : null
+  const b = last ? parts(last) : null
+  if (!a || !b) return dayShort(first ?? last)
+  if (a.y === b.y && a.m === b.m && a.d === b.d) return dayShort(last)
+  return `${a.y === b.y ? dayMonth(first) : dayShort(first)} to ${dayShort(last)}`
+}
+
+/** Words the server wrote, with its days and minus signs as the rest of the app writes them:
+ * `2026-11-12` is 12 Nov 2026, `₹-304` is −₹304 and `-0.04R` is −0.04R. */
+export function plainly(text: string): string {
+  return text
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => (parts(day) ? dayShort(day) : day))
+    .replace(/₹-(?=\d)/g, `${MINUS}₹`)
+    .replace(/(^|[\s(])-(?=\d)/g, `$1${MINUS}`)
+}
+
 /** `December 2026`. */
 export function monthLong(iso: string): string {
   const p = parts(`${iso.slice(0, 7)}-01`)

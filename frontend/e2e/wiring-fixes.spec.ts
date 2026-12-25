@@ -5,7 +5,7 @@ import { E2E_USERS, login, API_BASE_URL, tokenFor } from './utils'
 // Defects found by the backend/frontend wiring audit (docs/gap-analysis-2026-10-30.md, section 0), each
 // of which showed the operator something untrue or nothing at all:
 //
-//  - Chat's Export was a plain link to a route that needs a Bearer token, so it opened a 401 page.
+//  - Chat's export was a plain link to a route that needs a Bearer token, so it opened a 401 page.
 //  - The market pulse (now on Markets > Overview) said "Loading..." forever when the server answered with its reason (503).
 //  - Today said the kill switch was armed when it had not been able to read it.
 
@@ -14,7 +14,7 @@ async function adminToken(): Promise<string> {
   return tokenFor(E2E_USERS.admin)
 }
 
-test('Chat export downloads the conversation instead of opening a 401 page', async ({ page }) => {
+test('a copy of a chat is downloaded instead of opening a 401 page', async ({ page }) => {
   const token = await adminToken()
   const title = `E2E export ${Date.now()}`
   const created = await fetch(`${API_BASE_URL}/api/v1/chat/sessions`, {
@@ -29,10 +29,8 @@ test('Chat export downloads the conversation instead of opening a 401 page', asy
     await page.goto('/agents/chat')
     await page.getByText(title).first().click()
 
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Export', exact: true }).click(),
-    ])
+    await page.getByRole('button', { name: 'Save a copy' }).click()
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'As a document' }).click()])
 
     expect(download.suggestedFilename()).toBe(`chat_${id}.md`)
   } finally {

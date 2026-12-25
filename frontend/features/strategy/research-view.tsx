@@ -1,9 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { PageHeader } from '@/components/ui/page-header'
 import { useAuth } from '@/components/shell/auth-provider'
 import { ErrorNotice } from '@/components/ui/error-notice'
+import { Stat, Stats, Swing } from '@/components/ui/figures'
+import { PageHeader } from '@/components/ui/page-header'
+import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import {
   type ResearchProposal,
   type ResearchScore,
@@ -14,36 +16,13 @@ import {
   startResearchStudy,
 } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
+import { daySpan, many, momentShort, plainly, profit, results, tone } from '@/lib/format'
 import { can } from '@/lib/permissions'
+import { FEW_TRADES, costWords, rankedVariants, settingName, settingValue, studyHeadline, studyReason, variantWords } from '@/lib/research'
 import { usePolling } from '@/lib/use-polling'
 
-const SETTING_WORDS: Record<string, string> = {
-  orchestrator_target_r: 'Target, in R',
-  orchestrator_stop_buffer_atr: 'Stop buffer, in ATR',
-  orchestrator_min_edge: 'Minimum edge, in points',
-  orchestrator_min_expected_r: 'Least expected R after costs',
-  orchestrator_max_cost_r: 'Most costs, in R',
-}
-
-/** A setting's value as a person reads it: an unset cost guard is off. */
-function shown(v: unknown): string {
-  return v === null || v === undefined ? 'off' : String(v)
-}
-
-function r(x: number | null | undefined): string {
-  return x === null || x === undefined ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(2)}R`
-}
-
-function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—'
-}
-
-function tone(x: number | null | undefined): string {
-  return x === null || x === undefined || x === 0 ? '' : x > 0 ? 'up' : 'down'
-}
-
-// The off-day research: what each study tried, what it found on days it never saw, and the changes
-// it proposes. A proposal changes nothing until a person approves it.
+// The off-day research: what each study came to, everything it tried, how that held up on days it never
+// saw, and the changes it proposes. A proposal changes nothing until a person approves it.
 export function ResearchView() {
   const { role } = useAuth()
   const mayStart = can(role, 'POST /api/v1/research/studies')
@@ -51,11 +30,12 @@ export function ResearchView() {
   const studies = usePolling(getResearchStudies, { intervalMs: 15_000 })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<ResearchProposal | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
 
   const list = studies.data ?? []
-  const latest = list.find((s) => s.status !== 'running' || list.length === 1) ?? list[0]
   const running = list.find((s) => s.status === 'running')
+  const latest = list.find((s) => s.status !== 'running') ?? list[0]
+  const shown = list.find((s) => s.id === picked) ?? latest
   const pending = list.flatMap((s) => s.proposals).filter((p) => p.status === 'pending')
 
   async function act(key: string, run: () => Promise<unknown>, failed: string) {
@@ -68,141 +48,214 @@ export function ResearchView() {
       setError(messageOf(err, failed))
     } finally {
       setBusy(null)
-      setConfirming(null)
     }
   }
 
   return (
-    <div className="journal research">
+    <div className="view">
       <PageHeader
-        title="Playbook research"
+        title="Research"
         actions={mayStart && (
-          <button type="button" className="today-button today-button-primary" disabled={busy !== null || Boolean(running)} onClick={() => void act('start', () => startResearchStudy(30), 'Could not start a study.')}>
+          <button type="button" className="btn" disabled={busy !== null || Boolean(running)} onClick={() => void act('start', () => startResearchStudy(30), 'Could not start a study.')}>
             {running ? 'A study is running…' : 'Run a study now'}
           </button>
         )}
       >
-        On days without a session, and after 7 PM on those with one, the playbooks are played again on the last 30 recorded days: with the current settings, and with one setting changed at a time. A change is proposed only when it did better on days it never saw. Nothing changes until you approve it.
+        The playbooks played again over the last 30 recorded days, as they are set and with one setting changed at a time. It runs every evening. Nothing changes until you approve it.
       </PageHeader>
       {error && <ErrorNotice message={error} />}
       {studies.error && <ErrorNotice message={`The studies are not loading: ${studies.error}`} onRetry={() => void studies.refresh()} />}
 
       {pending.length > 0 && (
-        <section aria-labelledby="proposals-title">
-          <h2 id="proposals-title">Waiting for you</h2>
-          <ul className="research-proposals">
-            {pending.map((p) => (
-              <li key={p.id}>
-                <h3>{SETTING_WORDS[p.key] ?? p.key}: {shown(p.current)} → <b>{shown(p.proposed)}</b></h3>
-                <p>{p.reason}</p>
-                {mayDecide ? (
-                  confirming?.id === p.id ? (
-                    <div className="research-confirm" role="group" aria-label="Confirm the change">
-                      <span>This changes {SETTING_WORDS[p.key] ?? p.key} from {shown(p.current)} to {shown(p.proposed)} now, for the playbooks&apos; next trades.</span>
-                      <button type="button" className="today-button today-button-primary" disabled={busy !== null} onClick={() => void act(p.id, () => approveResearchProposal(p.id), 'Could not approve it.')}>Approve the change</button>
-                      <button type="button" className="today-button" onClick={() => setConfirming(null)}>Cancel</button>
-                    </div>
-                  ) : (
-                    <div className="research-actions">
-                      <button type="button" className="today-button today-button-primary" disabled={busy !== null} onClick={() => setConfirming(p)}>Approve…</button>
-                      <button type="button" className="today-button" disabled={busy !== null} onClick={() => void act(p.id, () => rejectResearchProposal(p.id), 'Could not reject it.')}>Reject</button>
-                    </div>
-                  )
-                ) : (
-                  <p className="today-sub">An administrator or a portfolio manager approves or rejects it.</p>
-                )}
-              </li>
-            ))}
+        <Panel title="Waiting for you" className="panel-asks" note="Each did better than the current settings on days it never saw.">
+          <ul className="proposals">
+            {pending.map((p) => <Proposal key={p.id} proposal={p} mayDecide={mayDecide} busy={busy !== null} act={act} />)}
           </ul>
-        </section>
+        </Panel>
       )}
-
-      {running && running.id !== latest?.id && <p className="chatter-empty">A study started {when(running.started_at)} is running; it takes about a minute a day studied.</p>}
+      {running && running.id !== shown?.id && <p className="note" role="status">A study started {momentShort(running.started_at)} is running. It takes about a minute for each day studied.</p>}
 
       {!studies.data ? (
-        <p className="chatter-empty">Loading…</p>
-      ) : !latest ? (
-        <p className="chatter-empty">No study yet. The first runs on its own tonight after 7 PM{mayStart ? ', or now with “Run a study now”' : ''}.</p>
+        !studies.error && <Empty role="status">Loading…</Empty>
+      ) : !shown ? (
+        <Panel title="No study yet"><Empty>No study yet. The first runs on its own tonight after 7 PM{mayStart ? ', or now with “Run a study now”' : ''}.</Empty></Panel>
       ) : (
-        <StudyView study={latest} />
+        <Study key={shown.id} study={shown} latest={shown.id === latest?.id} onLatest={() => setPicked(null)} />
       )}
 
       {list.length > 1 && (
-        <section aria-labelledby="history-title">
-          <h2 id="history-title">Earlier studies</h2>
-          <table className="journal-table">
-            <thead><tr><th scope="col">Started</th><th scope="col">Days</th><th scope="col">Result</th></tr></thead>
-            <tbody>
-              {list.filter((s) => s.id !== latest?.id).map((s) => (
-                <tr key={s.id}>
-                  <th scope="row">{when(s.started_at)}</th>
-                  <td>{s.days || '—'}</td>
-                  <td className="research-verdict">{s.status === 'failed' ? `Failed: ${s.error}` : s.status === 'running' ? 'Running' : (s.results.verdict ?? '')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <Panel title="Every study" note="Pick one to read it above.">
+          <ScrollBox label="Every study">
+            <table className="data-table study-table">
+              <thead><tr><th scope="col">Started</th><th scope="col" className="num">Days</th><th scope="col">What it came to</th></tr></thead>
+              <tbody>
+                {list.map((s) => (
+                  <tr key={s.id} className="row-pick" data-picked={s.id === shown?.id || undefined} onClick={() => setPicked(s.id)}>
+                    <th scope="row"><button type="button" aria-pressed={s.id === shown?.id} onClick={(e) => { e.stopPropagation(); setPicked(s.id) }}>{momentShort(s.started_at)}</button></th>
+                    <td className="num">{s.days || '—'}</td>
+                    <td>{s.status === 'failed' ? `Failed: ${s.error}` : s.status === 'running' ? 'Running' : studyHeadline(s)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ScrollBox>
+        </Panel>
       )}
     </div>
   )
 }
 
-function StudyView({ study }: { study: ResearchStudy }) {
-  if (study.status === 'running') return <p className="chatter-empty">The study started {when(study.started_at)} is running; it takes about a minute a day studied.</p>
-  if (study.status === 'failed') return <ErrorNotice message={`The study of ${when(study.started_at)} failed: ${study.error}`} />
-  const overall = study.results.overall ?? {}
-  const wf = study.results.walk_forward
+function Proposal({ proposal: p, mayDecide, busy, act }: {
+  proposal: ResearchProposal
+  mayDecide: boolean
+  busy: boolean
+  act: (key: string, run: () => Promise<unknown>, failed: string) => Promise<void>
+}) {
+  const [sure, setSure] = useState(false)
+  const name = settingName(p.key)
+  return (
+    <li>
+      <h3>{name}: {settingValue(p.current)} to {settingValue(p.proposed)}</h3>
+      <p>{plainly(p.reason)}</p>
+      {!mayDecide ? (
+        <p className="note">An administrator or a portfolio manager approves or rejects it.</p>
+      ) : sure ? (
+        <div className="panel-actions" role="group" aria-label="Confirm the change">
+          <span>This changes {name} from {settingValue(p.current)} to {settingValue(p.proposed)} now, for the playbooks&apos; next trades.</span>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(p.id, () => approveResearchProposal(p.id), 'Could not approve it.').then(() => setSure(false))}>Approve the change</button>
+          <button type="button" className="btn" onClick={() => setSure(false)}>Cancel</button>
+        </div>
+      ) : (
+        <div className="panel-actions">
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setSure(true)}>Approve…</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void act(p.id, () => rejectResearchProposal(p.id), 'Could not reject it.')}>Reject</button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function Study({ study, latest, onLatest }: { study: ResearchStudy; latest: boolean; onLatest: () => void }) {
+  if (study.status === 'running') return <Panel title="A study is running"><Empty role="status">It started {momentShort(study.started_at)} and takes about a minute for each day studied.</Empty></Panel>
+  if (study.status === 'failed') return <ErrorNotice message={`The study of ${momentShort(study.started_at)} failed: ${study.error}`} />
+  const { overall = {}, walk_forward: walk, setups, verdict } = study.results
+  const now = overall.current
+  const tried = Math.max(0, Object.keys(overall).length - 1)
   return (
     <>
-      <section aria-labelledby="study-title">
-        <h2 id="study-title">Latest study, {study.first_day} to {study.last_day}</h2>
-        <div className="journal-reports"><div>{study.report.split('\n').map((line, i) => <p key={i}>{line}</p>)}</div></div>
-      </section>
-      <div className="journal-grid">
-        <section aria-labelledby="variants-title">
-          <h2 id="variants-title">Every day studied</h2>
-          <ScoreTable rows={Object.entries(overall)} />
-        </section>
-        {wf && (
-          <section aria-labelledby="wf-title">
-            <h2 id="wf-title">Walk-forward</h2>
-            <p className="today-sub">Each part: the variant with the best average R on the days before it, judged on that part, beside the current settings.</p>
-            <table className="journal-table">
-              <thead><tr><th scope="col">Days judged</th><th scope="col">Picked</th><th scope="col">Its R</th><th scope="col">Current R</th></tr></thead>
-              <tbody>
-                {wf.steps.map((s) => (
-                  <tr key={s.part}>
-                    <th scope="row">{s.test[0].slice(5)} to {s.test[1].slice(5)}</th>
-                    <td>{s.picked}</td>
-                    <td className={tone(s.picked_out_of_sample.avg_r)}>{r(s.picked_out_of_sample.avg_r)} <small>({s.picked_out_of_sample.trades})</small></td>
-                    <td className={tone(s.current_out_of_sample.avg_r)}>{r(s.current_out_of_sample.avg_r)} <small>({s.current_out_of_sample.trades})</small></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+      <Panel
+        title={studyHeadline(study)}
+        note={`${latest ? 'The latest study' : `The study of ${momentShort(study.started_at)}`}: ${daySpan(study.first_day, study.last_day)}, ${many(study.days, 'day')}${setups ? `, ${many(setups, 'setup')}` : ''}, ${many(tried, 'change')} tried.`}
+        actions={!latest && <button type="button" className="btn btn-small" onClick={onLatest}>Back to the latest</button>}
+        className="study"
+      >
+        {verdict && <p>{studyReason(verdict)}</p>}
+        {now && (
+          <Stats label="The current settings over those days">
+            <Stat lead label="a trade, with the current settings" tone={tone(now.avg_r)}>{results(now.avg_r)}</Stat>
+            <Stat label="after costs" tone={tone(now.net)}>{profit(now.net)}</Stat>
+            <Stat label={`won (${now.won} of ${now.trades})`}>{now.trades ? `${Math.round((now.won / now.trades) * 100)}%` : '—'}</Stat>
+          </Stats>
         )}
+      </Panel>
+
+      <div className="cols">
+        <Variants overall={overall} />
+        <div className="stack">
+          {now && <WhereItGoes score={now} />}
+          {walk && (
+            <Panel title="On days it had not seen" note="The change that did best up to a date, judged on the days after it, beside the current settings.">
+              <div className="table-wrap" role="region" aria-label="On days it had not seen, scrolls sideways" tabIndex={0}>
+                <table className="data-table">
+                  <thead><tr><th scope="col">Days judged</th><th scope="col" className="num">Its result</th><th scope="col" className="num">Current</th></tr></thead>
+                  <tbody>
+                    {walk.steps.map((s) => (
+                      <tr key={s.part}>
+                        <th scope="row">{daySpan(s.test[0], s.test[1])}<small className="cell-note">{variantWords(s.picked)}</small></th>
+                        <Judged score={s.picked_out_of_sample} />
+                        <Judged score={s.current_out_of_sample} />
+                      </tr>
+                    ))}
+                    <tr>
+                      <th scope="row">All of them</th>
+                      <Judged score={walk.picked_out_of_sample} />
+                      <Judged score={walk.current_out_of_sample} />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          )}
+        </div>
       </div>
+
+      {study.report && (
+        <details className="panel fold">
+          <summary>The study as it was written</summary>
+          <div className="study-report">{study.report.split('\n').map((line, i) => <p key={i}>{plainly(line)}</p>)}</div>
+        </details>
+      )}
     </>
   )
 }
 
-function ScoreTable({ rows }: { rows: [string, ResearchScore][] }) {
+function Judged({ score }: { score: ResearchScore }) {
+  return <td className={`num ${tone(score.avg_r)}`}><b>{results(score.avg_r)}</b><small className="cell-note">{many(score.trades, 'trade')}</small></td>
+}
+
+function Variants({ overall }: { overall: Record<string, ResearchScore> }) {
+  const rows = rankedVariants(overall)
+  const widest = Math.max(...rows.map((r) => Math.abs(r.score.avg_r ?? 0)), 0.01)
   return (
-    <table className="journal-table">
-      <thead><tr><th scope="col">Settings</th><th scope="col">Trades</th><th scope="col">Won</th><th scope="col">Average R</th><th scope="col">Net</th></tr></thead>
-      <tbody>
-        {rows.map(([name, s]) => (
-          <tr key={name}>
-            <th scope="row">{name}</th>
-            <td>{s.trades}</td>
-            <td>{s.won}</td>
-            <td className={tone(s.avg_r)}>{r(s.avg_r)}</td>
-            <td className={tone(s.net)}>₹{Math.round(s.net).toLocaleString('en-IN')}</td>
-          </tr>
+    <Panel title="Every change tried" note={`Average result of a trade after costs, best first. Under ${FEW_TRADES} trades says little.`}>
+      <ScrollBox label="Every change tried" tall>
+        <table className="data-table variant-table">
+          <thead>
+            <tr>
+              <th scope="col">Settings</th>
+              <th scope="col" className="wide-only" aria-hidden="true" />
+              <th scope="col" className="num">Average</th>
+              <th scope="col" className="num">Trades</th>
+              <th scope="col" className="num wide-only">Won</th>
+              <th scope="col" className="num wide-only">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ name, score, current, few }) => (
+              <tr key={name} data-current={current || undefined} data-few={(few && !current) || undefined}>
+                <th scope="row">{variantWords(name)}</th>
+                <td className="wide-only" aria-hidden="true"><Swing value={score.avg_r} widest={widest} /></td>
+                <td className={`num ${tone(score.avg_r)}`}><b>{results(score.avg_r)}</b></td>
+                <td className="num">{score.trades}</td>
+                <td className="num wide-only">{score.won}</td>
+                <td className={`num wide-only ${tone(score.net)}`}>{profit(score.net)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollBox>
+    </Panel>
+  )
+}
+
+/** The average trade with the current settings, before its costs, the costs, and what is left. */
+function WhereItGoes({ score }: { score: ResearchScore }) {
+  const words = costWords(score)
+  if (!words) return null
+  const cost = -(score.cost_r ?? 0)
+  const parts = [
+    { name: 'Before costs', value: score.gross_r ?? 0 },
+    { name: 'Costs', value: cost },
+    { name: 'After costs', value: score.avg_r ?? 0 },
+  ]
+  const widest = Math.max(...parts.map((p) => Math.abs(p.value)), 0.01)
+  return (
+    <Panel title="Where the average trade goes" note={words}>
+      <ul className="goes">
+        {parts.map((p) => (
+          <li key={p.name}><span>{p.name}</span><Swing value={p.value} widest={widest} /><b className={tone(p.value)}>{results(p.value)}</b></li>
         ))}
-      </tbody>
-    </table>
+      </ul>
+    </Panel>
   )
 }

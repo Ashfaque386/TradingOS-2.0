@@ -1,0 +1,318 @@
+/* Strategy: the playbooks, the off-day research, and backtests. */
+
+@layer components {
+  /* ---- three things side by side ---- */
+  .trio {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  @media (min-width: 1000px) {
+    .trio {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* ---- one playbook ---- */
+  .playbook {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .playbook > .panel-head {
+    margin-bottom: 0;
+  }
+  .playbook > p {
+    max-width: 60ch;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .playbook > p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .playbook-record {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: auto;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--line);
+  }
+  .playbook-record dt {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .playbook-record dd {
+    display: grid;
+    font-size: var(--t2);
+  }
+  .playbook-record b {
+    font-size: var(--t5);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+  .playbook-record span {
+    color: var(--ink-2);
+  }
+  .playbook-rules {
+    display: grid;
+    gap: 1rem;
+  }
+  .playbook-rules > .panel-head {
+    margin-bottom: 0;
+  }
+  .playbook-rules h3 {
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: var(--t3);
+  }
+
+  /* ---- the sketch of a setup ---- */
+  .sketch {
+    display: block;
+    width: 100%;
+    max-width: 26rem;
+    height: auto;
+    border-radius: var(--rs);
+    background: var(--page);
+  }
+  .sketch text {
+    fill: var(--ink-2);
+    font-size: 14px;
+  }
+  .sketch-zone {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-opacity: 0.55;
+  }
+  .sketch-level {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+  .sketch-candle line {
+    stroke: var(--ink-3);
+  }
+  .sketch-candle rect {
+    fill: var(--ink-3);
+    stroke: var(--ink-3);
+  }
+  .sketch-candle[data-rose] rect {
+    fill: var(--page);
+  }
+  .sketch-pick rect,
+  .sketch-pick[data-rose] rect {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+  .sketch-pick line {
+    stroke: var(--accent);
+  }
+  :is(.sketch-target, .sketch-entry, .sketch-stop) line {
+    stroke-dasharray: 4 4;
+    stroke-width: 1.25;
+  }
+  .sketch .sketch-target line {
+    stroke: var(--up);
+  }
+  .sketch .sketch-target text {
+    fill: var(--up);
+  }
+  .sketch .sketch-entry line {
+    stroke: var(--ink-2);
+  }
+  .sketch .sketch-entry text {
+    fill: var(--ink);
+    font-weight: 600;
+  }
+  .sketch .sketch-stop line {
+    stroke: var(--down);
+  }
+  .sketch .sketch-stop text {
+    fill: var(--down);
+  }
+
+  /* ---- steps taken in order ---- */
+  .step-list {
+    display: grid;
+    counter-reset: step;
+  }
+  .step-list li {
+    position: relative;
+    padding: 0 0 1.25rem 2.75rem;
+    counter-increment: step;
+  }
+  .step-list li:last-child {
+    padding-bottom: 0;
+  }
+  .step-list li::before {
+    content: counter(step);
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: var(--t2);
+    font-weight: 700;
+  }
+  .step-list li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 2rem;
+    bottom: 0.25rem;
+    left: 0.8125rem;
+    width: 2px;
+    background: var(--line);
+  }
+  .step-list b {
+    font-weight: 650;
+    line-height: 1.75rem;
+  }
+  .step-list p {
+    max-width: 72ch;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+
+  /* ---- a study ---- */
+  .study {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .study > .panel-head {
+    margin-bottom: 0;
+  }
+  .study > p {
+    max-width: 85ch;
+  }
+  .proposals {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .proposals li + li {
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+  .proposals h3 {
+    font-size: var(--t4);
+  }
+  .proposals p {
+    max-width: 85ch;
+    margin: 0.25rem 0 0.75rem;
+    color: var(--ink-2);
+  }
+  .variant-table td.up,
+  .data-table td.up {
+    color: var(--up);
+  }
+  .variant-table td.down,
+  .data-table td.down {
+    color: var(--down);
+  }
+  .variant-table .swing {
+    min-width: 8rem;
+  }
+  .variant-table [data-current] > * {
+    background: var(--accent-soft);
+  }
+  .variant-table [data-current] > :first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+    padding-left: 0.75rem;
+  }
+  .variant-table [data-few] > :is(th, td) {
+    color: var(--ink-2);
+    font-weight: 400;
+  }
+  .variant-table [data-few] b {
+    font-weight: 500;
+  }
+  .goes {
+    display: grid;
+    gap: 0.7rem;
+  }
+  .goes li {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .goes li:last-child {
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--line);
+  }
+  .goes span:first-child {
+    color: var(--ink-2);
+  }
+  .goes b {
+    text-align: right;
+  }
+  .study-table th button {
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .study-report {
+    display: grid;
+    gap: 0.35rem;
+    margin-top: 1rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .study-report p {
+    max-width: 100ch;
+  }
+
+  /* ---- a part that opens when asked ---- */
+  .fold > summary {
+    width: fit-content;
+    font-size: var(--t4);
+    font-weight: 650;
+  }
+
+  /* ---- a new backtest ---- */
+  .backtest-form {
+    display: grid;
+    gap: 1rem;
+  }
+  .backtest-form .btn {
+    justify-self: start;
+  }
+  .field-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.75rem 1rem;
+  }
+  .field-pair label {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .field-pair .field-box {
+    width: 100%;
+  }
+  .backtest-form fieldset {
+    display: grid;
+    gap: 0.4rem;
+  }
+  .backtest-form legend {
+    margin-bottom: 0.4rem;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .backtest-form fieldset label {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .backtest-form [type='checkbox'] {
+    width: 1rem;
+    height: 1rem;
+  }
+}

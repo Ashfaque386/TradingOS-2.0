@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { E2E_USERS, api, login, tokenFor } from './utils'
 
 // Gap G28 in the console: Settings > Macro calendar (an administrator adds an upcoming date, which
-// Markets > Data then shows, and removes it), and a stock's Results saying
+// System > Data then shows, and removes it), and a stock's Results saying
 // plainly that nothing has been fetched (this test backend never calls NSE, MOSPI or RBI).
 // Everything added here is removed afterwards.
 
@@ -23,7 +23,7 @@ function inDays(days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-test('an administrator adds an upcoming macro date, Markets > Data shows it, and it is removed', async ({ page }) => {
+test('an administrator adds an upcoming macro date, System > Data shows it, and it is removed', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await page.goto('/settings?section=macro')
 
@@ -38,7 +38,7 @@ test('an administrator adds an upcoming macro date, Markets > Data shows it, and
   await expect(section.getByRole('table', { name: 'Upcoming macro dates' })).toContainText(TITLE)
   await page.screenshot({ path: 'test-results/macro-calendar.png', fullPage: true })
 
-  await page.goto('/markets/analysis?tab=macro')
+  await page.goto('/system/data?tab=macro')
   const tab = page.getByTestId('macro-tab')
   await expect(tab.getByRole('table', { name: 'Upcoming macro dates' })).toContainText(TITLE)
   await expect(tab).toContainText(`Settings (${E2E_USERS.admin.email})`)

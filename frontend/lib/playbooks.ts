@@ -1,6 +1,8 @@
 // The orchestrator's playbooks in words (backend/src/orchestrator/playbooks.py): what each looks
 // for, where its stop goes, and the steps every one goes through before a trade.
 
+import { rupees } from './format'
+
 export interface PlaybookRules { id: 'orb' | 'ob_retest' | 'sweep_reversal'; name: string; looksFor: string; stop: string }
 
 export const PLAYBOOK_RULES: PlaybookRules[] = [
@@ -24,20 +26,21 @@ export const PLAYBOOK_RULES: PlaybookRules[] = [
   },
 ]
 
-export const STEPS = [
-  'An exit plan: the stop above, a target at the set number of R, out by 3:10 PM.',
-  'The odds: the rest of the day replayed 4,000 times from the stock’s own recent sessions; a trade leaning toward its stop beyond the minimum edge is skipped, and, when set, one whose average R after costs is under the least expected R.',
-  'The size: the most a trade may lose, costs included, decides it; the largest position caps it. When set, a trade whose round-trip costs take more of its risk than the most costs, in R, is skipped.',
-  'The day’s risk budget: the day’s loss and trades, the entry window, shorts, NSE’s F&O ban list and results days.',
-  'The risk gate: the kill switch first, compliance, the naked-options scan, and how closely the stock follows NIFTY.',
+export const STEPS: { name: string; what: string }[] = [
+  { name: 'An exit plan', what: 'The playbook’s stop, a target at the set number of R, and out by 3:10 PM whatever happens.' },
+  { name: 'The odds', what: 'The rest of the day is replayed 4,000 times from the stock’s own recent sessions. A trade that leans toward its stop by more than the minimum edge is skipped, and so is one expected to make less than the least expected R after costs, when that is set.' },
+  { name: 'The size', what: 'The most a trade may lose, costs included, decides it, and the largest position caps it. A trade whose costs would take too much of its risk is skipped, when that is set.' },
+  { name: 'The day’s risk budget', what: 'The loss and the trades of the day so far, the hours new trades are allowed, shorts, NSE’s F&O ban list and results days.' },
+  { name: 'The risk gate', what: 'The kill switch first, then compliance, the scan for uncovered options, and how closely the stock follows NIFTY.' },
 ]
 
-/** One setting's value in words, from the operating values or the risk limits. */
+/** One setting's value in words, from the operating values or the risk limits: `₹2,500`, `10%`, `Dry run`. */
 export function valueWords(value: unknown, unit: string | null | undefined): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'number') {
-    if (unit === '₹') return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+    if (unit === '₹') return rupees(value)
     return `${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${unit ? ` ${unit}`.replace(' %', '%') : ''}`
   }
-  return String(value).replace('_', ' ')
+  const words = String(value).replaceAll('_', ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }

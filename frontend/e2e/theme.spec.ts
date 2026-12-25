@@ -99,9 +99,16 @@ test('an address from before the pages moved opens the page it became, with what
     ['/screener/chart?symbol=RELIANCE', '/markets/stock?symbol=RELIANCE'],
     ['/investor-reports', '/trades/reports'],
     ['/mission-control', '/system'],
-    ['/analysis?tab=holidays&year=2026', '/markets/analysis?tab=holidays&year=2026'],
+    ['/analysis?tab=holidays&year=2026', '/system/data?tab=holidays&year=2026'],
+    ['/markets/analysis?tab=freshness&symbol=INFY', '/system/data?tab=freshness&symbol=INFY'],
   ]) {
     await page.goto(from)
     await expect(page).toHaveURL(to)
   }
+
+  // Two sections of Settings became pages of Agents.
+  await page.goto('/settings?section=gateway')
+  await expect(page.getByRole('region', { name: 'Earlier versions' })).toBeVisible()
+  await page.goto('/settings?section=skills')
+  await expect(page).toHaveURL(/\/agents\/setup/)
 })

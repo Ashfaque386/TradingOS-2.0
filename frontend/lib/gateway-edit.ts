@@ -30,11 +30,32 @@ export function skillsAfter(held: string[], skill: string, grant: boolean): stri
   return grant ? [...without, skill] : without
 }
 
+const SKILL_NAMES: Record<string, string> = {
+  'fundamentals-read': 'Company results',
+  'macro-calendar-read': 'Economic calendar',
+  'market-data-read': 'Latest price',
+  'notification-send': 'Send a message',
+  'option-chain-read': 'Option chain',
+  'portfolio-status-read': 'Positions and cash',
+  'valuation-read': 'Valuation',
+}
+
+/** A skill as a person would call it; one without a name here is its id in words. */
+export function skillName(id: string): string {
+  const words = id.replace(/-/g, ' ')
+  return SKILL_NAMES[id] ?? words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** The server's own sentence with each skill's code replaced by its name. */
+export function withSkillNames(text: string): string {
+  return Object.entries(SKILL_NAMES).reduce((words, [id, name]) => words.replaceAll(id, name), text)
+}
+
 /** What to tell a person about a skill beside its name. */
 export function skillTags(entry: SkillCatalogEntry): string[] {
   const tags: string[] = []
-  if (!entry.working) tags.push('placeholder')
-  if (entry.effect === 'action') tags.push('sends messages')
+  if (!entry.working) tags.push('Placeholder')
+  if (entry.effect === 'action') tags.push('Sends messages')
   return tags
 }
 
@@ -83,7 +104,32 @@ export function versionSourceWords(source: string): string {
     const kind = source.slice(0, at)
     const who = source.slice(at + 1)
     if (kind === 'api') return `saved by ${who}`
-    if (kind === 'rollback') return `rolled back by ${who}`
+    if (kind === 'rollback') return `put back by ${who}`
   }
   return source
+}
+
+/** What the configuration file says, as far as the Setup page puts it in words. */
+export interface ConfigSummary {
+  infra?: {
+    llmProviders?: { order?: string[] }
+    brokerFailover?: { primary?: string; fallback?: string }
+    riskThresholdRefs?: { maxDrawdownPct?: number; wsLatencyMs?: number }
+  }
+  agents?: {
+    defaults?: { model?: string; heartbeatEnabled?: boolean; skills?: string[] }
+    entries?: Record<string, { model?: string | null; enabled?: boolean | null; heartbeatEnabled?: boolean | null; heartbeatIntervalMinutes?: number | null; skills?: string[] | null }>
+  }
+  bindings?: { agentId: string; match?: { channel?: string; accountId?: string } }[]
+}
+
+/** What an agent's own entry in the configuration changes: `heartbeat every 10 minutes`. */
+export function overrideWords(entry: NonNullable<NonNullable<ConfigSummary['agents']>['entries']>[string]): string {
+  const words: string[] = []
+  if (entry.enabled === false) words.push('switched off')
+  if (entry.model) words.push(`model ${entry.model}`)
+  if (entry.heartbeatEnabled === false) words.push('no heartbeat')
+  if (entry.heartbeatEnabled) words.push(entry.heartbeatIntervalMinutes ? `heartbeat every ${entry.heartbeatIntervalMinutes} minutes` : 'heartbeat on')
+  if (entry.skills) words.push(entry.skills.length ? `skills: ${entry.skills.map(skillName).join(', ')}` : 'no skills')
+  return words.join('; ') || 'a name or look of its own'
 }

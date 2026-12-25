@@ -40,16 +40,19 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   { label: 'Boards', href: '/markets', section: 'markets', keywords: 'screener scanner liquidity board strength bullish bearish f&o' },
   { label: 'Overview', href: '/markets/overview', section: 'markets', keywords: 'market overview pulse india vix volatility sectors sector indices global breadth map' },
   { label: 'Stock', href: '/markets/stock', section: 'markets', keywords: 'order block chart candles liquidity levels support resistance technical indicators sma ema rsi macd bollinger option chain expiry strike open interest fundamentals results valuation p/e earnings' },
-  { label: 'Data', href: '/markets/analysis', section: 'markets', keywords: 'market analysis data lake freshness pipelines providers holidays calendar trading days macro rbi cpi iip economic broker check' },
   { label: 'How it works', href: '/markets/method', section: 'markets', keywords: 'method screener score formula documentation' },
   { label: 'Playbooks', href: '/strategy', section: 'strategy', keywords: 'orb opening range order block sweep rules stop record settings limits' },
   { label: 'Research', href: '/strategy/research', section: 'strategy', keywords: 'playbook research study walk-forward variants proposals approve reject off-day target stop buffer edge' },
   { label: 'Backtests', href: '/strategy/backtests', section: 'strategy', keywords: 'backtest monte carlo equity' },
   { label: 'Team', href: '/agents', section: 'agents', keywords: 'agent fleet agents org tree who worked today' },
   { label: 'Chat', href: '/agents/chat', section: 'agents', keywords: 'ceo agent conversation ask' },
-  { label: 'Health', href: '/system', section: 'system', keywords: 'mission control alerts sign-off queue tasks runs jobs memory go live' },
+  { label: 'Memory', href: '/agents/memory', section: 'agents', keywords: 'agent memory remember embedding qdrant ollama search forget' },
+  { label: 'Setup', href: '/agents/setup', section: 'agents', keywords: 'agent gateway config skill marketplace skills grant versions history rollback heartbeat defaults' },
+  { label: 'Health', href: '/system', section: 'system', keywords: 'mission control alerts tasks runs scheduled jobs activity connections providers brokers models vitals' },
+  { label: 'Data', href: '/system/data', section: 'system', keywords: 'market analysis data lake freshness downloads pipelines holidays calendar trading days macro rbi cpi iip economic broker check' },
+  { label: 'Go live', href: '/system/go-live', section: 'system', keywords: 'real money sign-off queue approve approval checklist readiness first session live trading' },
   { label: 'Audit log', href: '/system/audit', section: 'system', keywords: 'audit hash chain integrity', requires: 'GET /api/v1/audit/entries' },
-  { label: 'Settings', href: '/settings', section: 'settings', keywords: 'config credentials brokers skills risk limits operating values backups users security' },
+  { label: 'Settings', href: '/settings', section: 'settings', keywords: 'config credentials brokers risk limits operating values backups users security' },
 ]
 
 /** The pages this role may use: the Audit log, for one, is for the auditor and the administrator. */

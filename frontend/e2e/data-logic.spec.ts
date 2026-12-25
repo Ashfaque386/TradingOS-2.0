@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { DATA_TABS, viewFromQuery, viewToQuery } from '../lib/analysis-view'
+import { DATA_TABS, viewFromQuery, viewToQuery } from '../lib/data-view'
 import { addDays, daysBetween, todayInIndia, utcOf } from '../lib/dates'
-import { behindWords, pipelineLabel, sourceLabel, statusLight } from '../lib/datalake'
+import { behindWords, pipelineLabel, plainError, sourceLabel, statusLight } from '../lib/datalake'
 import { holidayCounts, nextClosure, whenWords, yearChoices } from '../lib/holidays'
 import {
   DEFAULT_PARAMS,
@@ -137,7 +137,7 @@ test.describe('the view Markets > Data is showing, kept in its address', () => {
     expect(viewToQuery({ tab: 'datalake', symbol: 'X', year: 2027 }, 2026)).toBe('')
     expect(viewToQuery({ tab: 'freshness', symbol: 'M&M', year: 2026 }, 2026)).toBe('?tab=freshness&symbol=M%26M')
     expect(viewToQuery({ tab: 'freshness', symbol: null, year: 2026 }, 2026)).toBe('?tab=freshness')
-    expect(viewToQuery({ tab: 'providers', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=providers')
+    expect(viewToQuery({ tab: 'brokers', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=brokers')
     expect(viewToQuery({ tab: 'holidays', symbol: 'X', year: 2026 }, 2026)).toBe('?tab=holidays')
     expect(viewToQuery({ tab: 'holidays', symbol: null, year: 2027 }, 2026)).toBe('?tab=holidays&year=2027')
   })
@@ -223,7 +223,9 @@ test.describe('the data lake in words', () => {
   test('a pipeline is named and lit by its last run', () => {
     expect(pipelineLabel('incremental_daily')).toBe('Daily prices')
     expect(pipelineLabel('some_new_job')).toBe('Some new job')
-    expect([sourceLabel('broker_market_data'), sourceLabel('NSE fo_mktlots.csv')]).toEqual(['Broker', 'NSE fo_mktlots.csv'])
+    expect([sourceLabel('broker_market_data'), sourceLabel('NSE fo_mktlots.csv')]).toEqual(['Broker', 'NSE'])
+    expect(plainError('ValueError: no broker is connected')).toBe('no broker is connected')
+    expect(plainError('no broker is connected')).toBe('no broker is connected')
     expect(statusLight('success')).toBe('green')
     expect(statusLight('partial')).toBe('amber')
     expect(statusLight('failed')).toBe('red')
@@ -315,6 +317,12 @@ test.describe('the Markdown a report is written in', () => {
   test('a report is saved under a name that says its period and cadence', () => {
     expect(reportFilename({ period_start: '2026-10-19', period_end: '2026-10-25', cadence: 'weekly' })).toBe('investor-report-2026-10-19-to-2026-10-25-weekly.md')
   })
+})
+
+test('a chat message keeps its line breaks, and its lists and tables stay whole', () => {
+  expect(parseMarkdown('Two trades today.\nBoth **lost**.')).toHaveLength(1)
+  expect(parseMarkdown('Two trades today.\nBoth **lost**.', true).map((b) => b.kind)).toEqual(['paragraph', 'paragraph'])
+  expect(parseMarkdown('1. a\n2. b\n\n|x|\n|---|\n|1|', true).map((b) => b.kind)).toEqual(['list', 'table'])
 })
 
 test.describe('which periods an investor report may be asked for', () => {

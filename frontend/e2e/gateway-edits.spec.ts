@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_USERS, api, configVersion, login, tokenFor } from './utils'
 
-// Edits of the agent gateway config, made in Agent Fleet and in Settings, against a real backend: each
+// Edits of the agents' configuration, made on an agent, in Agents > Setup and in Settings, against a real backend: each
 // is made on the version the page read, so one that lost a race says so and saves nothing; a save
 // leaves one version, not two; skills are chosen from the shipped set; and an agent can be narrated.
 // The races are arranged by answering the page's own request: the other editor's change is made at the
@@ -49,26 +49,32 @@ async function otherEditorBeats(page: Page, token: string, url: string | RegExp,
   })
 }
 
+/** Opens Agents > Setup on the configuration, as text. */
+async function openText(page: Page) {
+  await page.goto('/agents/setup?view=config')
+  await page.getByRole('button', { name: 'As text' }).click()
+}
+
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
 test.describe('an edit that lost a race', () => {
-  test('in Agent Fleet it saves nothing, says so, and the page shows what the other editor did', async ({ page }) => {
+  test('on an agent it saves nothing, says so, and the page shows what the other editor did', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
       await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
-      await page.getByRole('tab', { name: 'Enable / Disable' }).click()
+      await page.getByRole('tab', { name: 'Settings' }).click()
       await otherEditorBeats(page, token, '**/api/v1/agents/market-analyst', { agent: 'news-agent', body: { enabled: false } })
 
-      await page.getByRole('button', { name: 'Toggle agent status' }).click()
+      await page.getByRole('switch', { name: 'Switched on' }).click()
 
       await expect(page.getByRole('alert').filter({ hasText: 'nothing was saved' })).toBeVisible()
       // the page reloaded: the other editor's change is there, and this one is not
-      await expect(page.getByRole('button', { name: /^News Agent/ }).getByRole('img', { name: 'Status: disabled' })).toBeVisible()
+      await expect(page.getByRole('button', { name: /^News Agent/ })).toHaveAttribute('data-state', 'off')
       const after = await agentsOf(token)
       expect(after.find((a) => a.agent_id === 'market-analyst')!.enabled).toBe(true)
       expect(after.find((a) => a.agent_id === 'news-agent')!.enabled).toBe(false)
@@ -98,23 +104,26 @@ test.describe('an edit that lost a race', () => {
     }
   })
 
-  test('in the raw editor, a save on a stale version is refused and the editor shows the current text', async ({ page }) => {
+  test('in the text of the configuration, a save on a stale version is refused, and the text and the version it saves on are then the current ones', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/settings')
-      await page.getByRole('tab', { name: 'Raw JSON' }).click()
-      const editor = page.locator('textarea.set-raw-editor')
+      await openText(page)
+      const editor = page.getByLabel('The configuration as text')
       await expect(editor).not.toHaveValue('')
       // another editor changes an agent while this one has the file open
       const { ifMatch } = await configVersion(token)
       await api(token, '/api/v1/agents/news-agent', { method: 'PATCH', body: { enabled: false }, headers: ifMatch })
 
-      await page.getByRole('button', { name: 'Save & apply' }).click()
+      await page.getByRole('button', { name: 'Save and apply' }).click()
 
       await expect(page.getByText('nothing was saved')).toBeVisible()
       await expect(editor).toHaveValue(/"news-agent"/) // reloaded: it now holds the other editor's change
+
+      // and saving again is not refused a second time
+      await page.getByRole('button', { name: 'Save and apply' }).click()
+      await expect(page.getByText('nothing was saved')).toHaveCount(0)
     } finally {
       await restore(token, before, ['news-agent'])
     }
@@ -122,17 +131,17 @@ test.describe('an edit that lost a race', () => {
 })
 
 test.describe('saving', () => {
-  test('a change made in Agent Fleet leaves one new version, and the watcher does not add a second', async ({ page }) => {
+  test('a change made on an agent leaves one new version, and the watcher does not add a second', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
       await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
-      await page.getByRole('tab', { name: 'Heartbeat' }).click()
+      await page.getByRole('tab', { name: 'Settings' }).click()
       const versions = await newestVersion(token)
 
-      await page.getByRole('button', { name: 'Toggle heartbeat' }).click()
+      await page.getByRole('switch', { name: 'Heartbeat' }).click()
 
       await expect(page.getByRole('status').filter({ hasText: 'Saved: heartbeat.' })).toBeVisible()
       expect(await newestVersion(token)).toBe(versions + 1)
@@ -151,8 +160,8 @@ test.describe('saving', () => {
       await login(page, E2E_USERS.admin)
       await page.goto('/agents')
       await page.getByRole('button', { name: /^Market Analyst/ }).click()
-      await page.getByRole('tab', { name: 'Heartbeat' }).click()
-      await page.getByRole('button', { name: 'Toggle heartbeat' }).click()
+      await page.getByRole('tab', { name: 'Settings' }).click()
+      await page.getByRole('switch', { name: 'Heartbeat' }).click()
       await expect(page.getByRole('status').filter({ hasText: 'Saved: heartbeat.' })).toBeVisible()
 
       // the version this change made has an audit entry, and it names the administrator, not "cli"
@@ -195,21 +204,20 @@ test.describe('saving', () => {
     const token = await tokenFor(E2E_USERS.admin)
     const { id } = await configVersion(token)
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings')
-    await page.getByRole('tab', { name: 'Raw JSON' }).click()
-    await page.locator('textarea.set-raw-editor').fill('{ version: 1, infra: ')
+    await openText(page)
+    await page.getByLabel('The configuration as text').fill('{ version: 1, infra: ')
 
-    await page.getByRole('button', { name: 'Save & apply' }).click()
+    await page.getByRole('button', { name: 'Save and apply' }).click()
 
     await expect(page.getByText('That text was not applied')).toBeVisible()
     expect((await configVersion(token)).id).toBe(id)
   })
 
-  test('a rollback asks first, and cancelling applies nothing', async ({ page }) => {
+  test('putting an earlier version back asks first, and cancelling applies nothing', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     try {
-      // a version older than the one running, so there is something to roll back to
+      // a version older than the one running, so there is something to put back
       await api(token, '/api/v1/agents/market-analyst', {
         method: 'PATCH',
         body: { heartbeat_enabled: !before.find((a) => a.agent_id === 'market-analyst')!.heartbeat_enabled },
@@ -217,10 +225,10 @@ test.describe('saving', () => {
       })
       const { id } = await configVersion(token)
       await login(page, E2E_USERS.admin)
-      await page.goto('/settings')
+      await page.goto('/agents/setup?view=config')
 
-      await page.getByRole('button', { name: /Rollback/ }).first().click()
-      const dialog = page.getByRole('dialog', { name: /^Roll back to v\d+\?$/ })
+      await page.getByRole('button', { name: 'Put back' }).first().click()
+      const dialog = page.getByRole('dialog', { name: /^Put back v\d+\?$/ })
       await expect(dialog).toContainText('applied again as a new version')
       await dialog.getByRole('button', { name: 'Cancel' }).click()
 
@@ -243,61 +251,63 @@ test.describe('skills', () => {
       await page.getByRole('tab', { name: 'Skills' }).click()
 
       await expect(page.getByPlaceholder('skill-id')).toHaveCount(0) // there is no box to type an id into
-      const choose = page.getByLabel('Skill to grant')
+      const choose = page.getByLabel('Skill to give')
       const options = await choose.locator('option').allInnerTexts()
-      expect(options).toContain('valuation-read')
-      expect(options).not.toContain('market-data-read') // held already
-      expect(options.find((o) => o.startsWith('option-chain-read'))).toContain('(placeholder)')
+      expect(options).toContain('Valuation')
+      expect(options).not.toContain('Latest price') // held already
+      expect(options.find((o) => o.startsWith('Option chain'))).toContain('(placeholder)')
 
       await choose.selectOption('valuation-read')
       await expect(page.getByText("Works out a share's trailing EPS")).toBeVisible()
-      await page.getByRole('button', { name: 'Grant skill' }).click()
+      await page.getByRole('button', { name: 'Give the skill' }).click()
 
       await expect(page.getByRole('status').filter({ hasText: 'Saved: skills.' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Revoke valuation-read' })).toBeVisible()
-      await page.getByRole('button', { name: 'Revoke valuation-read' }).click()
-      await expect(page.getByRole('button', { name: 'Revoke valuation-read' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Take away Valuation' })).toBeVisible()
+      await page.getByRole('button', { name: 'Take away Valuation' }).click()
+      await expect(page.getByRole('button', { name: 'Take away Valuation' })).toHaveCount(0)
     } finally {
       await restore(token, before, ['market-analyst'])
     }
   })
 
-  test('someone who may not edit sees the skills but no way to grant or revoke one', async ({ page }) => {
+  test('someone who may not edit sees the skills but no way to give or take one away', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
     await page.getByRole('tab', { name: 'Skills' }).click()
 
-    await expect(page.getByText(/Granted skills, \d+/)).toBeVisible()
-    await expect(page.getByLabel('Skill to grant')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /^Revoke / })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'What it may use' })).toContainText('Latest price')
+    await expect(page.getByLabel('Skill to give')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Take away / })).toHaveCount(0)
   })
 
-  test('the Skill Marketplace lists every shipped skill, marks the placeholders, and has no box for a made-up id', async ({ page }) => {
+  test('Setup lists every shipped skill, marks the placeholders, and has no box for a made-up id', async ({ page }) => {
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings?section=skills')
+    await page.goto('/agents/setup')
 
     for (const skill of ['valuation-read', 'market-data-read', 'notification-send', 'option-chain-read', 'portfolio-status-read']) {
-      await expect(page.locator('.set-skill-card', { hasText: skill })).toHaveCount(1)
+      await expect(page.getByTestId(`skill-${skill}`)).toBeVisible()
     }
-    await expect(page.locator('.set-skill-card', { hasText: 'option-chain-read' })).toContainText('placeholder')
-    await expect(page.locator('.set-skill-card', { hasText: 'notification-send' })).toContainText('sends messages')
-    await expect(page.locator('.set-skill-card', { hasText: 'valuation-read' })).not.toContainText('placeholder')
-    await expect(page.getByPlaceholder('new-skill-id')).toHaveCount(0)
+    await expect(page.getByTestId('skill-option-chain-read')).toContainText('Placeholder')
+    await expect(page.getByTestId('skill-notification-send')).toContainText('Sends messages')
+    await expect(page.getByTestId('skill-valuation-read')).not.toContainText('Placeholder')
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
   })
 
-  test('a grant is made from the marketplace\'s matrix and says what it did', async ({ page }) => {
+  test('who may use a skill is switched agent by agent', async ({ page }) => {
     const token = await tokenFor(E2E_USERS.admin)
     const before = await agentsOf(token)
     try {
       await login(page, E2E_USERS.admin)
-      await page.goto('/settings?section=skills')
-      await page.locator('.set-skill-card', { hasText: 'valuation-read' }).click()
-      const dialog = page.getByRole('dialog', { name: 'Grants of valuation-read' })
+      await page.goto('/agents/setup')
+      await page.getByRole('button', { name: 'Who may use Valuation' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Who may use Valuation' })
+      const give = dialog.getByRole('switch', { name: 'Market Analyst' })
+      await expect(give).not.toBeChecked()
 
-      await dialog.getByRole('button', { name: 'Grant valuation-read for Market Analyst' }).click()
+      await give.click()
 
-      await expect(dialog.getByRole('button', { name: 'Revoke valuation-read for Market Analyst' })).toBeVisible()
+      await expect(give).toBeChecked()
       expect((await agentsOf(token)).find((a) => a.agent_id === 'market-analyst')!.skills).toContain('valuation-read')
     } finally {
       await restore(token, before, ['market-analyst'])
@@ -305,30 +315,30 @@ test.describe('skills', () => {
   })
 })
 
-test.describe('the narration', () => {
-  test('says in sentences what an agent is doing, grouped, with when it was written in India time', async ({ page }) => {
+test.describe('what an agent is doing, in sentences', () => {
+  test('is grouped, and says when it was written', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
-    await page.getByRole('tab', { name: 'Narration' }).click()
 
     await expect(page.getByText('Market Analyst is switched on.')).toBeVisible()
     await expect(page.getByText(/It may use \d+ skills?: /)).toBeVisible()
-    await expect(page.getByText(/India time/)).toBeVisible()
-    for (const heading of ['Settings', 'Heartbeat', 'Work']) await expect(page.locator('.section-label').getByText(heading, { exact: true })).toBeVisible()
+    await expect(page.getByText(/^From the app's own records, \d{1,2} \w{3} \d{4}, /)).toBeVisible()
+    for (const heading of ['Settings', 'Heartbeat']) await expect(page.getByRole('region', { name: heading, exact: true })).toBeVisible()
+    // Its decisions are listed under them, or the sentence that says it has none.
+    await expect(page.getByRole('heading', { name: 'Its decisions this week' })).toBeVisible()
   })
 
-  test('an agent with no data source says it reports nothing rather than a made-up figure', async ({ page }) => {
+  test('of an agent with no data source says it reports nothing rather than a made-up figure', async ({ page }) => {
     await login(page, E2E_USERS.auditor)
     await page.goto('/agents')
     await page.getByRole('button', { name: /^Macro/ }).click()
-    await page.getByRole('tab', { name: 'Narration' }).click()
 
     await expect(page.getByText('What is missing', { exact: true })).toBeVisible()
     await expect(page.getByText(/reports nothing rather than a made-up figure/)).toBeVisible()
   })
 
-  test('a narration that cannot be loaded says so, with a way to try again', async ({ page }) => {
+  test('that cannot be loaded says so, with a way to try again', async ({ page }) => {
     await login(page, E2E_USERS.pm)
     await page.route('**/api/v1/agents/market-analyst/narration', (route) =>
       route.fulfill({
@@ -340,7 +350,6 @@ test.describe('the narration', () => {
     )
     await page.goto('/agents')
     await page.getByRole('button', { name: /^Market Analyst/ }).click()
-    await page.getByRole('tab', { name: 'Narration' }).click()
 
     const notice = page.getByRole('alert').filter({ hasText: 'Could not load the narration: the recorder is down' })
     await expect(notice).toBeVisible()

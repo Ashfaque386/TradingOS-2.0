@@ -15,7 +15,7 @@ function bt(over: Partial<PlaybookBacktest> = {}): PlaybookBacktest {
 }
 
 test('a backtest says what it found, ran or why it failed', () => {
-  expect(verdict(bt())).toBe('12 trades over 20 days, 5 won, −₹1,234 after costs, -0.21R a trade.')
+  expect(verdict(bt())).toBe('12 trades over 20 days, 5 won, −₹1,234 after costs, −0.21R a trade.')
   expect(verdict(bt({ status: 'running' }))).toBe('Running: about a minute a day.')
   expect(verdict(bt({ status: 'failed', error: 'no recorded day' }))).toBe('Failed: no recorded day')
   expect(verdict(bt({ days: 1, results: { score: { trades: 0, won: 0, net: 0, avg_r: null, by_playbook: {} } } }))).toBe('No trade over 1 day.')
@@ -32,6 +32,6 @@ test('the three playbooks, and their settings in words', () => {
   expect(valueWords(2500, '₹')).toBe('₹2,500')
   expect(valueWords(10, '%')).toBe('10%')
   expect(valueWords(2, null)).toBe('2')
-  expect(valueWords('dry_run', null)).toBe('dry run')
+  expect(valueWords('dry_run', null)).toBe('Dry run')
   expect(valueWords(null, null)).toBe('—')
 })

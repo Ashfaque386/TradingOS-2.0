@@ -39,9 +39,9 @@ async function waitUntilVersionsSettle(token: string): Promise<void> {
 // exact same apply pipeline the CLI and (later) the API use
 // (src/gateway/apply.py's own docstring: "never raises for a bad config;
 // only for a genuine infra failure"). This spec hand-edits the real file
-// on disk -- the literal hot-reload path, not the Settings page's PUT
+// on disk -- the literal hot-reload path, not the Setup page's PUT
 // /config editor -- with intentionally invalid JSON5, then confirms via
-// the Settings UI that the app both rejects it AND keeps running on the
+// Agents > Setup that the app both rejects it AND keeps running on the
 // last-known-good config, per that file's own top-of-file comment to a
 // human operator hand-editing it.
 test('an invalid hot-reloaded config is rejected and the app keeps running on the last-known-good version', async ({
@@ -86,14 +86,14 @@ test('an invalid hot-reloaded config is rejected and the app keeps running on th
     expect(after.version_id).toBe(before.version_id)
     expect(after.parsed.version).toBe(1)
 
-    // Confirmed live in the Settings UI too, not just via the API: the
-    // rejected attempt is visible in the version history, and "Current"
+    // Confirmed on the page too, not just via the API: the
+    // rejected attempt is visible among the earlier versions, and "In use"
     // still points at the pre-existing good version.
     await login(page, E2E_USERS.admin)
-    await page.goto('/settings')
-    await expect(page.getByText(`v${rejected!.id}`)).toBeVisible({ timeout: 10_000 })
-    const currentRow = page.locator('li', { has: page.getByText('Current', { exact: true }) })
-    await expect(currentRow.getByText(`v${before.version_id}`, { exact: true })).toBeVisible()
+    await page.goto('/agents/setup?view=config')
+    const history = page.getByRole('region', { name: 'Earlier versions' }).getByRole('row')
+    await expect(history.filter({ hasText: `v${rejected!.id}` }).first()).toContainText('Rejected', { timeout: 10_000 })
+    await expect(history.filter({ hasText: 'In use' })).toContainText(`v${before.version_id}`)
 
     // And the app is genuinely still serving requests, not just this one
     // endpoint -- the whole point of "never raises for a bad config".

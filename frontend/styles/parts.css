@@ -25,6 +25,11 @@
   .button-secondary:hover {
     border-color: var(--edge);
   }
+  .btn > svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+  }
   .btn-primary,
   .button-primary {
     border-color: var(--accent);
@@ -222,6 +227,9 @@
     margin-top: 0.35rem;
     color: var(--ink-2);
     font-size: var(--t3);
+  }
+  .ui-modal > .bits {
+    margin: 1.1rem 0;
   }
   .ui-modal-foot {
     display: flex;
@@ -514,6 +522,7 @@
 
   /* ---- a long list scrolls where it is ---- */
   .scroll-box {
+    position: relative;
     max-height: 21rem;
     margin: 0 -1.375rem -1.25rem;
     padding: 0 1.375rem 0.5rem;
@@ -523,6 +532,15 @@
   }
   .scroll-box-tall {
     max-height: 34rem;
+  }
+  /* with something under it in the panel, it ends in a line of its own */
+  .scroll-box:not(:last-child) {
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .bits .scroll-box {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--line);
   }
   .scroll-box:focus-visible {
     outline-offset: -2px;
@@ -577,6 +595,30 @@
   }
   .table-wrap {
     overflow-x: auto;
+  }
+  .board-table small,
+  .cell-note {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--ink-2);
+    font-size: var(--t1);
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+  /* A column a phone has no room for, and the line under a row's name that says the same there. */
+  .narrow-only {
+    display: none;
+  }
+  @media (max-width: 720px) {
+    .wide-only {
+      display: none;
+    }
+    .narrow-only {
+      display: block;
+    }
+    .data-table tbody th {
+      white-space: normal;
+    }
   }
   .table-wrap:focus-visible {
     outline-offset: 2px;
@@ -651,6 +693,27 @@
     background: var(--down);
   }
 
+  /* ---- a bar either side of the middle ---- */
+  .swing {
+    position: relative;
+    display: block;
+    min-width: 6rem;
+    height: 0.625rem;
+    border-radius: 2px;
+    background: linear-gradient(var(--edge), var(--edge)) center / 1px 100% no-repeat;
+  }
+  .swing i {
+    position: absolute;
+    inset-block: 0;
+    border-radius: 2px;
+  }
+  .swing i.up {
+    background: var(--up);
+  }
+  .swing i.down {
+    background: var(--down);
+  }
+
   /* ---- one of a few, all in view ---- */
   .seg {
     display: inline-flex;
@@ -694,6 +757,9 @@
     margin-bottom: 1.1rem;
     overflow-x: auto;
     border-bottom: 1px solid var(--line);
+  }
+  .view > .panel-tabs {
+    margin-bottom: 0;
   }
   .panel-tabs [role='tab'] {
     padding: 0.35rem 0 0.6rem;
@@ -743,9 +809,290 @@
     font-size: var(--t3);
   }
 
+  /* ---- things and the state each is in: a light, a name, and words that say the same ---- */
+  .state-list {
+    display: grid;
+    container-type: inline-size;
+  }
+  .state-list li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem 1.5rem;
+    padding: 0.65rem 0 0.65rem 1.4rem;
+    border-top: 1px solid var(--line);
+  }
+  .state-list li:first-child {
+    border-top: 0;
+  }
+  .state-list li::before {
+    content: '';
+    position: absolute;
+    top: 1.05rem;
+    left: 0;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--ink-3);
+  }
+  .state-list [data-light='green']::before {
+    background: var(--up);
+  }
+  .state-list [data-light='amber']::before {
+    background: var(--warn);
+  }
+  .state-list [data-light='red']::before {
+    background: var(--down);
+  }
+  .state-list b {
+    font-weight: 650;
+  }
+  .state-list span {
+    color: var(--ink-2);
+    font-size: var(--t2);
+    overflow-wrap: anywhere;
+  }
+  .state-list small {
+    display: block;
+    font-size: var(--t1);
+    overflow-wrap: anywhere;
+  }
+  @container (min-width: 26rem) {
+    .state-list li {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    }
+  }
+
+  /* ---- pick one on the left, see it on the right ---- */
+  @media (min-width: 1000px) {
+    .cols-pick {
+      grid-template-columns: 19rem minmax(0, 1fr);
+    }
+  }
+  .cols-pick .fields {
+    margin-bottom: 0.9rem;
+  }
+  .cols-pick .fields label,
+  .cols-pick .field-box {
+    width: 100%;
+  }
+  .stock-list button {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    border-radius: var(--rs);
+    font-size: var(--t2);
+    text-align: left;
+  }
+  .stock-list {
+    padding-top: 0.35rem;
+  }
+  .stock-list small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .stock-list button:hover {
+    background: var(--raised);
+  }
+  .stock-list button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    font-weight: 650;
+  }
+  .pick-more {
+    margin-top: 1.75rem;
+  }
+
+  .plain-list {
+    display: grid;
+    gap: 0.4rem;
+  }
+  .row-quiet > * {
+    color: var(--ink-2) !important;
+    font-weight: 400 !important;
+  }
+  .notice-warn {
+    margin-bottom: 1rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--rs);
+    background: var(--warn-soft);
+    font-size: var(--t2);
+  }
+
   /* ---- tabs inside a page (the section's own tabs are links: shell.css) ---- */
   .table-scroll,
   [role='tablist'] {
     scrollbar-width: thin;
+  }
+
+  /* ---- a list to pick from, each with a line or two ---- */
+  .pick-list {
+    display: grid;
+    gap: 0.25rem;
+    padding-top: 0.5rem;
+  }
+  .pick-list button {
+    display: grid;
+    gap: 0.1rem;
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border-radius: var(--rs);
+    text-align: left;
+  }
+  .pick-list button:hover {
+    background: var(--raised);
+  }
+  .pick-list button:is([aria-pressed='true'], [aria-current]) {
+    background: var(--accent-soft);
+  }
+  .pick-list b {
+    font-weight: 650;
+  }
+  .pick-list :is(span, small) {
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .pick-list small {
+    font-size: var(--t1);
+  }
+
+  /* ---- a page's own row of search and filters ---- */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem 1rem;
+  }
+  .find {
+    display: flex;
+    flex: 1 1 14rem;
+    align-items: center;
+    gap: 0.6rem;
+    max-width: 24rem;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--page);
+  }
+  .find:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .find svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    color: var(--ink-2);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    font-size: var(--t3);
+  }
+  .choice {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    color: var(--ink-2);
+    font-size: var(--t2);
+  }
+  .choice .field-box {
+    max-width: 15rem;
+  }
+
+  /* ---- a name that opens more about itself ---- */
+  .name-btn {
+    color: inherit;
+    font-weight: inherit;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+  .name-btn:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+
+  /* ---- small parts of a page, one under another ---- */
+  .bits {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+  .bits h3 {
+    margin-bottom: 0.4rem;
+    font-size: var(--t3);
+    font-weight: 650;
+  }
+  .saved {
+    color: var(--up);
+    font-size: var(--t2);
+  }
+  .cap::first-letter {
+    text-transform: uppercase;
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .grow {
+    flex: 1 1 14rem;
+  }
+  .grow .field-box {
+    width: 100%;
+  }
+
+  /* ---- things with a line on each and what can be done with it ---- */
+  .skill-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 0.8rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .skill-list li:first-child {
+    border-top: 0;
+  }
+  .skill-list li > div:first-child {
+    min-width: 0;
+  }
+  .skill-list li > :last-child:not(:first-child) {
+    flex: none;
+  }
+  .skill-list b {
+    font-weight: 650;
+  }
+  .skill-list .tag {
+    margin-left: 0.5rem;
+  }
+  .skill-list p {
+    max-width: 75ch;
+    color: var(--ink-2);
+    font-size: var(--t2);
+    overflow-wrap: anywhere;
+  }
+  .skill-list small {
+    color: var(--ink-2);
+    font-size: var(--t1);
+  }
+  .prompt {
+    max-height: 22rem;
+    margin-top: 0.5rem;
+    padding: 0.9rem 1rem;
+    overflow: auto;
+    border-radius: var(--rs);
+    background: var(--page);
+    font: var(--t1) / 1.6 var(--mono);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, Loader2, WifiOff } from 'lucide-react'
 import { AuthFrame } from '@/components/shell/auth-frame'
@@ -59,7 +60,7 @@ export default function LoginPage() {
         <p className="signin-foot">
           {registration.status.open ? (
             <>
-              No account yet? <a href="/register">Create the first account</a>
+              No account yet? <Link href="/register">Create the first account</Link>
             </>
           ) : (
             'Accounts are created by an administrator.'

@@ -141,7 +141,7 @@ function EveryTrade({ trades, loading, mode, day, onEveryDay }: { trades: Orches
                       <span className={`tag tag-small ${t.side === 'buy' ? 'tag-up' : 'tag-down'}`}>{t.side === 'buy' ? 'Long' : 'Short'}</span>
                     </th>
                     <td className="wide-only">{PLAYBOOK_SHORT[t.playbook]}</td>
-                    <td className="wide-only">{t.status === 'open' ? 'Still open' : EXIT_WORDS[t.exit_reason ?? 'session_end']}</td>
+                    <td className="wide-only cap">{t.status === 'open' ? 'Still open' : EXIT_WORDS[t.exit_reason ?? 'session_end']}</td>
                     <td className="num wide-only">{results(rMultiple(t))}</td>
                     <td className={`num ${tone(made)}`}><b>{profit(made)}</b></td>
                   </tr>

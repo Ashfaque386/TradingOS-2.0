@@ -7,4 +7,7 @@
 @import './today.css';
 @import './trades.css';
 @import './markets.css';
+@import './strategy.css';
+@import './agents.css';
+@import './system.css';
 @import './shell.css';

@@ -62,10 +62,15 @@ test('the strikes near the price come first, and all of them when the price is n
   expect([nearTheMoney(entries, null).length, nearTheMoney(entries, 105).length]).toEqual([40, 40])
 })
 
-test('each tab that left the old Analysis page leads to the part of Markets that has it now', () => {
-  expect(oldTabs.map((entry) => entry.tab).sort()).toEqual(['chain', 'fundamentals', 'pulse', 'technical'])
-  for (const { tab, to } of oldTabs) {
-    if (tab === 'pulse') expect(to).toBe('/markets/overview')
-    else expect(stockFromQuery(to.split('?')[1]).tab, tab).not.toBe('levels')
+test('each view that left the old Analysis page leads to the page that has it now', () => {
+  const left = oldTabs.filter((entry) => entry.key === 'tab')
+  for (const from of ['/analysis', '/markets/analysis']) {
+    const views = left.filter((entry) => entry.from === from)
+    expect(views.map((entry) => entry.value).sort()).toEqual(['chain', 'fundamentals', 'providers', 'pulse', 'technical'])
+    for (const { value, to } of views) {
+      if (value === 'pulse') expect(to).toBe('/markets/overview')
+      else if (value === 'providers') expect(to).toBe('/system')
+      else expect(stockFromQuery(to.split('?')[1]).tab, value).not.toBe('levels')
+    }
   }
 })
