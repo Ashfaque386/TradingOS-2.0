@@ -491,14 +491,13 @@
     color: var(--warn);
   }
 
-  /* ---- a long list scrolls where it is ---- */
+  /* ---- a long list scrolls where it is; at its end the page scrolls on ---- */
   .scroll-box {
     position: relative;
     max-height: 21rem;
     margin: 0 -1.375rem -1.25rem;
     padding: 0 1.375rem 0.5rem;
     overflow: auto;
-    overscroll-behavior: contain;
     border-top: 1px solid var(--line);
   }
   .scroll-box-tall {

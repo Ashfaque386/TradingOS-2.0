@@ -19,6 +19,8 @@ import { E2E_USERS, login } from './utils'
 //   as ₹1,23. (An ellipsis says that there is more, so text ending in one is left alone.);
 // - something to scroll sideways where there is room for all of it: a row of choices at any width, and
 //   from 1024 px up anything else, such as a table whose last column is out of sight;
+// - a list that keeps the scroll to itself: at its end the page has to scroll on under the pointer
+//   (only a dialog or the search box over the page may hold it);
 // - text smaller than 12 px.
 //
 // Hidden elements, fixed-position ones (menus, the mobile bar) and screen-reader-only text are left out.
@@ -116,6 +118,11 @@ async function faults(page: Page, label: string): Promise<string[]> {
               break
             }
           }
+        }
+
+        // A list that stops the page from scrolling on when it reaches its end.
+        if (el.closest('main') && ['auto', 'scroll'].includes(s.overflowY) && s.overscrollBehaviorY !== 'auto') {
+          out.push(`${label}: the page stops scrolling at the end of ${where(el)}`)
         }
 
         // Something to scroll sideways where all of it should show.

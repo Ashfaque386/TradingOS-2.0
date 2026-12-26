@@ -349,7 +349,6 @@
     gap: 1.4rem;
     min-height: 18rem;
     overflow-y: auto;
-    overscroll-behavior: contain;
   }
   .chat-start {
     margin-top: auto;
