@@ -93,22 +93,34 @@ the underlying's, and the instrument is valued off the underlying's price
   out: a bull put spread on a buy setup, a bear call on a sell). "Auto" buys the option, or a
   debit spread when the options' volatility is at least 1.25 times the stock's own. No bought
   option dearer than "Dearest option to buy" (60% a year). Sized in whole lots on everything it can
-  lose: the premium, or the spread less the credit, and the costs.
+  lose: the premium, or the spread less the credit, and the costs, with "Lost to an option's bid and
+  ask" (1% of each leg's price, each way) among them.
+- **What fits the money.** One lot is the least that can be traded, so it is held against the most a
+  trade may lose and the largest position before the odds are worked out. An option trade that is
+  too big is tried narrower: "auto" goes from buying the option to a debit spread two strikes wide,
+  then one; a spread from two strikes to one. A setup nothing fits says so. The same check runs over
+  every F&O name each evening (`backend/src/orchestrator/fit.py`) and is shown on Strategy >
+  Playbooks ("What fits your money"); a name it rules out gives its place on the morning's watch list
+  to the next most traded one, and the plan says which. On 24 December 2026, with ₹2,500 a trade and
+  ₹50,000 a position: no future fits (one NIFTY lot is worth ₹16,45,137), and 116 of 220 names have an
+  option trade that does, NIFTY's one strike wide.
 - **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
   BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
 - **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not
-  traded, unless "NIFTY and BANKNIFTY setups" (`orchestrator_index_instrument`) is futures: then they
-  trade as their near-month future on paper (live trades stocks only). A lot still has to fit the
-  position cap, which counts its whole contract value: one NIFTY lot is about ₹16 lakh, so with
-  ₹5 lakh of capital and a 10% cap it is refused, and the size step says so. The minute Screener keeps the indices' bars from Phase 4 on, in `index_sessions/` beside
-  its sessions (never on its boards), and backfills its last 21; `python -m
+  traded, unless "NIFTY and BANKNIFTY setups" (`orchestrator_index_instrument`) is futures or options:
+  then they trade as those on paper (live trades stocks only). The minute Screener keeps the indices' bars from Phase 4 on, in
+  `index_sessions/` beside its sessions (never on its boards), and backfills its last 21; `python -m
   scripts.backfill_index_bars` fills a store's older days from the broker (by default the
   validation download's).
 - **Prices.** A real day takes the future's own last price (the basis is held for the day) and the
   option chain's prices, then marks the options by Black-Scholes at the chain's implied volatility.
-  A past day has no futures or option prices kept, so a replay models them and every such trade
-  says so: the future at the underlying's price, the options at the stock's own realised volatility
-  on a modelled strike grid. The F&O ban list blocks a new derivative position, never a cash one.
+  A past day is priced from NSE's own closing prices of the session before it (never its own close,
+  which nobody knew that morning): the future at its basis then, each strike at the volatility its
+  close implies, and only contracts somebody traded. `backend/src/orchestration/fo_prices_job.py`
+  downloads them at 19:30 and 08:25 while NSE downloads are on, one small file a session in
+  `<data lake>/fo_prices/`, and fills in the days before every recorded one. A day with none is
+  modelled as before: the future at the underlying's price, the options at the stock's own realised
+  volatility on a modelled strike grid. Either way the trade says so. The F&O ban list blocks a new derivative position, never a cash one.
 
 A replay can be run with what-if values that apply to it alone: the instrument, the option
 structure, the capital, the most a trade and a day may lose, the position cap (Today's replay
@@ -150,28 +162,42 @@ mistake, a study, a proposal, and a person's yes: no agent changes a setting.
 ## Off-day research (Phase 6)
 
 On a day without a session, or after 19:00 on one, once a day while "Evening research" is on
-(`orchestrator_research`), a study plays the playbooks again on the last 30 recorded days
-(`backend/src/orchestrator/research.py`):
+(`orchestrator_research`), a study plays the playbooks again on the last recorded days, as many as "Days
+the research replays" says (60; `backend/src/orchestrator/research.py`):
 
 1. each day's setups are found once, by the same loop as a live day, with a stand-in trader that
    notes them;
 2. those setups go through the real trade pipeline with the current settings and with one setting
-   changed at a time: the target half an R either side, a wider stop buffer (2.5 and 5 times,
-   `orchestrator_stop_buffer_atr`), the minimum edge five points either side, and the two cost
-   guards (a least expected R of 0 and 0.1, costs of at most 0.25R and 0.4R; once set, a step
-   either side). The report also says where R goes with the current settings: before costs, the
-   costs, after them. Trades stay in
-   memory: a study writes no trades and no decisions. The odds use 1,000 replays (seed 19);
-3. walk-forward: the days are split in time order into four parts; for each of the last three, the
+   changed at a time, a step either side: the target, the stop buffer, the minimum edge, the cost
+   guards, the closest stop, the largest position, a playbook left out, selling short, and what
+   stocks and indices are traded with. The report also says where R goes with the current settings:
+   before costs, the costs, after them. Trades stay in memory: a study writes no trades and no
+   decisions. The odds use 1,000 replays (seed 19). One day's prices are in memory at a time
+   (`for_one_day`): sixty at once ran a machine out of it;
+3. the optimization agent is asked for a few more changes to try ("Changes the AI may try each
+   evening", 4; 0 asks for none). It is shown only the older half of the days, and which of its
+   ideas were tried lately, not how they did. Its answer is data: a setting, a value and a sentence,
+   and only what the ranges allow is played, by the same code (`backend/src/orchestrator/ideas.py`);
+4. walk-forward: the days are split in time order into four parts; for each of the last three, the
    variant with the best average R (after costs) on the parts before it, with at least 8 trades, is
-   judged on that part beside the current settings;
-4. a change is proposed only when one variant was picked in two parts or more and did at least
-   0.05R better than the current settings on the days it never saw, over 20 trades or more.
+   judged on that part beside the current settings. An agent's idea can be picked for the last two
+   only, the days it was not shown;
+5. a change is proposed only when one variant was picked in two parts or more, beat the current
+   settings in each, and did at least 0.05R better over them all (an agent's idea 0.1R: new ones are
+   tried every evening, and luck finds some), over 20 trades or more. One that puts more money
+   into a trade must also have made money there, without a much deeper losing run.
+
+**What it may try** is on Strategy > Research ("What the research may try"): each setting on or off,
+and its lowest and highest (`research_ranges`, `backend/src/orchestrator/research_ranges.py`). An
+administrator changes them, and each change is in the audit log. The capital, the losses allowed, live
+trading and the largest position's ceiling are not among them, so no study can propose one.
 
 The study, its report and its proposals are kept (`research_studies`, `research_proposals`) and
 shown on Strategy > Research, which can also start a study now. A proposal changes nothing
-until an administrator or a portfolio manager approves it there: the approval saves the operating
-value exactly as Settings does, and both are in the audit log. A newer proposal for the same value
+until a person approves it there: an administrator or a portfolio manager for a setting, saved
+exactly as Settings does; an administrator or a risk manager for the largest position, which is a risk
+limit, so the approval asks for the change as Settings > Risk limits does and a second person still
+agrees to it (unless that is off). All of it is in the audit log. A newer proposal for the same value
 supersedes a pending one. A study takes about a minute a day studied.
 
 ## Live mode (Phase 7)
@@ -240,9 +266,10 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
 - **Money limits.** Capital, the most a trade and a day may lose, and the largest
   position are risk limits now (Settings > Risk limits): one person stages a change, another
   confirms it (the same one, with "Ask a second person" off), and the applied value reaches the engine at once and after a restart. They are no
-  longer operating values. The largest position can be at most 25%, and the risk gate's own position
-  limit is that same approved value (`backend/src/orchestrator/house_limit.py`): until 25 December 2026
-  it was a fixed 10%, so a larger approved position would have been refused at the gate.
+  longer operating values. The largest position can be set no higher than its ceiling, a risk limit
+  of its own (25% unless a person changes it). The size step and the risk gate both hold to the lower
+  of the two (`backend/src/orchestrator/house_limit.py`): until 25 December 2026 the gate kept a fixed
+  10%, so a larger approved position would have been refused there.
 
 ## The agents, the reports and the backtests (one pipeline, stage C)
 

@@ -26,7 +26,7 @@ from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
 from src.models.risk_limit import RiskLimit, RiskLimitChangeRequest
 from src.models.user import User
-from src.orchestration.risk_limit_catalog import RISK_LIMIT_CATALOG, limit_spec
+from src.orchestration.risk_limit_catalog import RISK_LIMIT_CATALOG, highest_allowed, limit_spec
 from src.orchestration.risk_limits import (
     NoSuchRiskLimitChangeError,
     RiskLimitChangeNotConfirmedError,
@@ -133,10 +133,11 @@ async def stage_risk_limit_change_endpoint(
             f"unknown risk limit {body.limit_name!r} (known: "
             f"{', '.join(s.name for s in RISK_LIMIT_CATALOG)})",
         )
-    if not spec.minimum <= body.proposed_value <= spec.maximum:
+    most = highest_allowed(spec)
+    if not spec.minimum <= body.proposed_value <= most:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"{spec.label} must be between {spec.minimum:g} and {spec.maximum:g} {spec.unit}",
+            f"{spec.label} must be between {spec.minimum:g} and {most:g} {spec.unit}",
         )
     change = await stage_risk_limit_change(
         db,
@@ -236,7 +237,7 @@ async def risk_limit_catalog_endpoint(
             unit=spec.unit,
             default=spec.default,
             minimum=spec.minimum,
-            maximum=spec.maximum,
+            maximum=highest_allowed(spec),
             enforced=spec.enforced,
             effective=applied.get(spec.name, spec.default),
             applied=spec.name in applied,

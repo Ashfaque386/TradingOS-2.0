@@ -174,8 +174,10 @@ def simulate(
     seed: int = DEFAULT_SEED,
     window: int = 2,
     side: Side = "buy",
+    chart: bool = True,
 ) -> dict[str, Any]:
-    """Monte Carlo replays of bars k+1..last. Same draws and order as the original."""
+    """Monte Carlo replays of bars k+1..last. Same draws and order as the original. `chart` False
+    leaves out the fan chart's bands, a second run of 2,000 paths that no number here needs."""
     n = len(pool)
     long = side == "buy"
     risk = (entry - stop) if long else (stop - entry)
@@ -233,7 +235,7 @@ def simulate(
     rng = random.Random(seed)  # nosec B311 - as above
     choice = rng.choice
     allp: list[list[float]] = []
-    for _ in range(BAND_PATHS):
+    for _ in range(BAND_PATHS if chart else 0):
         p = entry
         path = [entry]
         for i in range(k + 1, last + 1):
@@ -242,7 +244,7 @@ def simulate(
             path.append(p)
         allp.append(path)
     bands = []
-    for j in range(last - k + 1):
+    for j in range(last - k + 1 if chart else 0):
         col = sorted(pp[j] for pp in allp)
         bands.append([round(pct(col, q), 2) for q in BAND_Q])
     lo_, hi_ = pct(srt, 0.01), pct(srt, 0.99)
@@ -266,7 +268,7 @@ def simulate(
         "p95_close": round(pct(srt, 0.95), 2),
         "avg_R": round(statistics.mean(rs), 3),
         "r_at_target": r_target,
-        "band_paths": BAND_PATHS,
+        "band_paths": len(allp),
         "bands": bands,
         "sample_paths": paths,
         "hist": {"lo": round(lo_, 2), "hi": round(hi_, 2), "bins": bins},
@@ -473,6 +475,17 @@ def verdict_notes(mc: Mapping[str, Any]) -> list[str]:
 # ---------------------------------------------------------------- the run
 
 
+def cost_in_r(cost_per_unit: float, risk: float) -> float:
+    return round(cost_per_unit / risk, 3) if cost_per_unit else 0.0
+
+
+def with_costs(mc: Mapping[str, Any], cost_per_unit: float, risk: float) -> dict[str, Any]:
+    """The same replays at another cost: what a trade costs moves its average after costs and
+    nothing else, so a study simulates a plan once and reads it at each size's costs."""
+    cost_r = cost_in_r(cost_per_unit, risk)
+    return {**mc, "cost_R": cost_r, "avg_R_after_costs": round(mc["avg_R"] - cost_r, 3)}
+
+
 def run(
     bars: Sequence[Bar],
     plan: TradePlan,
@@ -485,6 +498,7 @@ def run(
     until: time | None = None,
     session_close: time | None = None,
     cost_per_unit: float = 0.0,
+    chart: bool = True,
 ) -> dict[str, Any]:
     """Completed bars (the plan's day up to at least the entry bar, and the sessions before it)
     plus a plan -> the Time Machine's result. `session_close` is the plan day's close when it
@@ -538,8 +552,9 @@ def run(
         seed=seed,
         window=window,
         side=plan.side,
+        chart=chart,
     )
-    cost_r = round(cost_per_unit / plan.risk, 3) if cost_per_unit else 0.0
+    cost_r = cost_in_r(cost_per_unit, plan.risk)
     mc.update(
         until=f"{until_t:%H:%M}",
         until_label=clock12(until_t),

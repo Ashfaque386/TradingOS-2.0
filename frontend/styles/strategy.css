@@ -272,6 +272,96 @@
     max-width: 100ch;
   }
 
+  /* ---- what the AI asked to try, and what it may ---- */
+  .idea-list,
+  .range-rows {
+    display: grid;
+  }
+  .idea-list li,
+  .range-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    min-width: 0;
+    padding: 0.8rem 0;
+  }
+  .idea-list li + li,
+  .range-row + .range-row {
+    border-top: 1px solid var(--line);
+  }
+  .idea-list li > div {
+    flex: 1 1 18rem;
+    min-width: 0;
+  }
+  .idea-list h3 {
+    font-size: var(--t3);
+  }
+  .idea-list p {
+    max-width: 65ch;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .idea-result {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .idea-result small,
+  .range-row small {
+    color: var(--ink-2);
+  }
+  .idea-list .up {
+    color: var(--up);
+  }
+  .idea-list .down {
+    color: var(--down);
+  }
+  .range-row > div:first-child {
+    display: grid;
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .range-set {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .range-set .ui-input {
+    width: 5.25rem;
+    height: 2.25rem;
+    padding-block: 0;
+    text-align: right;
+  }
+
+  /* ---- what fits the money ---- */
+  .fits {
+    display: grid;
+    gap: 1rem;
+  }
+  .fits > .panel-head {
+    margin-bottom: 0;
+  }
+  .fits-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .fits-filter .seg {
+    flex-wrap: wrap;
+  }
+  .fits-filter .ui-input {
+    flex: 0 1 14rem;
+  }
+  .fits-table th button {
+    font-weight: 650;
+  }
+  .fits-table .fits-no {
+    color: var(--ink-2);
+  }
+
   /* ---- a part that opens when asked ---- */
   .fold > summary {
     width: fit-content;

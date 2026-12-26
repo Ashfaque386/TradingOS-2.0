@@ -20,6 +20,37 @@ test('Playbooks opens on the three playbooks, their steps and what they trade un
   await expect(limits.locator('dl > div', { hasText: 'Most a trade may lose' })).toContainText('₹2,500')
 })
 
+const way = (fits: boolean, words: string, over = {}) => ({ fits, words, loss: null, tied_up: null, ...over })
+const FITS = {
+  day: '2026-12-24', max_loss: 2500, position: 50000, counts: { names: 2, shares: 1, futures: 0, options: 1 },
+  rows: [
+    { symbol: 'DEARCO', is_index: false, price: 60000, lot: 25, share: way(false, 'One share costs ₹60,000'), future: way(false, 'One lot is worth ₹15,00,000'), up: way(false, 'Every option trade can lose more'), down: way(false, 'Every option trade can lose more') },
+    { symbol: 'UPCO', is_index: false, price: 1000, lot: 50, share: way(true, 'One share costs ₹1,000', { tied_up: 1000 }), future: way(false, 'One lot is worth ₹50,300', { tied_up: 50300 }), up: way(true, 'Buy 1000 CE and sell 1010 CE: one lot can lose ₹412', { loss: 412 }), down: way(false, 'Too big') },
+  ],
+}
+
+test('Playbooks lists what fits the money, and says the trade for a name picked', async ({ page }) => {
+  await login(page, E2E_USERS.pm)
+  await openPage(page, '/strategy')
+  // no closing prices are kept on the test backend
+  await expect(page.getByRole('region', { name: 'What fits your money' })).toContainText('No closing prices are kept yet.')
+
+  await page.route('**/api/v1/research/fits', (route) =>
+    route.fulfill({ json: FITS, headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*', 'access-control-allow-credentials': 'true' } }),
+  )
+  await page.reload()
+  const fits = page.locator('section.fits')
+  await expect(fits).toContainText('₹2,500 the most a trade may lose, ₹50,000 the most it may hold')
+  await expect(fits.getByRole('button', { name: 'UPCO' })).toBeVisible()
+  await expect(fits.getByRole('button', { name: 'DEARCO' })).toHaveCount(0) // nothing fits it
+  await fits.getByRole('button', { name: 'UPCO' }).click()
+  await expect(fits.getByLabel('UPCO, each way of trading it')).toContainText('Buy 1000 CE and sell 1010 CE: one lot can lose ₹412')
+  await fits.getByRole('button', { name: 'All', exact: true }).click()
+  await fits.getByRole('searchbox', { name: 'Find a name' }).fill('dear')
+  await expect(fits.getByRole('button', { name: 'DEARCO' })).toBeVisible()
+  await expect(fits.getByRole('button', { name: 'UPCO' })).toHaveCount(0)
+})
+
 test('Backtests backtests the playbooks, and a read-only role is not offered to run one', async ({ page }) => {
   await login(page, E2E_USERS.pm)
   await page.goto('/strategy/backtests')

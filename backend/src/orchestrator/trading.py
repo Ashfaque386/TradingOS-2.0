@@ -7,8 +7,8 @@ In day-trader-skill's order, each step written to the decision log with its agen
 2. the exit plan (src.engine.daytrade.exit_plan): the playbook's stop, a target at the operator's
    R, out by 15:10, all on the underlying;
 3. the instrument (src.orchestrator.instruments, Phase 4): the stock itself, its future, or an
-   option structure on the setup's direction; a past day's futures and options are modelled and
-   say so;
+   option structure on the setup's direction, of which one lot must fit the operator's limits; a
+   past day's futures and options are modelled from NSE's closes of the session before and say so;
 4. the odds (src.engine.daytrade.timemachine): the rest of the day replayed from the underlying's
    own last sessions; a trade leaning toward its stop by more than the operator allows is skipped;
 5. the size: the most the trade may lose, costs included, decides it; futures and options come in
@@ -40,6 +40,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -53,7 +54,7 @@ from src.engine.daytrade import derivatives as dv
 from src.engine.daytrade.market import NSE, NSE_FLAT_BY, Bar, aggregate, clock12
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.orchestrator import instruments as ins
-from src.orchestrator.house_limit import regulatory_provider
+from src.orchestrator.house_limit import largest_position_pct, regulatory_provider
 from src.orchestrator.playbooks import LABELS, Signal
 from src.orchestrator.sources import HISTORY_SESSIONS, IST
 
@@ -106,6 +107,11 @@ class Limits:
     index_instrument: str = "skip"
     min_stop_pct: float | None = None  # the research's levers: None / "none" is today's way
     skip_playbook: str = "none"
+    option_gap_pct: float = 0.0  # what crossing an option's bid-ask gap costs, % of its price
+
+    @property
+    def money(self) -> ins.Money:
+        return ins.Money(self.capital, self.max_loss_per_trade, self.max_position_pct)
 
     @classmethod
     def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
@@ -121,7 +127,7 @@ class Limits:
             "instrument": s.orchestrator_instrument,
             "option_structure": s.orchestrator_option_structure,
             "max_iv": s.orchestrator_max_iv,
-            "max_position_pct": s.orchestrator_max_position_pct,
+            "max_position_pct": largest_position_pct(),
             "futures_margin_pct": s.orchestrator_futures_margin_pct,
             "min_days_to_expiry": s.paper_options_min_days_to_expiry,
             "rate": s.risk_free_rate,
@@ -131,6 +137,7 @@ class Limits:
             "index_instrument": s.orchestrator_index_instrument,
             "min_stop_pct": s.orchestrator_min_stop_pct,
             "skip_playbook": s.orchestrator_skip_playbook,
+            "option_gap_pct": s.orchestrator_option_slippage_pct,
         }
         names = {f.name for f in fields(cls)}
         values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
@@ -284,12 +291,16 @@ class Trader:
         reader: ins.DerivativesReader | None = None,
         persist: bool = True,
         replays: int = REPLAYS,
+        odds_seen: dict[timemachine.TradePlan, dict[str, Any]] | None = None,
     ) -> None:
         """`persist` False: the trades are kept in `records`, never written (the research's
-        what-if days). `replays`: the Time Machine's, fewer for a study."""
+        what-if days). `replays`: the Time Machine's, fewer for a study. `odds_seen`: a study's
+        simulations so far, so a plan two variants share is simulated once (same seed, same
+        numbers)."""
         self.session_factory = session_factory
         self.persist = persist
         self.replays = replays
+        self.odds_seen = odds_seen
         self.records: dict[uuid.UUID, dict[str, Any]] = {}
         self.mode = mode
         self.run_id = run_id
@@ -325,6 +336,13 @@ class Trader:
             source.history, self.book.day, list(symbols), HISTORY_SESSIONS
         )
         self.book.history = {s: aggregate(bars, NSE) for s, bars in raw.items()}
+
+    def use_history(self, history: Mapping[str, list[Bar]]) -> None:
+        """The same, already read: a study plays one day many times, and reading a day's 30 past
+        sessions again for each was nearly all of its time (measured 2026-12-26)."""
+        assert self.book is not None
+        self._history_source = None  # nothing more arrives for a past day
+        self.book.history = dict(history)
 
     async def _history_for(self, symbol: str, now: datetime) -> list[Bar]:
         """A stock's past sessions, read again when there are too few: on a live day the
@@ -459,35 +477,27 @@ class Trader:
         if kind == "equity":
             if symbol not in dv.INDICES:
                 return ins.equity(symbol)
-            if lim.index_instrument != "futures":
+            if lim.index_instrument == "skip":
                 raise ins.Unavailable(
-                    f"{symbol} is an index and cannot be bought for cash: trade the setups with "
-                    "futures or options, or set Index setups to futures"
+                    f"{symbol} is an index and cannot be bought for cash: Settings > Trading desk "
+                    "leaves its setups out"
                 )
             if self.broker_path:
                 raise ins.Unavailable(
-                    f"{symbol} is an index: its setups trade as futures on paper only, and live "
-                    "trades stocks only"
+                    f"{symbol} is an index: its setups trade as futures or options on paper only, "
+                    "and live trades stocks only"
                 )
-            kind = "future"  # an index setup, with cash: its near-month future
+            kind = ins.KINDS[lim.index_instrument]  # an index setup, with cash
         direction: dv.Direction = "up" if signal.side == "buy" else "down"
         realised = dv.realised_vol(daily_closes(book.history.get(symbol, []))[-31:])
+        asked: dict[str, Any] = {
+            "structure": lim.option_structure, "max_iv": lim.max_iv,
+            "min_days": lim.min_days_to_expiry, "rate": lim.rate, "money": lim.money,
+            "gap_pct": lim.option_gap_pct,
+        }  # fmt: skip
         if self.mode == "replay":
-            from src.data.nse_calendar import is_nse_trading_day
-
-            lot = book.lots.get(symbol)
-            if not lot:
-                raise ins.Unavailable(f"no lot size is known for {symbol} (Settings > F&O stocks)")
             try:
-                if kind == "future":
-                    return ins.model_future(
-                        symbol, lot, book.day, lim.min_days_to_expiry, is_nse_trading_day
-                    )
-                return ins.model_option(
-                    symbol, direction, spot, at, lot, realised, structure=lim.option_structure,
-                    max_iv=lim.max_iv, min_days=lim.min_days_to_expiry, rate=lim.rate,
-                    is_trading_day=is_nse_trading_day,
-                )  # fmt: skip
+                return await self._past_position(symbol, kind, direction, spot, at, realised, asked)
             except dv.DerivativeError as exc:
                 raise ins.Unavailable(str(exc)) from exc
         reader = self._derivatives_reader()
@@ -495,15 +505,50 @@ class Trader:
             raise ins.Unavailable("no broker is connected to price the future or the options")
         try:
             if kind == "future":
-                return await ins.live_future(reader, symbol, spot, book.day, lim.min_days_to_expiry)
-            return await ins.live_option(
-                reader, symbol, direction, spot, at, realised, structure=lim.option_structure,
-                max_iv=lim.max_iv, min_days=lim.min_days_to_expiry, rate=lim.rate,
-            )  # fmt: skip
+                return await ins.live_future(
+                    reader, symbol, spot, book.day, lim.min_days_to_expiry, lim.money
+                )
+            return await ins.live_option(reader, symbol, direction, spot, at, realised, **asked)
         except ins.Unavailable:
             raise
         except Exception as exc:  # a broker error costs the trade, never the loop
             raise ins.Unavailable(f"the broker could not price it: {exc}") from exc
+
+    async def _past_position(
+        self,
+        symbol: str,
+        kind: ins.Kind,
+        direction: dv.Direction,
+        spot: float,
+        at: datetime,
+        realised: float | None,
+        asked: dict[str, Any],
+    ) -> ins.Position:
+        """A replayed day's future or option trade: from NSE's closes of the session before it,
+        or modelled when none are kept (src.orchestrator.instruments)."""
+        from src.data import fo_prices
+        from src.data.nse_calendar import is_nse_trading_day
+
+        book = self.book
+        assert book is not None
+        lake = Path(get_settings().data_lake_path)
+        closes = await asyncio.to_thread(fo_prices.before, lake, book.day)
+        listed = closes.underlyings.get(symbol) if closes else None
+        min_days, money = asked["min_days"], asked["money"]
+        if closes is not None and listed is not None:
+            if kind == "future":
+                return ins.market_future(listed, closes.day, spot, book.day, min_days, money)
+            return ins.market_option(listed, closes.day, direction, spot, at, realised, **asked)
+        lot = book.lots.get(symbol)
+        if not lot:
+            raise ins.Unavailable(f"no lot size is known for {symbol} (Settings > F&O stocks)")
+        if kind == "future":
+            return ins.model_future(
+                symbol, lot, spot, book.day, min_days, is_nse_trading_day, money
+            )
+        return ins.model_option(
+            symbol, direction, spot, at, lot, realised, is_trading_day=is_nse_trading_day, **asked
+        )
 
     # ---- a signal, step by step
 
@@ -640,20 +685,24 @@ class Trader:
             stop_rule="or_mid" if signal.playbook == "orb" and stop == signal.stop else "pct",
         )
         try:
-            doc = await asyncio.to_thread(
-                timemachine.run,
-                [*await self._history_for(signal.symbol, now), *aggregate(today, NSE)],
-                tm_plan,
-                market=NSE,
-                tick=TICK,
-                replays=self.replays,
-                until=NSE_FLAT_BY,
-                cost_per_unit=cost_per_unit,
-            )
+            doc = self.odds_seen.get(tm_plan) if self.odds_seen is not None else None
+            if doc is None:
+                doc = await asyncio.to_thread(
+                    timemachine.run,
+                    [*await self._history_for(signal.symbol, now), *aggregate(today, NSE)],
+                    tm_plan,
+                    market=NSE,
+                    tick=TICK,
+                    replays=self.replays,
+                    until=NSE_FLAT_BY,
+                    chart=False,  # nothing here draws the fan chart
+                )
+                if self.odds_seen is not None:
+                    self.odds_seen[tm_plan] = doc
         except timemachine.TimeMachineError as exc:
             say("odds", "skipped", f"No odds, so no trade: {exc}.", "backtesting-agent")
             return out
-        mc = doc["mc"]
+        mc = timemachine.with_costs(doc["mc"], cost_per_unit, tm_plan.risk)
         lean = timemachine.lean(mc)
         edge = (lean[0] * 100) if lean else -100.0
         odds = {
@@ -861,7 +910,7 @@ class Trader:
             self.records[row_id] = {
                 "day": book.day, "symbol": signal.symbol, "playbook": signal.playbook,
                 "side": signal.side, "instrument": position.kind, "status": "open",
-                "max_loss": round(max_loss, 2), "net_pnl": None,
+                "max_loss": round(max_loss, 2), "net_pnl": None, "entered": f"{now:%H:%M}",
             }  # fmt: skip
         async with self._db() as db:
             db.add(
@@ -1022,8 +1071,8 @@ class Trader:
             return "the structure has nothing at risk, so it has no size"
         lot = position.lot_size
         lot_costs = position.costs(plan.entry, now, lot, opening=True, side=signal.side) * 2
-        lot_loss = per_unit * lot + lot_costs
-        capital_unit = value0 if value0 > 0 else per_unit
+        lot_loss, lot_capital = ins.option_lot(position.legs, value0, lot, lot_costs)
+        capital_unit = lot_capital / lot
         caps = {
             "most a trade may lose": math.floor(lim.max_loss_per_trade / lot_loss),
             "position cap": math.floor(
@@ -1607,7 +1656,8 @@ def position_state(position: ins.Position) -> dict[str, Any]:
         "kind": position.kind, "contract": position.contract, "lot_size": position.lot_size,
         "legs": [[leg.option_type, leg.strike, leg.action] for leg in position.legs],
         "expiry": position.expiry.isoformat() if position.expiry else None,
-        "vol": position.vol, "basis": position.basis, "offset": position.offset,
+        "vol": position.vol, "leg_vols": list(position.leg_vols), "gap_pct": position.gap_pct,
+        "basis": position.basis, "offset": position.offset,
         "rate": position.rate, "structure": position.structure,
         "price_source": position.price_source, "modelled": position.modelled,
     }  # fmt: skip
@@ -1622,7 +1672,8 @@ def position_from(row: OrchestratorTrade) -> ins.Position:
         state["kind"], state["contract"], lot_size=int(state["lot_size"]),
         legs=tuple(dv.Leg(t, float(k), a) for t, k, a in state.get("legs") or []),
         expiry=date.fromisoformat(state["expiry"]) if state.get("expiry") else None,
-        vol=state.get("vol"), basis=float(state.get("basis") or 0.0),
+        vol=state.get("vol"), leg_vols=tuple(state.get("leg_vols") or ()),
+        gap_pct=float(state.get("gap_pct") or 0.0), basis=float(state.get("basis") or 0.0),
         offset=float(state.get("offset") or 0.0), rate=float(state.get("rate") or 0.07),
         structure=state.get("structure"), price_source=state.get("price_source") or "",
         modelled=bool(state.get("modelled")),

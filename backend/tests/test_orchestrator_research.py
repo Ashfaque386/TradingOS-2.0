@@ -12,9 +12,9 @@ from src.core.config import get_settings
 from src.core.roles import Role
 from src.models.audit_log import AuditLog
 from src.models.research import ResearchProposal, ResearchStudy
-from src.orchestrator import research
+from src.orchestrator import research, research_ranges
 from src.orchestrator.playbooks import Signal, with_buffer
-from tests.test_orchestrator_trading import DAY, breakout_day
+from tests.test_orchestrator_trading import DAY, Source, breakout_day
 
 PASSWORD = "supersecret1"
 
@@ -62,13 +62,11 @@ def test_the_variants_change_one_setting_at_a_time():
         ("without opening-range breakout", "skip_playbook", "orb"),
         ("without order-block retest", "skip_playbook", "ob_retest"),
         ("without liquidity-sweep reversal", "skip_playbook", "sweep_reversal"),
-        ("position cap 25%", "max_position_pct", 25.0),
     ]
-    assert [v.name for v in got if v.info_only] == ["position cap 25%"]
     assert got[1].overrides == {"target_r": 1.5} and got[0].overrides == {}
     low = research.variants({"target_r": 1.2, "stop_buffer_atr": 0.4, "min_edge": 3.0})
     assert [v.value for v in low if v.key == "target_r"] == [1.7]  # never under 1R
-    assert [v.value for v in low if v.key == "stop_buffer_atr"] == [1.0, 2.0]
+    assert [v.value for v in low if v.key == "stop_buffer_atr"] == [1.0]  # 2 is past its range
     on = research.variants(
         {"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0, "min_expected_r": 0.1,
          "max_cost_r": 0.5}
@@ -85,18 +83,37 @@ def test_the_variants_change_one_setting_at_a_time():
     ]  # fmt: skip
 
 
-def test_the_position_cap_is_reported_but_never_picked_nor_proposed():
-    """A risk limit has its own approval: one approval must not change it, however well it does."""
-    by_name = {v.name: v for v in research.variants({"target_r": 2.0, "stop_buffer_atr": 0.1,
-                                                      "min_edge": 0.0})}  # fmt: skip
-    overall = {"current": {"avg_r": 0.1}, "position cap 25%": {"avg_r": 0.4}}
-    words = research.info_only_words(overall, by_name)
-    assert "+0.40R a trade against +0.10R" in words and "Settings > Risk limits" in words
-    assert research.info_only_words({"current": {"avg_r": 0.4}, **{
-        "position cap 25%": {"avg_r": 0.41}}}, by_name) == ""  # fmt: skip
+def test_what_is_traded_and_the_position_cap_are_tried_inside_their_ranges():
+    now = {"target_r": 2.0, "stop_buffer_atr": 0.1, "min_edge": 0.0, "max_position_pct": 10.0,
+           "allow_short": "on", "instrument": "cash", "index_instrument": "futures"}  # fmt: skip
+    got = {v.name: v for v in research.variants(now)}
+    assert {n for n in got if n.startswith("position")} == {
+        "position cap 5%", "position cap 15%", "position cap 20%"
+    }  # fmt: skip
+    assert got["no short selling"].overrides == {"allow_short": False}
+    assert got["setups traded as options"].overrides == {"instrument": "options"}
+    assert "index setups left out" in got and "index setups as options" in got
+    # at 20% the next steps are 25 and 30: the ceiling stops the second
+    names = [v.name for v in research.variants({**now, "max_position_pct": 20.0})]
+    assert "position cap 25%" in names and "position cap 30%" not in names
+    # nothing is tried outside the operator's own ranges, or for a setting switched off
+    mine = research_ranges.current() | {
+        "target_r": research_ranges.Range(True, 2.2, 3.0),
+        "index_instrument": research_ranges.Range(False),
+    }
+    names = [v.name for v in research.variants(now, mine)]
+    assert "target 2.5R" in names and "target 1.5R" not in names
+    assert not any(n.startswith("index setups") for n in names)
     assert research.value_words("skip_playbook", "ob_retest") == "order-block retest"
     assert research.value_words("min_stop_pct", 0.3) == "0.3%"
     assert research.value_words("max_cost_r", None) == "off"
+    assert research.value_words("allow_short", "off") == "off"
+    assert research.value_words("index_instrument", "skip") == "left out"
+
+
+def test_the_worst_losing_run_is_the_deepest_fall_from_the_best():
+    assert research.worst_run([1, 1, -1, -1, -0.5, 3, -1]) == 2.5
+    assert research.worst_run([-1, -1]) == 2.0 and research.worst_run([]) == 0.0
 
 
 def test_where_r_goes_is_in_the_score_and_the_report():
@@ -199,7 +216,9 @@ def test_no_proposal_without_enough_trades_an_edge_or_a_winner():
 # ---------------------------------------------------------------- a day, and a variant
 
 
-async def test_a_days_setups_are_found_once_and_played_by_a_variant(db_session_factory, lenient):
+async def test_a_days_setups_are_found_once_and_played_by_a_variant(
+    db_session_factory, lenient, monkeypatch
+):
     found = await research.collect(db_session_factory, breakout_day(), DAY, watch_count=2)
     assert found.watched == ["UPCO", "QUIETCO"]
     orb = [s for s in found.setups if s.playbook == "orb"]
@@ -221,6 +240,15 @@ async def test_a_days_setups_are_found_once_and_played_by_a_variant(db_session_f
         {},
     )
     assert wide[0]["net_pnl"] != current[0]["net_pnl"]  # a farther target, another outcome
+    # the day's past sessions are read once for all the variants, and give the same trades
+    assert set(found.history) == {"UPCO", "QUIETCO"}
+    monkeypatch.setattr(Source, "history", lambda *a: pytest.fail("read again"))
+    again = await research.simulate(
+        db_session_factory, breakout_day(), found, research.Variant("current"), {}
+    )
+    assert [(r["symbol"], r["net_pnl"]) for r in again] == [
+        (r["symbol"], r["net_pnl"]) for r in current
+    ]
     async with db_session_factory() as db:  # and no trades
         from src.models.orchestrator_trade import OrchestratorTrade
 
@@ -239,7 +267,7 @@ async def test_a_study_runs_writes_its_report_and_proposes(
     async def collect(sf, source, day, watch_count):
         return research.DaySetups(day, ["A"], [])
 
-    async def simulate(sf, source, setups, variant, lots, replays=research.STUDY_REPLAYS):
+    async def simulate(sf, source, setups, variant, lots, odds_seen=None):
         r = 0.4 if variant.name == "target 2.5R" else 0.1 if variant.name == "current" else -0.2
         return [rec(r * 100) for _ in range(10)]
 
@@ -265,11 +293,47 @@ async def test_a_study_runs_writes_its_report_and_proposes(
     assert "Proposed: the target from 2 to 2.5" in study.report
     assert "Walk-forward: picked target 2.5R (3×)" in study.report
     assert study.params["variants"][0] == "current"
+    assert study.params["progress"] == {"what": "steps", "played": 8, "of": 8}
     async with db_session_factory() as db:
         props = (await db.execute(select(ResearchProposal))).scalars().all()
     assert sorted(p.status for p in props) == ["pending", "superseded"]
     new = next(p for p in props if p.status == "pending")
     assert (new.key, new.current, new.proposed) == ("orchestrator_target_r", 2.0, 2.5)
+
+
+class KeepsItsDay:
+    """A store as the real ones are: it keeps the whole day it read last."""
+
+    prices: str | None = None
+
+    def read(self) -> None:
+        self.prices = "every stock's minutes"
+
+
+async def test_a_study_lets_go_of_each_days_prices(db_session_factory, monkeypatch, lenient):
+    """Seen 26 Dec 2026: 60 days kept to the end of a study ran it out of memory."""
+    stores = [KeepsItsDay() for _ in range(8)]
+    days = [(DAY - timedelta(days=8 - i), s) for i, s in enumerate(stores)]
+    monkeypatch.setattr(research, "study_days", lambda today, n: days)
+    read = []
+
+    async def collect(sf, source, day, watch_count):
+        source.read()
+        read.append(day)
+        return research.DaySetups(day, ["A"], [])
+
+    async def simulate(sf, source, setups, variant, lots, odds_seen=None):
+        assert source.prices  # one read serves every variant of the day
+        assert set(odds_seen) <= {setups.day}  # and so do the odds, for this day only
+        odds_seen[setups.day] = {}
+        setups.history = {"A": []}
+        return []
+
+    monkeypatch.setattr(research, "collect", collect)
+    monkeypatch.setattr(research, "simulate", simulate)
+    study = await research.run_study(db_session_factory, requested_by="tester", today=DAY)
+    assert study.status == "done" and read == [d for d, _ in days]
+    assert [s.prices for s in stores] == [None] * 8
 
 
 async def test_a_study_with_too_few_days_fails_and_says_why(

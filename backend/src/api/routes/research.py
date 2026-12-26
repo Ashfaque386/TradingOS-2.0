@@ -5,41 +5,64 @@ Every role may read the studies. Starting one, and approving or rejecting a prop
 administrator or a portfolio manager, and each is written to the audit log. Approving a proposal
 saves the operating value it names exactly as its Settings page does (and says so in the
 audit log): a study never changes a setting itself.
+
+A proposal for a risk limit (the largest position) is for an administrator or a risk manager, and
+approving it does what Settings > Risk limits does: the change is asked for, and a second person
+confirms it, unless "Ask a second person" is off. What a study may try at all is the administrator's
+(`/ranges`), and `/fits` says what one lot of each F&O name takes against the limits.
 """
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.api.routes import risk_limits
 from src.api.schemas import (
+    FitRow,
+    FitsResponse,
     PlaybookBacktestRequest,
     PlaybookBacktestResponse,
     ResearchProposalResponse,
+    ResearchRangeResponse,
     ResearchStudyRequest,
     ResearchStudyResponse,
+    SetResearchRangesRequest,
+    StageRiskLimitChangeRequest,
 )
 from src.audit.service import write_audit_entry
 from src.core import operator_settings as ops
+from src.core.config import get_settings
 from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
 from src.models.playbook_backtest import PlaybookBacktest
 from src.models.research import ResearchProposal, ResearchStudy
 from src.models.user import User
-from src.orchestrator import backtest, research
+from src.orchestration.risk_limit_catalog import limit_spec
+from src.orchestrator import backtest, fit, research, research_ranges
+from src.orchestrator.sources import IST
+from src.orchestrator.trading import Limits
 
 router = APIRouter(prefix="/research", tags=["research"])
 
 _DECIDE = [Role.SYSTEM_ADMINISTRATOR, Role.PORTFOLIO_MANAGER]
+_GOVERN = [Role.SYSTEM_ADMINISTRATOR, Role.RISK_MANAGER]
 register_policy("GET", "/api/v1/research/studies", roles=list(Role))
 register_policy("GET", "/api/v1/research/studies/{study_id}", roles=list(Role))
 register_policy("POST", "/api/v1/research/studies", roles=_DECIDE)
-register_policy("POST", "/api/v1/research/proposals/{proposal_id}/approve", roles=_DECIDE)
-register_policy("POST", "/api/v1/research/proposals/{proposal_id}/reject", roles=_DECIDE)
+# Which proposals each of them may decide is checked in `_decide`.
+_ANY_DECIDER = [*_DECIDE, Role.RISK_MANAGER]
+register_policy("POST", "/api/v1/research/proposals/{proposal_id}/approve", roles=_ANY_DECIDER)
+register_policy("POST", "/api/v1/research/proposals/{proposal_id}/reject", roles=_ANY_DECIDER)
+register_policy("GET", "/api/v1/research/ranges", roles=list(Role))
+register_policy("PUT", "/api/v1/research/ranges", roles=[Role.SYSTEM_ADMINISTRATOR])
+register_policy("GET", "/api/v1/research/fits", roles=list(Role))
 register_policy("GET", "/api/v1/research/backtests", roles=list(Role))
 register_policy("GET", "/api/v1/research/backtests/{backtest_id}", roles=list(Role))
 register_policy(
@@ -54,8 +77,13 @@ def _iso(moment: datetime | None) -> str | None:
     return moment.isoformat(timespec="seconds") if moment else None
 
 
-def _proposal(p: ResearchProposal) -> ResearchProposalResponse:
+def _is_risk_limit(p: ResearchProposal) -> bool:
+    return limit_spec(p.key) is not None
+
+
+def _proposal(p: ResearchProposal, needs_second_person: bool = False) -> ResearchProposalResponse:
     return ResearchProposalResponse(
+        risk_limit=_is_risk_limit(p), needs_second_person=needs_second_person,
         id=str(p.id), study_id=str(p.study_id), key=p.key, current=p.current,
         proposed=p.proposed, reason=p.reason, evidence=p.evidence, status=p.status,
         decided_by=p.decided_by, decided_at=_iso(p.decided_at), created_at=_iso(p.created_at) or "",
@@ -150,6 +178,9 @@ async def _decide(
         raise HTTPException(status_code=404, detail="No such proposal.")
     if p.status != "pending":
         raise HTTPException(status_code=409, detail=f"The proposal is already {p.status}.")
+    if user.role not in (_GOVERN if _is_risk_limit(p) else _DECIDE):
+        who = "a risk manager" if _is_risk_limit(p) else "a portfolio manager"
+        raise HTTPException(status_code=403, detail=f"An administrator or {who} decides this one.")
     p.status = "approved" if approve else "rejected"
     p.decided_by, p.decided_at = user.email[:64], datetime.now(UTC)
     await write_audit_entry(
@@ -167,8 +198,11 @@ async def approve_proposal(
     current_user: User = Depends(require_role),
     db: AsyncSession = Depends(get_db),
 ) -> ResearchProposalResponse:
-    """Approves it and saves the operating value it names, as Settings does."""
+    """Approves it and saves the operating value it names, as Settings does; or, for a risk limit,
+    asks for the change as Settings > Risk limits does."""
     p = await _decide(db, proposal_id, current_user, approve=True)
+    if _is_risk_limit(p):
+        return await _ask_for_limit(db, p, current_user)
     try:
         value = ops.validate(p.key, p.proposed)
     except ops.OperatingValueRefused as exc:
@@ -186,6 +220,26 @@ async def approve_proposal(
     return _proposal(p)
 
 
+async def _ask_for_limit(
+    db: AsyncSession, p: ResearchProposal, user: User
+) -> ResearchProposalResponse:
+    """The same steps, checks and audit entries as a change asked for by hand. On their own (no
+    second person asked), the person who approves the proposal also confirms and applies it."""
+    alone = get_settings().second_person == "off"
+    asked = await risk_limits.stage_risk_limit_change_endpoint(
+        StageRiskLimitChangeRequest(
+            limit_name=p.key, proposed_value=float(p.proposed),
+            reason=f"Proposed by the research study of {p.created_at:%d %B %Y}",
+        ),
+        db, user,
+    )  # fmt: skip
+    if alone:
+        await risk_limits.confirm_risk_limit_change_endpoint(asked.id, db, user)
+        await risk_limits.apply_risk_limit_change_endpoint(asked.id, db, user)
+    await db.refresh(p)
+    return _proposal(p, needs_second_person=not alone)
+
+
 @router.post("/proposals/{proposal_id}/reject")
 async def reject_proposal(
     proposal_id: uuid.UUID,
@@ -196,6 +250,76 @@ async def reject_proposal(
     await db.commit()
     await db.refresh(p)
     return _proposal(p)
+
+
+# ---- what a study may try, and what fits the money
+
+
+def _ranges() -> list[ResearchRangeResponse]:
+    now = research_ranges.current()
+    out = []
+    for lever in research_ranges.LEVERS:
+        entry = None if lever.is_risk_limit else ops.entry_for(lever.setting)
+        spec = limit_spec(lever.setting)
+        kept = now[lever.key]
+        least, most = (None, None) if lever.is_choice else lever.bounds
+        labels = dict(zip(entry.choices, entry.choice_labels, strict=False)) if entry else {}
+        out.append(
+            ResearchRangeResponse(
+                key=lever.key, setting=lever.setting, label=research_ranges.label(lever),
+                unit=entry.unit if entry else spec.unit if spec else None,
+                choices=[labels.get(c, c.capitalize()) for c in lever.choices],
+                minimum=least, maximum=most, risk_limit=lever.is_risk_limit,
+                on=kept.on, low=kept.low, high=kept.high,
+            )
+        )  # fmt: skip
+    return out
+
+
+@router.get("/ranges")
+async def get_ranges(_user: User = Depends(require_role)) -> list[ResearchRangeResponse]:
+    """Each setting a study may change: whether it may, and how far."""
+    return _ranges()
+
+
+@router.put("/ranges")
+async def set_ranges(
+    body: SetResearchRangesRequest,
+    current_user: User = Depends(require_role),
+    db: AsyncSession = Depends(get_db),
+) -> list[ResearchRangeResponse]:
+    """Saves them for the next study; 422, in words, for a range that cannot be."""
+    try:
+        new = research_ranges.clean({k: r.model_dump() for k, r in body.ranges.items()})
+    except research_ranges.RangeRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    old = get_settings().research_ranges
+    kept = {**old, **new}
+    await ops.save_value(db, research_ranges.KEY, kept, updated_by=current_user.email)
+    await write_audit_entry(
+        db, actor=current_user.email, action="research.ranges_changed",
+        entity_type="operator_setting", entity_id=research_ranges.KEY,
+        details={"old": {k: old.get(k) for k in new}, "new": new},
+    )  # fmt: skip
+    await db.commit()
+    research_ranges.set_now(kept)
+    return _ranges()
+
+
+@router.get("/fits")
+async def get_fits(_user: User = Depends(require_role)) -> FitsResponse:
+    """Every F&O name against the limits, at NSE's last closing prices."""
+    lim = Limits.resolve()
+    today = datetime.now(IST).date()
+    found = await asyncio.to_thread(
+        fit.survey, Path(get_settings().data_lake_path), today + timedelta(days=1), lim
+    )
+    day, rows = found or (None, ())
+    return FitsResponse(
+        day=day.isoformat() if day else None, max_loss=lim.max_loss_per_trade,
+        position=lim.money.position, counts=fit.counts(rows),
+        rows=[FitRow.model_validate(asdict(r)) for r in rows],
+    )  # fmt: skip
 
 
 # ---- backtests of the playbooks (one pipeline, stage C)

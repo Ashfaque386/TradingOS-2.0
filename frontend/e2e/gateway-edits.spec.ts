@@ -252,6 +252,7 @@ test.describe('skills', () => {
 
       await expect(page.getByPlaceholder('skill-id')).toHaveCount(0) // there is no box to type an id into
       const choose = page.getByLabel('Skill to give')
+      await expect(choose).toBeVisible() // the next line reads it at once, drawn or not
       const options = await choose.locator('option').allInnerTexts()
       expect(options).toContain('Valuation')
       expect(options).not.toContain('Latest price') // held already

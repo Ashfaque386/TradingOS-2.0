@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -218,7 +219,11 @@ class Orchestrator:
                         )
                     )  # fmt: skip
                 return out
-            symbols, turnover = choose(self.source, w.day, now, self.watch_count(), self.market)
+            dear = await self._too_dear(w.day)
+            symbols, turnover, missed = choose(
+                self.source, w.day, now, self.watch_count(), self.market, dear
+            )
+            missed = [s for s in missed if s not in INDICES]
             if not symbols:
                 if self._no_bars_said != w.day:
                     self._no_bars_said = w.day
@@ -242,13 +247,17 @@ class Orchestrator:
                 await self._start_trading(w.day, symbols)
             plan = await self._plan(now, st, stocks, indices)
             also = f" And the indices {' and '.join(indices)}." if indices else ""
+            for symbol in missed:
+                why = dear[symbol]
+                also += f" {symbol} gave up its place: {why[:1].lower()}{why[1:]}."
             out.append(
                 Decision(
                     now, st.state, "watchlist", "chosen",
                     f"Watching the {len(stocks)} most traded F&O stocks of the first 15 minutes: "
                     f"{', '.join(stocks)}.{also}",
                     agent="screener-agent",
-                    details={"symbols": symbols, "turnover": turnover, "source": self.source.name},
+                    details={"symbols": symbols, "turnover": turnover, "source": self.source.name,
+                             "left_out": {s: dear[s] for s in missed}},
                 )
             )  # fmt: skip
             out.append(plan)
@@ -322,21 +331,39 @@ class Orchestrator:
                     out += await self.trader.consider(orb, bars, st)
         return out
 
+    async def _too_dear(self, day: date) -> dict[str, str]:
+        """The names one lot (or one share) of which is over the operator's limits, with why: they
+        could be watched all day and never traded. Empty while the playbooks are off, or with no
+        prices kept from the last session."""
+        if not self.playbooks():
+            return {}
+        from src.core.config import get_settings
+        from src.orchestrator import fit
+
+        lim = Limits.resolve(self.trader.overrides)
+        try:
+            return await asyncio.to_thread(
+                fit.left_out, Path(get_settings().data_lake_path), day, lim
+            )
+        except Exception:  # noqa: BLE001 - every setup is judged on its own price anyway
+            logger.exception("orchestrator.fit_unavailable")
+            return {}
+
     async def _plan(
         self, now: datetime, st: StateAt, stocks: Sequence[str], indices: Sequence[str]
     ) -> Decision:
         """The day's plan, in words, when the stocks are chosen: the `plan` alert's text."""
         from src.data.nse_lists import lists_for
-        from src.orchestrator.trading import Limits
 
         watched = [*stocks, *indices]
+        lim = Limits.resolve(self.trader.overrides)
         if self.playbooks():
-            lim = Limits.resolve(self.trader.overrides)
             how = {"cash": "in cash", "futures": "with futures", "options": "with options"}[
                 lim.instrument
             ]
-            if lim.instrument == "cash" and lim.index_instrument == "futures":
-                how += " (NIFTY and BANKNIFTY as their futures)"
+            if lim.instrument == "cash" and lim.index_instrument != "skip":
+                what = "their futures" if lim.index_instrument == "futures" else "option trades"
+                how += f" (NIFTY and BANKNIFTY as {what})"
             trading = (
                 f"The playbooks trade on paper {how}: at most ₹{lim.max_loss_per_trade:,.0f} a "
                 f"trade, ₹{lim.max_daily_loss:,.0f} a day, {lim.max_trades_per_day} trades; no new "
@@ -358,6 +385,11 @@ class Orchestrator:
                 notes.append(f"NSE's {which} for today could not be read.")
             elif hit := sorted(set(watched) & names):
                 notes.append(f"{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} {words}.")
+        dear = await self._too_dear(now.date())
+        for symbol in indices:
+            if symbol in dear and lim.index_instrument != "skip":
+                why = dear[symbol]
+                notes.append(f"{symbol} is only watched: {why[:1].lower()}{why[1:]}.")
         reason = " ".join([f"Watching {', '.join(watched)}.", trading, *notes])
         return Decision(
             now, st.state, "plan", "day", reason, agent="ceo-agent",

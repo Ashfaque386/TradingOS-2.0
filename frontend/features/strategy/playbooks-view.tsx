@@ -14,6 +14,7 @@ import { needsSecondPerson } from '@/lib/operating-values'
 import { PLAYBOOK_RULES, STEPS, valueWords } from '@/lib/playbooks'
 import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
+import { MoneyFitsPanel } from './fits-panel'
 import { PlaybookSketch } from './playbook-sketch'
 
 // What the page shows of the settings, in the order a person asks about them.
@@ -77,6 +78,7 @@ export function PlaybooksView() {
           )}
         </Panel>
       </div>
+      <MoneyFitsPanel />
     </div>
   )
 }

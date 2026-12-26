@@ -419,6 +419,18 @@
     "RiskManager",
     "SystemAdministrator"
   ],
+  "GET /api/v1/research/fits": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
+  "GET /api/v1/research/ranges": [
+    "PortfolioManager",
+    "ReadOnlyAuditor",
+    "RiskManager",
+    "SystemAdministrator"
+  ],
   "GET /api/v1/research/studies": [
     "PortfolioManager",
     "ReadOnlyAuditor",
@@ -705,10 +717,12 @@
   ],
   "POST /api/v1/research/proposals/{proposal_id}/approve": [
     "PortfolioManager",
+    "RiskManager",
     "SystemAdministrator"
   ],
   "POST /api/v1/research/proposals/{proposal_id}/reject": [
     "PortfolioManager",
+    "RiskManager",
     "SystemAdministrator"
   ],
   "POST /api/v1/research/studies": [
@@ -800,6 +814,9 @@
   ],
   "PUT /api/v1/orchestrator/control": [
     "PortfolioManager",
+    "SystemAdministrator"
+  ],
+  "PUT /api/v1/research/ranges": [
     "SystemAdministrator"
   ],
   "PUT /api/v1/screener/journal/{entry_id}": [

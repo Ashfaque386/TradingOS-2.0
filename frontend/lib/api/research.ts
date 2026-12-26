@@ -1,5 +1,5 @@
 // Playbook backtests and the off-day research.
-import { apiGet, apiPost } from './client'
+import { apiGet, apiPost, apiPut } from './client'
 
 /** Backtests of the playbooks (backend/src/orchestrator/backtest.py). */
 export interface PlaybookBacktestTrade { day: string; symbol: string; playbook: string; side: string; instrument: string; net: number; r: number | null; exit: string | null }
@@ -58,6 +58,21 @@ export interface ResearchProposal {
   decided_by: string | null
   decided_at: string | null
   created_at: string
+  /** A limit on the money: whoever governs those decides it, and it is asked for as every limit is. */
+  risk_limit: boolean
+  /** Said when it is approved: someone else still has to agree before it is in force. */
+  needs_second_person: boolean
+}
+/** A change the optimization agent asked to try. It was shown the older half of the days only. */
+export interface ResearchIdea {
+  name: string
+  key: string
+  value: number | string | null
+  why: string
+  /** Why it was not tried, or null when it was. */
+  refused: string | null
+  unseen?: ResearchScore
+  current_unseen?: ResearchScore
 }
 export interface ResearchStudy {
   id: string
@@ -68,19 +83,56 @@ export interface ResearchStudy {
   first_day: string | null
   last_day: string | null
   days: number
-  params: { days?: number; variants?: string[]; current?: Record<string, number> }
+  params: { days?: number; variants?: string[]; current?: Record<string, unknown>; progress?: { what: 'steps' | 'ideas'; played: number; of: number } }
   results: {
     setups?: number
     variants?: string[]
     overall?: Record<string, ResearchScore>
     walk_forward?: { steps: WalkForwardStep[]; picked_out_of_sample: ResearchScore; current_out_of_sample: ResearchScore; picks: Record<string, number> }
     verdict?: string
+    ideas?: ResearchIdea[]
+    /** Why there are none. */
+    ideas_note?: string | null
+    ideas_shown?: [string, string]
   }
   report: string
   error: string | null
   proposals: ResearchProposal[]
 }
 export const getResearchStudies = () => apiGet<ResearchStudy[]>('/api/v1/research/studies')
-export const startResearchStudy = (days = 30) => apiPost<ResearchStudy>('/api/v1/research/studies', { days })
+/** Over as many days as Settings > Trading desk says. */
+export const startResearchStudy = () => apiPost<ResearchStudy>('/api/v1/research/studies', {})
 export const approveResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/approve`, {})
 export const rejectResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/reject`, {})
+
+/** What the research may do with one setting (backend/src/orchestrator/research_ranges.py). */
+export interface ResearchRange {
+  key: string
+  setting: string
+  label: string
+  unit: string | null
+  /** In words; empty for a number. */
+  choices: string[]
+  /** The furthest a range may go. */
+  minimum: number | null
+  maximum: number | null
+  risk_limit: boolean
+  on: boolean
+  low: number | null
+  high: number | null
+}
+export const getResearchRanges = () => apiGet<ResearchRange[]>('/api/v1/research/ranges')
+export const saveResearchRanges = (ranges: Record<string, Pick<ResearchRange, 'on' | 'low' | 'high'>>) => apiPut<ResearchRange[]>('/api/v1/research/ranges', { ranges })
+
+/** Whether one lot of a name fits the limits, one way of trading it (backend/src/orchestrator/fit.py). */
+export interface FitWay { fits: boolean; words: string; loss: number | null; tied_up: number | null }
+export interface FitRow { symbol: string; is_index: boolean; price: number; lot: number; share: FitWay; future: FitWay; up: FitWay; down: FitWay }
+export interface MoneyFits {
+  /** The session whose closing prices were used; null while none are kept. */
+  day: string | null
+  max_loss: number
+  position: number
+  counts: { names: number; shares: number; futures: number; options: number }
+  rows: FitRow[]
+}
+export const getMoneyFits = () => apiGet<MoneyFits>('/api/v1/research/fits')

@@ -4,6 +4,7 @@ playbooks."""
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -223,10 +224,13 @@ async def test_a_backtest_plays_the_chosen_playbooks_and_keeps_every_trade(
     from src.orchestrator.playbooks import Signal
 
     days = [DAY - timedelta(days=3), DAY - timedelta(days=2)]
-    monkeypatch.setattr(backtest, "days_between", lambda a, b: [(d, object()) for d in days])
+    stores = [SimpleNamespace(prices=None) for _ in days]
+    pairs = list(zip(days, stores, strict=True))
+    monkeypatch.setattr(backtest, "days_between", lambda a, b: pairs)
     seen_variants = []
 
     async def collect(sf, source, day, watch_count):
+        source.prices = "every stock's minutes"
         sig = lambda pb: Signal("UPCO", pb, "buy", datetime.combine(day, datetime.min.time()),  # noqa: E731
                                 100.0, 99.0, "x", "x")  # fmt: skip
         return research.DaySetups(day, ["UPCO"], [sig("orb"), sig("ob_retest")])
@@ -254,6 +258,7 @@ async def test_a_backtest_plays_the_chosen_playbooks_and_keeps_every_trade(
     done = await backtest.run_backtest(db_session_factory, row.id)
     assert done.status == "done" and done.days == 2 and done.first_day == days[0]
     assert seen_variants == [{"target_r": 1.5}, {"target_r": 1.5}]
+    assert [s.prices for s in stores] == [None, None]  # each day's prices go once it is played
     res = done.results
     assert res["score"]["trades"] == 2 and res["score"]["net"] == 100.0
     assert res["by_playbook"]["orb"]["avg_r"] == 0.5 and not res["modelled"]

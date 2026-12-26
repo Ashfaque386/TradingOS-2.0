@@ -1,7 +1,7 @@
 """The AI agents' work for the orchestrator (one pipeline, stage C): words, never decisions.
 
 The roster's agents (src.gateway.roster) are the orchestrator's roles; every decision in the log
-names the one whose step it was. Four of them also write, through the LLM router
+names the one whose step it was. Five of them also write, through the LLM router
 (src.agents.llm_router), when a model is configured and the agent is switched on in the Agent
 Gateway:
 
@@ -10,6 +10,8 @@ Gateway:
 - the **Market analyst** reads the day's plan when the stocks are chosen (src.orchestrator.alerts,
   sent with the plan alert, in the background);
 - the **Evaluator** writes the review under the daily and weekly reports (src.orchestrator.reports);
+- the **Optimization agent** picks a few of the changes a study tests (src.orchestrator.ideas): what
+  it picks is tested by code, on days it was not shown, before anything is proposed;
 - the **CEO chat** answers questions about the day with the desk in front of it
   (`desk_context`, src.orchestration.chat).
 
@@ -40,8 +42,8 @@ def agent_enabled(agent_id: str) -> bool:
     return effective is None or effective.enabled
 
 
-async def write(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> str | None:
-    """The agent's words on `task`, or None (switched off, no model, too slow, or empty)."""
+async def ask(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> str | None:
+    """The agent's answer as it came, or None (switched off, no model, too slow, or empty)."""
     if not agent_enabled(agent_id):
         return None
     from src.agents.llm_router import get_llm_router
@@ -53,7 +55,12 @@ async def write(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -
     except Exception as exc:  # noqa: BLE001 - no words is an answer: nothing waits on them
         logger.info("orchestrator.agent_silent", agent=agent_id, reason=type(exc).__name__)
         return None
-    text = " ".join((result.text or "").split())
+    return (result.text or "").strip() or None
+
+
+async def write(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> str | None:
+    """The agent's words on `task`, on one line and short, or None."""
+    text = " ".join((await ask(agent_id, task, timeout=timeout) or "").split())
     return text[:MAX_WORDS_CHARS] or None
 
 

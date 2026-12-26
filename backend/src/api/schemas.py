@@ -1869,7 +1869,7 @@ class PlaybookBacktestResponse(BaseModel):
 
 
 class ResearchStudyRequest(BaseModel):
-    days: int = Field(default=30, ge=4, le=120)
+    days: int | None = Field(default=None, ge=4, le=120)  # None: the setting's
     watch_count: int = Field(default=10, ge=1, le=30)
 
 
@@ -1885,6 +1885,62 @@ class ResearchProposalResponse(BaseModel):
     decided_by: str | None
     decided_at: str | None
     created_at: str
+    # A risk limit: decided by those who govern risk limits, and approving it asks for the change.
+    risk_limit: bool = False
+    # Approved just now, and not in force until someone else confirms it (Settings > Risk limits).
+    needs_second_person: bool = False
+
+
+class ResearchRange(BaseModel):
+    """What the research may do with one setting; the range is empty for a choice."""
+
+    on: bool
+    low: float | None = None
+    high: float | None = None
+
+
+class ResearchRangeResponse(ResearchRange):
+    key: str
+    setting: str
+    label: str
+    unit: str | None
+    choices: list[str]  # in words; empty for a number
+    minimum: float | None  # the furthest a range may go
+    maximum: float | None
+    risk_limit: bool
+
+
+class SetResearchRangesRequest(BaseModel):
+    ranges: dict[str, ResearchRange]
+
+
+class FitWay(BaseModel):
+    fits: bool
+    words: str
+    loss: float | None
+    tied_up: float | None
+
+
+class FitRow(BaseModel):
+    symbol: str
+    is_index: bool
+    price: float
+    lot: int
+    share: FitWay
+    future: FitWay
+    up: FitWay
+    down: FitWay
+
+
+class FitsResponse(BaseModel):
+    """What one lot of each F&O name takes, against the operator's limits; no rows while no recent
+    closing prices are kept."""
+
+    day: str | None
+    max_loss: float
+    position: float
+    counts: dict[str, int]
+    rows: list[FitRow]
 
 
 class ResearchStudyResponse(BaseModel):

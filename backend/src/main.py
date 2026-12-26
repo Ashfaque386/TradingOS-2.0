@@ -97,6 +97,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             logger.info("risk_limits.applied", names=applied_limits)
     except Exception:  # noqa: BLE001 - the defaults apply instead
         logger.exception("risk_limits.not_applied")
+    try:  # what the evening research may test (Strategy > Research), after the limits it obeys
+        from src.orchestrator.research_ranges import apply_stored as apply_stored_ranges
+
+        await apply_stored_ranges(AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 - the ranges the code starts with apply instead
+        logger.exception("research_ranges.not_applied")
     try:
         await load_settings_holidays(AsyncSessionLocal)
     except Exception:  # noqa: BLE001 - the calendar keeps its fixed and file holidays

@@ -156,8 +156,11 @@ async def test_the_catalog_lists_the_limits_with_what_is_in_force(client, make_u
     assert set(entries) == {
         "max_drawdown_pct", "ws_latency_ms", "orchestrator_capital",
         "orchestrator_max_loss_per_trade", "orchestrator_max_daily_loss",
-        "orchestrator_max_position_pct",
+        "orchestrator_max_position_pct", "orchestrator_position_ceiling_pct",
     }  # fmt: skip
+    # the largest position may be set up to its ceiling, which is a limit of its own
+    assert entries["orchestrator_max_position_pct"]["maximum"] == 25.0
+    assert entries["orchestrator_position_ceiling_pct"]["effective"] == 25.0
     assert entries["orchestrator_max_loss_per_trade"]["enforced"] is True
     assert entries["orchestrator_max_loss_per_trade"]["unit"] == "₹"
     drawdown = entries["max_drawdown_pct"]

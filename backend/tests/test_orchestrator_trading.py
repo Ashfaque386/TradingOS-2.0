@@ -702,7 +702,7 @@ async def test_index_setups_trade_as_futures_on_paper_when_set(
 ):
     out = await index_opened(Trader(db_session_factory, mode="replay", run_id=None), {"NIFTY": 10})
     assert (out[-1].step, out[-1].verdict) == ("instrument", "skipped")
-    assert "or set Index setups to futures" in out[-1].reason
+    assert "leaves its setups out" in out[-1].reason
     monkeypatch.setattr(lenient, "orchestrator_index_instrument", "futures")
     out = await index_opened(Trader(db_session_factory, mode="replay", run_id=None), {"NIFTY": 10})
     chosen = next(d for d in out if d.step == "instrument")
@@ -712,7 +712,11 @@ async def test_index_setups_trade_as_futures_on_paper_when_set(
     # live, or a dry run of it, trades stocks only
     dry = await index_opened(Trader(db_session_factory, mode="dry_run", run_id=None), {"NIFTY": 10})
     assert (dry[-1].step, dry[-1].verdict) == ("instrument", "skipped")
-    assert "futures on paper only" in dry[-1].reason
+    assert "futures or options on paper only" in dry[-1].reason
+    # one lot worth more than a position may hold is refused before any odds are worked out
+    big = await index_opened(Trader(db_session_factory, mode="replay", run_id=None), {"NIFTY": 65})
+    assert (big[-1].step, big[-1].verdict) == ("instrument", "skipped")
+    assert "over the ₹50,000 a position may hold" in big[-1].reason
 
 
 async def test_anything_open_after_the_session_is_closed_at_its_last_price(

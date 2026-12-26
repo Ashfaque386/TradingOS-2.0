@@ -8,19 +8,24 @@ list and the engine's reads cannot drift apart.
 
 from dataclasses import dataclass
 
+from src.core.config import get_settings
+
 __all__ = [
     "MAX_DRAWDOWN_LIMIT",
-    "MAX_POSITION_CEILING_PCT",
+    "POSITION_CEILING",
+    "POSITION_LIMIT",
     "RISK_LIMIT_CATALOG",
     "RiskLimitSpec",
+    "highest_allowed",
     "limit_spec",
 ]
 
 MAX_DRAWDOWN_LIMIT = "max_drawdown_pct"
 WS_LATENCY_LIMIT = "ws_latency_ms"
-# The largest position that can be approved, and the most the risk gate ever lets through
-# (src.orchestrator.house_limit): the operator's ceiling, 25 December 2026.
-MAX_POSITION_CEILING_PCT = 25.0
+POSITION_LIMIT = "orchestrator_max_position_pct"
+# How high the one above may be set: a limit of its own, approved like any other. No study and no
+# agent may propose it (src.orchestrator.research_ranges); 25% unless the operator approves another.
+POSITION_CEILING = "orchestrator_position_ceiling_pct"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +97,7 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         setting="orchestrator_max_daily_loss",
     ),
     RiskLimitSpec(
-        name="orchestrator_max_position_pct",
+        name=POSITION_LIMIT,
         label="Largest position",
         description=(
             "The most one trade may hold, as a share of the playbooks' capital: a stock or a "
@@ -101,9 +106,23 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         unit="%",
         default=10.0,
         minimum=1.0,
-        maximum=MAX_POSITION_CEILING_PCT,
+        maximum=100.0,
         enforced=True,
-        setting="orchestrator_max_position_pct",
+        setting=POSITION_LIMIT,
+    ),
+    RiskLimitSpec(
+        name=POSITION_CEILING,
+        label="Ceiling for the largest position",
+        description=(
+            "The most the largest position may ever be set to, by a person or by a research "
+            "proposal. It holds on every order, whatever the largest position says."
+        ),
+        unit="%",
+        default=25.0,
+        minimum=1.0,
+        maximum=100.0,
+        enforced=True,
+        setting=POSITION_CEILING,
     ),
     RiskLimitSpec(
         name=WS_LATENCY_LIMIT,
@@ -122,3 +141,10 @@ _BY_NAME = {spec.name: spec for spec in RISK_LIMIT_CATALOG}
 
 def limit_spec(name: str) -> RiskLimitSpec | None:
     return _BY_NAME.get(name)
+
+
+def highest_allowed(spec: RiskLimitSpec) -> float:
+    """The most a limit may be set to now: the largest position stops at its approved ceiling."""
+    if spec.name == POSITION_LIMIT:
+        return min(spec.maximum, get_settings().orchestrator_position_ceiling_pct)
+    return spec.maximum

@@ -99,7 +99,6 @@ def test_strikes_time_and_volatility():
     assert dv.model_strike_step("X", 12_807) == 100 and dv.model_strike_step("X", 20) == 0.5
     with pytest.raises(dv.DerivativeError):
         dv.model_strike_step("X", 0)
-    assert dv.listed_step([1500, 1480, 1520, 1520, 1460]) == 20 and dv.listed_step([1500]) is None
     assert dv.atm_strike(1173.4, 20) == 1180 and dv.atm_strike(1170, 20) == 1160
     assert dv.years_to(date(2026, 12, 15), datetime(2026, 12, 14, 15, 30)) == pytest.approx(1 / 365)
     assert dv.years_to(date(2026, 12, 14), datetime(2026, 12, 15, 9, 0)) == 0
@@ -150,7 +149,7 @@ def test_the_structures_their_value_and_their_worst_case():
 
 
 def test_a_modelled_future_and_option_say_so_and_price_off_the_underlying():
-    fut = ins.model_future("INFY", 400, DAY, 3, every_day)
+    fut = ins.model_future("INFY", 400, 1175.0, DAY, 3, every_day)
     assert fut.modelled and "modelled" in fut.price_source and fut.contract == "INFY 29 Dec future"
     assert fut.unit_value(1175.0, at(10, 0)) == 1175.0 and fut.side_sign("sell") == -1
     opt = ins.model_option(
@@ -221,7 +220,7 @@ def test_a_modelled_future_and_option_say_so_and_price_off_the_underlying():
 
 def test_costs_follow_the_segment():
     eq = ins.equity("INFY")
-    fut = ins.model_future("INFY", 400, DAY, 3, every_day)
+    fut = ins.model_future("INFY", 400, 1175.0, DAY, 3, every_day)
     opt = ins.model_option(
         "INFY",
         "up",
@@ -310,19 +309,20 @@ async def test_a_real_days_options_are_priced_from_the_chain_and_marked_at_its_i
     # at entry the position is worth what the chain asked, offset and all
     assert ins.entry_value(opt, 1175.0, at(10, 0)) == pytest.approx(opt.entry_prices["buy 1180 CE"])
     assert "implied volatility of" in opt.price_source
-    with pytest.raises(ins.Unavailable, match="no buy 1220 CE|lists no sell 1220 CE"):
-        await ins.live_option(
-            FakeBroker(),
-            "INFY",
-            "up",
-            1175.0,
-            at(10, 0),
-            0.30,
-            structure="debit_spread",
-            max_iv=60,
-            min_days=3,
-            rate=0.07,
-        )
+    # the chain has no 1220: the spread is one strike wide instead of two
+    narrow = await ins.live_option(
+        FakeBroker(),
+        "INFY",
+        "up",
+        1175.0,
+        at(10, 0),
+        0.30,
+        structure="debit_spread",
+        max_iv=60,
+        min_days=3,
+        rate=0.07,
+    )
+    assert [leg.label() for leg in narrow.legs] == ["buy 1180 CE", "sell 1200 CE"]
     with pytest.raises(ins.Unavailable, match="over the 10%"):
         await ins.live_option(
             FakeBroker(chain_gap=0.5),
@@ -389,8 +389,9 @@ async def test_options_are_sized_on_everything_they_can_lose(db_session_factory,
         overrides={"instrument": "options", "option_structure": "long", "max_loss_per_trade": 300},
     )
     out = await opened_fno(tight, source)
-    assert (out[-1].step, out[-1].verdict) == ("size", "skipped")
-    assert "the whole premium and costs" in out[-1].reason
+    # one lot is too big, and "buy one option" is not turned into something else
+    assert (out[-1].step, out[-1].verdict) == ("instrument", "skipped")
+    assert "over the ₹300 a trade may lose" in out[-1].reason
 
     roomy = Trader(
         db_session_factory,

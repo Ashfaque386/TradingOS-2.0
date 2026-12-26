@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { useAuth } from '@/components/shell/auth-provider'
 import { ErrorNotice } from '@/components/ui/error-notice'
@@ -11,23 +12,32 @@ import {
   type ResearchScore,
   type ResearchStudy,
   approveResearchProposal,
+  getOperatingValues,
   getResearchStudies,
   rejectResearchProposal,
   startResearchStudy,
 } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
 import { daySpan, many, momentShort, plainly, profit, results, tone } from '@/lib/format'
+import { needsSecondPerson } from '@/lib/operating-values'
 import { can } from '@/lib/permissions'
-import { FEW_TRADES, costWords, rankedVariants, settingName, settingValue, studyHeadline, studyReason, variantWords } from '@/lib/research'
+import { FEW_TRADES, costWords, progressWords, rankedVariants, settingName, settingValue, studyHeadline, studyReason, variantWords } from '@/lib/research'
+import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
+import { Ideas } from './research-ideas'
+import { Ranges } from './research-ranges'
 
 // The off-day research: what each study came to, everything it tried, how that held up on days it never
 // saw, and the changes it proposes. A proposal changes nothing until a person approves it.
 export function ResearchView() {
   const { role } = useAuth()
   const mayStart = can(role, 'POST /api/v1/research/studies')
-  const mayDecide = can(role, 'POST /api/v1/research/proposals/{proposal_id}/approve')
+  // a limit on the money is decided by whoever governs those, another setting by whoever runs the research
+  const mayDecide = (p: ResearchProposal) => p.risk_limit ? can(role, 'POST /api/v1/risk-limits/stage') : mayStart
   const studies = usePolling(getResearchStudies, { intervalMs: 15_000 })
+  const values = usePolling(getOperatingValues, { intervalMs: 300_000 })
+  const secondPerson = needsSecondPerson(values.data?.values)
+  const [asked, setAsked] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
@@ -41,8 +51,10 @@ export function ResearchView() {
   async function act(key: string, run: () => Promise<unknown>, failed: string) {
     setBusy(key)
     setError(null)
+    setAsked(false)
     try {
-      await run()
+      const got = await run()
+      if ((got as Partial<ResearchProposal> | null)?.needs_second_person) setAsked(true)
       await studies.refresh()
     } catch (err) {
       setError(messageOf(err, failed))
@@ -56,24 +68,26 @@ export function ResearchView() {
       <PageHeader
         title="Research"
         actions={mayStart && (
-          <button type="button" className="btn" disabled={busy !== null || Boolean(running)} onClick={() => void act('start', () => startResearchStudy(30), 'Could not start a study.')}>
+          <button type="button" className="btn" disabled={busy !== null || Boolean(running)} onClick={() => void act('start', () => startResearchStudy(), 'Could not start a study.')}>
             {running ? 'A study is running…' : 'Run a study now'}
           </button>
         )}
       >
-        The playbooks played again over the last 30 recorded days, as they are set and with one setting changed at a time. It runs every evening. Nothing changes until you approve it.
+        The playbooks played again over recent recorded days: as they are set, with one setting changed at a time, and with a few changes the AI asks for. It runs every evening. Nothing changes until you approve it.
       </PageHeader>
       {error && <ErrorNotice message={error} />}
       {studies.error && <ErrorNotice message={`The studies are not loading: ${studies.error}`} onRetry={() => void studies.refresh()} />}
 
+      {asked && <p className="saved" role="status">Asked for. It is in force once someone else agrees, in <Link href={settingsHref('risk-limits')}>Settings &gt; Risk limits</Link>.</p>}
+
       {pending.length > 0 && (
         <Panel title="Waiting for you" className="panel-asks" note="Each did better than the current settings on days it never saw.">
           <ul className="proposals">
-            {pending.map((p) => <Proposal key={p.id} proposal={p} mayDecide={mayDecide} busy={busy !== null} act={act} />)}
+            {pending.map((p) => <Proposal key={p.id} proposal={p} mayDecide={mayDecide(p)} secondPerson={secondPerson} busy={busy !== null} act={act} />)}
           </ul>
         </Panel>
       )}
-      {running && running.id !== shown?.id && <p className="note" role="status">A study started {momentShort(running.started_at)} is running. It takes about a minute for each day studied.</p>}
+      {running && running.id !== shown?.id && <p className="note" role="status">A study started {momentShort(running.started_at)} is running. {progressWords(running)}</p>}
 
       {!studies.data ? (
         !studies.error && <Empty role="status">Loading…</Empty>
@@ -82,6 +96,8 @@ export function ResearchView() {
       ) : (
         <Study key={shown.id} study={shown} latest={shown.id === latest?.id} onLatest={() => setPicked(null)} />
       )}
+
+      <Ranges mayChange={can(role, 'PUT /api/v1/research/ranges')} />
 
       {list.length > 1 && (
         <Panel title="Every study" note="Pick one to read it above.">
@@ -105,24 +121,26 @@ export function ResearchView() {
   )
 }
 
-function Proposal({ proposal: p, mayDecide, busy, act }: {
+function Proposal({ proposal: p, mayDecide, secondPerson, busy, act }: {
   proposal: ResearchProposal
   mayDecide: boolean
+  secondPerson: boolean
   busy: boolean
   act: (key: string, run: () => Promise<unknown>, failed: string) => Promise<void>
 }) {
   const [sure, setSure] = useState(false)
   const name = settingName(p.key)
+  const waits = p.risk_limit && secondPerson
   return (
     <li>
       <h3>{name}: {settingValue(p.current)} to {settingValue(p.proposed)}</h3>
       <p>{plainly(p.reason)}</p>
       {!mayDecide ? (
-        <p className="note">An administrator or a portfolio manager approves or rejects it.</p>
+        <p className="note">An administrator or a {p.risk_limit ? 'risk' : 'portfolio'} manager approves or rejects it.</p>
       ) : sure ? (
         <div className="panel-actions" role="group" aria-label="Confirm the change">
-          <span>This changes {name} from {settingValue(p.current)} to {settingValue(p.proposed)} now, for the playbooks&apos; next trades.</span>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(p.id, () => approveResearchProposal(p.id), 'Could not approve it.').then(() => setSure(false))}>Approve the change</button>
+          <span>{waits ? `This asks for ${settingValue(p.proposed)} instead of ${settingValue(p.current)}. It is a limit on your money, so nothing changes until someone else agrees in Settings > Risk limits.` : `This changes ${name} from ${settingValue(p.current)} to ${settingValue(p.proposed)} now, for the playbooks’ next trades.`}</span>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(p.id, () => approveResearchProposal(p.id), 'Could not approve it.').then(() => setSure(false))}>{waits ? 'Ask for the change' : 'Approve the change'}</button>
           <button type="button" className="btn" onClick={() => setSure(false)}>Cancel</button>
         </div>
       ) : (
@@ -136,7 +154,7 @@ function Proposal({ proposal: p, mayDecide, busy, act }: {
 }
 
 function Study({ study, latest, onLatest }: { study: ResearchStudy; latest: boolean; onLatest: () => void }) {
-  if (study.status === 'running') return <Panel title="A study is running"><Empty role="status">It started {momentShort(study.started_at)} and takes about a minute for each day studied.</Empty></Panel>
+  if (study.status === 'running') return <Panel title="A study is running"><Empty role="status">It started {momentShort(study.started_at)}. {progressWords(study)}</Empty></Panel>
   if (study.status === 'failed') return <ErrorNotice message={`The study of ${momentShort(study.started_at)} failed: ${study.error}`} />
   const { overall = {}, walk_forward: walk, setups, verdict } = study.results
   const now = overall.current
@@ -158,6 +176,8 @@ function Study({ study, latest, onLatest }: { study: ResearchStudy; latest: bool
           </Stats>
         )}
       </Panel>
+
+      <Ideas study={study} />
 
       <div className="cols">
         <Variants overall={overall} />

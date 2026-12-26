@@ -119,7 +119,7 @@ DAILY_TASKS: dict[str, str] = {
     "screener-agent": "Chooses the stocks to watch from the first 15 minutes' turnover.",
     "market-analyst": "Watches each stock's setups and sets each trade's stop and target.",
     "backtesting-agent": "Replays each setup on past days for its odds after costs.",
-    "options-strategy-agent": "Chooses the instrument: the stock, its future or its options.",
+    "options-strategy-agent": "Chooses the shares, the future or the option trade that fits.",
     "portfolio-manager-agent": "Sizes each trade within the position cap and the most it may lose.",
     "risk-manager": "Checks each entry against the day's risk budget and the risk gate.",
     "execution-agent": "Places the paper orders and manages each trade to its exit.",
@@ -132,7 +132,7 @@ DAILY_TASKS: dict[str, str] = {
     "post-trade-review-agent": "Checks the day's closed trades for mistakes, by rule.",
     "evaluator": "Reviews the day's report in words.",
     "memory-agent": "Keeps each day's lesson for the next reviews and the CEO chat.",
-    "optimization-agent": "Runs the evening research study and proposes a change when it helps.",
+    "optimization-agent": "Runs the evening research, with ideas of its own, and proposes changes.",
     "audit-agent": "Checks the audit log against its archive.",
     "investor-reporting-agent": "Writes the weekly investor report on Mondays.",
 }

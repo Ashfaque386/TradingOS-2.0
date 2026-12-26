@@ -7,10 +7,10 @@ every price. Two things here are models, and say so wherever they are used:
 - `model_strike_step`: NSE sets each stock's strike interval itself; for a past day, with no
   contract list kept, the step is taken as about 1% of the price on NSE's usual intervals. A live
   day uses the broker's listed strikes instead.
-- `value_at`: an option's price from Black-Scholes at a volatility. A replay has no option prices
-  kept, so its volatility is the stock's own realised volatility (`realised_vol`); a live day
-  prices the entry from the broker's chain and marks the position at the entry's implied
-  volatility (src.orchestrator.trading).
+- `value_at`: an option's price from Black-Scholes at a volatility. A replay takes it from the
+  market's own closes of the session before (src.data.fo_prices), or, with none kept, from the
+  stock's realised volatility (`realised_vol`); a live day prices the entry from the broker's
+  chain and marks the position at the entry's implied volatility (src.orchestrator.instruments).
 
 Expiries (NSE, from 1 September 2025): every equity derivative expires on a Tuesday, moved to the
 trading day before when that Tuesday is a holiday. Stock and BANKNIFTY contracts are monthly (the
@@ -112,13 +112,6 @@ def model_strike_step(underlying: str, price: float) -> float:
     return fits[-1] if fits else STEPS[0]
 
 
-def listed_step(strikes: Sequence[float]) -> float | None:
-    """The interval of a listed strike ladder: its smallest gap."""
-    ladder = sorted(set(strikes))
-    gaps = [round(b - a, 4) for a, b in zip(ladder, ladder[1:], strict=False) if b > a]
-    return min(gaps) if gaps else None
-
-
 def atm_strike(price: float, step: float) -> float:
     """The strike nearest the price (the lower when it sits halfway)."""
     k = math.floor(price / step + 0.5 - 1e-9)
@@ -154,25 +147,41 @@ class Leg:
 
 
 def structure_legs(
-    structure: Structure, direction: Direction, spot: float, step: float
+    structure: Structure,
+    direction: Direction,
+    spot: float,
+    step: float,
+    width: int = SPREAD_STRIKES,
 ) -> list[Leg]:
-    """The legs: a long option is the at-the-money call (up) or put (down); a debit spread buys
-    that and sells the one `SPREAD_STRIKES` strikes further out; a credit spread sells the
-    at-the-money option on the other side and buys the one further out as its hedge (a bull put
-    spread for up, a bear call spread for down). One unit of each."""
+    """The legs on an even grid of strikes: a long option is the at-the-money call (up) or put
+    (down); a debit spread buys that and sells the one `width` strikes further out; a credit
+    spread sells the at-the-money option on the other side and buys the one further out as its
+    hedge (a bull put spread for up, a bear call spread for down). One unit of each."""
     atm = atm_strike(spot, step)
-    far = SPREAD_STRIKES * step
+    ladder = [round(atm + i * step, 4) for i in range(-width, width + 1)]
+    return ladder_legs(structure, direction, atm, ladder, width)
+
+
+def ladder_legs(
+    structure: Structure, direction: Direction, spot: float, strikes: Sequence[float], width: int
+) -> list[Leg]:
+    """`structure_legs` on the strikes that are really listed, with the far leg `width` of them
+    away: NSE's ladders are not always evenly spaced."""
+    if structure not in ("long", "debit_spread", "credit_spread"):
+        raise DerivativeError(f"unknown structure {structure!r}")
+    ladder = sorted(set(strikes))
+    if not ladder:
+        raise DerivativeError("no strikes are listed")
+    near = min(range(len(ladder)), key=lambda i: (abs(ladder[i] - spot), ladder[i]))
+    call = (direction == "up") == (structure != "credit_spread")
+    side: Literal["CE", "PE"] = "CE" if call else "PE"
     if structure == "long":
-        return [Leg("CE", atm, "buy")] if direction == "up" else [Leg("PE", atm, "buy")]
-    if structure == "debit_spread":
-        if direction == "up":
-            return [Leg("CE", atm, "buy"), Leg("CE", atm + far, "sell")]
-        return [Leg("PE", atm, "buy"), Leg("PE", atm - far, "sell")]
-    if structure == "credit_spread":
-        if direction == "up":
-            return [Leg("PE", atm, "sell"), Leg("PE", atm - far, "buy")]
-        return [Leg("CE", atm, "sell"), Leg("CE", atm + far, "buy")]
-    raise DerivativeError(f"unknown structure {structure!r}")
+        return [Leg(side, ladder[near], "buy")]
+    far = near + width if call else near - width
+    if not 0 <= far < len(ladder):
+        raise DerivativeError(f"no strike is listed {width} from {ladder[near]:g}")
+    first, second = ("sell", "buy") if structure == "credit_spread" else ("buy", "sell")
+    return [Leg(side, ladder[near], first), Leg(side, ladder[far], second)]  # type: ignore[arg-type]
 
 
 def leg_price(leg: Leg, spot: float, years: float, vol: float, rate: float) -> float:

@@ -125,10 +125,34 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "trading-desk",
         "The trading day",
         "Evening research",
-        "Replays the last 30 days with small changes and proposes one that did better. Nothing "
+        "Replays the recorded days with small changes and proposes one that did better. Nothing "
         "changes until you approve it.",
         "choice",
         choices=ON_OFF,
+    ),
+    OperatingValue(
+        "orchestrator_research_ideas",
+        "trading-desk",
+        "The trading day",
+        "Changes the AI may try each evening",
+        "The optimization agent suggests this many, inside the ranges on Strategy > Research. "
+        "Each is tested on days it was not shown. 0: none.",
+        "integer",
+        unit="changes",
+        minimum=0,
+        maximum=8,
+    ),
+    OperatingValue(
+        "orchestrator_research_days",
+        "trading-desk",
+        "The trading day",
+        "Days the research replays",
+        "The last recorded days. More days say more, and take longer.",
+        "integer",
+        unit="days",
+        minimum=20,
+        maximum=120,
+        advanced=True,
     ),
     OperatingValue(
         "orchestrator_mode",
@@ -190,11 +214,11 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "trading-desk",
         "What it trades",
         "NIFTY and BANKNIFTY setups",
-        "While shares are traded, index setups are left out or traded as index futures, on paper "
-        "only. A whole lot must fit the position limit.",
+        "What index setups are traded with while stocks are traded as shares. On paper only, and "
+        "one lot must fit your limits: Strategy > Playbooks shows what does.",
         "choice",
-        choices=("skip", "futures"),
-        choice_labels=("Leave out", "Trade as futures"),
+        choices=("skip", "futures", "options"),
+        choice_labels=("Leave out", "Futures", "Options"),
     ),
     OperatingValue(
         "orchestrator_allow_short",
@@ -315,7 +339,8 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "trading-desk",
         "What it trades",
         "Option trades",
-        "Automatic buys one option, or a debit spread when options are dear for the stock.",
+        "Automatic buys one option, or a debit spread when options are dear or one is too big for "
+        "your limits. A spread too big is tried one strike wide.",
         "choice",
         choices=("auto", "long", "debit_spread", "credit_spread"),
         choice_labels=("Automatic", "Buy one option", "Debit spread", "Credit spread"),
@@ -331,6 +356,19 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         unit="% a year",
         minimum=5.0,
         maximum=300.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "orchestrator_option_slippage_pct",
+        "trading-desk",
+        "What it trades",
+        "Lost to an option's bid and ask",
+        "Added to an option trade's costs, on the way in and out, as a share of each option's "
+        "price. Paper fills are kinder than real ones without it.",
+        "number",
+        unit="%",
+        minimum=0.0,
+        maximum=10.0,
         advanced=True,
     ),
     OperatingValue(
@@ -600,6 +638,9 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
     ),
 )
 
+# Kept in the same table and read by their own module at startup, not as a value on a page.
+KEPT_ELSEWHERE = frozenset({"research_ranges"})
+
 _BY_KEY: dict[str, OperatingValue] = {entry.key: entry for entry in OPERATING_VALUES}
 
 # What each field was before any saved value replaced it: the environment's or the code's.
@@ -717,6 +758,8 @@ def apply_rows(rows: Mapping[str, Any]) -> list[str]:
     remember_defaults()
     applied: list[str] = []
     for key, raw in rows.items():
+        if key in KEPT_ELSEWHERE:
+            continue
         try:
             value = validate(key, raw)
         except (KeyError, OperatingValueRefused) as exc:

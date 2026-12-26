@@ -189,6 +189,7 @@ CLASSIFICATION: dict[tuple[str, str], tuple[str, str]] = {
         "approves a proposal and saves the operating value it names",
     ),
     ("POST", "/research/proposals/{proposal_id}/reject"): (S, "rejects a pending proposal"),
+    ("PUT", "/research/ranges"): (S, "saves what a study may try, and how far"),
     ("DELETE", "/settings/operating-values/{key}"): (
         X,
         "tests/test_operator_settings.py::"

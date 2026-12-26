@@ -35,6 +35,9 @@ HOUSEKEEPING = {
     market_data_module.FO_UNIVERSE_JOB_ID,
     # NSE's F&O ban list and results calendar (src/data/nse_lists.py): late beats a day unchecked.
     market_data_module.NSE_LISTS_JOB_ID,
+    # NSE's F&O closing prices (src/orchestration/fo_prices_job.py): only the days not kept yet.
+    market_data_module.FO_PRICES_JOB_ID,
+    f"{market_data_module.FO_PRICES_JOB_ID}_morning",
 }
 
 

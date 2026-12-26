@@ -98,6 +98,8 @@ const JOBS: Record<string, string> = {
   broker_quote_recording_1550: 'Record broker quotes, after the close',
   encryption_key_custody_check: 'Check the encryption key is kept elsewhere too',
   engine_alert_watch: 'Watch the brokers for trouble',
+  fo_prices: 'Keep the day’s F&O prices',
+  fo_prices_morning: 'Fetch any F&O prices that were missed',
   fo_universe_refresh: 'Refresh the F&O stock list',
   fundamentals_refresh: 'Fetch company results',
   investor_report_weekly_run: 'Write the investor report',

@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -243,11 +243,17 @@ class Settings(BaseSettings):
     # Phase 4: what a setup is traded with, and the F&O rules. An index setup needs futures or
     # options (an index cannot be bought for cash).
     orchestrator_instrument: Literal["cash", "futures", "options"] = "cash"
-    # With cash: NIFTY and BANKNIFTY setups skipped, or traded as their near-month future (paper).
-    orchestrator_index_instrument: Literal["skip", "futures"] = "skip"
+    # With cash: NIFTY and BANKNIFTY setups skipped, or traded as their near-month future or as an
+    # option structure (paper).
+    orchestrator_index_instrument: Literal["skip", "futures", "options"] = "skip"
     orchestrator_option_structure: Literal["auto", "long", "debit_spread", "credit_spread"] = "auto"
     orchestrator_max_iv: float = 60.0  # % a year: no bought option dearer than this
+    # What crossing the gap between an option's bid and ask is taken to cost, in % of each leg's
+    # price, each way. A paper fill at the last price is kinder than a real one. An assumption.
+    orchestrator_option_slippage_pct: float = 1.0
     orchestrator_max_position_pct: float = 10.0  # of the playbooks' capital, cash or margin
+    # The highest the largest position may ever be set, by anyone or anything. A risk limit itself.
+    orchestrator_position_ceiling_pct: float = 25.0
     orchestrator_futures_margin_pct: float = 15.0  # of a future's value, tied up as margin
     # Phase 5: an open trade's move from its entry that rings the `trade` alert (once each way).
     orchestrator_move_alert_pct: float = 1.0
@@ -260,6 +266,13 @@ class Settings(BaseSettings):
     orchestrator_max_correlation: float = 0.85
     # Phase 6: the off-day research study runs on its own (a day without a session, or after 19:00).
     orchestrator_research: Literal["on", "off"] = "on"
+    orchestrator_research_days: int = 60  # recorded days a study plays
+    # How many changes the optimization agent may ask a study to try (0: none). Its ideas are played
+    # by the same code as the fixed ones and judged only on days it was not shown.
+    orchestrator_research_ideas: int = 4
+    # What a study may try, and how far (src.core.research_ranges): only what differs from the
+    # ranges the code starts with. Saved from Strategy > Research, not from the environment.
+    research_ranges: dict[str, dict[str, Any]] = Field(default_factory=dict)
     # Screener alerts (src/orchestration/screener_alerts.py, the `scanner` alert level): a stock
     # entering a board's top N, and at most this many alerts in any hour. Operating values.
     screener_alert_top_n: int = 5

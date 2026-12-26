@@ -10,6 +10,7 @@ Pure apart from reading the bar source.
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -38,17 +39,28 @@ def range_end(day: date, market: Market = NSE) -> datetime:
 
 
 def choose(
-    source: BarSource, day: date, now: datetime, count: int, market: Market = NSE
-) -> tuple[list[str], dict[str, float]]:
-    """The `count` most traded symbols in the opening range, most traded first."""
+    source: BarSource,
+    day: date,
+    now: datetime,
+    count: int,
+    market: Market = NSE,
+    leave_out: Container[str] = (),
+) -> tuple[list[str], dict[str, float], list[str]]:
+    """The `count` most traded symbols in the opening range, most traded first, and those of
+    `leave_out` (what the money cannot buy, src.orchestrator.fit) that gave up their place."""
     end = range_end(day, market)
     turnover: dict[str, float] = {}
     for symbol in source.symbols(day):
         bars = [b for b in source.minute_bars(day, symbol, now) if b.start < end]
         if bars:
             turnover[symbol] = sum(b.close * b.volume for b in bars)
-    ranked = sorted(turnover, key=lambda s: (-turnover[s], s))[:count]
-    return ranked, {s: turnover[s] for s in ranked}
+    ranked = sorted(turnover, key=lambda s: (-turnover[s], s))
+    fitting = [s for s in ranked if s not in leave_out]
+    if not fitting:  # nothing fits: the setups are still worth noting, and each says why not
+        return ranked[:count], {s: turnover[s] for s in ranked[:count]}, []
+    picked = fitting[:count]
+    missed = [s for s in ranked[:count] if s in leave_out]
+    return picked, {s: turnover[s] for s in picked}, missed
 
 
 def look(

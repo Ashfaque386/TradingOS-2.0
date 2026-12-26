@@ -52,6 +52,11 @@ from src.orchestration.calendar_jobs import (
     NSE_CALENDAR_MINUTE_IST,
     run_nse_calendar_job,
 )
+from src.orchestration.fo_prices_job import (
+    FO_PRICES_JOB_ID,
+    FO_PRICES_TIMES_IST,
+    run_fo_prices_job,
+)
 from src.orchestration.fo_universe_job import (
     FO_UNIVERSE_HOUR_IST,
     FO_UNIVERSE_JOB_ID,
@@ -457,6 +462,22 @@ def start_market_data_scheduler(
         next_run_time=datetime.now(UTC) + timedelta(minutes=6),
         **RUN_LATE_IF_MISSED,
     )
+
+    # NSE's closing prices of every future and option (src/orchestration/fo_prices_job.py): in the
+    # evening once they are out, in the morning for a day the machine was off, and shortly after
+    # startup, which also fetches the past days the research plays.
+    for n, (hour, minute) in enumerate(FO_PRICES_TIMES_IST):
+        job_id = FO_PRICES_JOB_ID if n == 0 else f"{FO_PRICES_JOB_ID}_morning"
+        soon = {"next_run_time": datetime.now(UTC) + timedelta(minutes=7)} if n == 0 else {}
+        scheduler.add_job(
+            with_job_correlation_id(job_id, run_fo_prices_job),
+            CronTrigger(hour=hour, minute=minute, timezone=IST),
+            args=[session_factory],
+            id=job_id,
+            replace_existing=True,
+            **soon,
+            **RUN_LATE_IF_MISSED,
+        )
 
     for hour, minute in BROKER_RECORDING_TIMES_IST:
         job_id = f"{BROKER_RECORDING_JOB_ID}_{hour:02d}{minute:02d}"

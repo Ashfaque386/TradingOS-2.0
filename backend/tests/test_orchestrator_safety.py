@@ -21,10 +21,10 @@ from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.research import ResearchStudy
 from src.orchestration import risk_limits
 from src.orchestration.equity import measure_live_equity
-from src.orchestration.risk_limit_catalog import MAX_POSITION_CEILING_PCT, limit_spec
+from src.orchestration.risk_limit_catalog import highest_allowed, limit_spec
 from src.orchestrator import go_live, live
 from src.orchestrator.house_limit import regulatory_provider
-from src.orchestrator.trading import Trader
+from src.orchestrator.trading import Limits, Trader
 from tests.test_orchestrator_live import FakeBroker, live_mode, the_ticket  # noqa: F401
 from tests.test_orchestrator_trading import (
     DAY,
@@ -347,7 +347,7 @@ async def test_the_money_limits_change_under_two_people_and_reach_the_engine(
     assert risk_limits.set_engine_value("max_drawdown_pct", 20.0) is False
 
 
-# ---------------------------------------------------------------- one position limit, 25% at most
+# ---------------------------------------------------------------- the position limit, its ceiling
 
 
 def test_the_risk_gate_holds_to_the_approved_largest_position_and_never_past_the_ceiling(
@@ -357,8 +357,13 @@ def test_the_risk_gate_holds_to_the_approved_largest_position_and_never_past_the
     for approved, held in ((10.0, 10.0), (20.0, 20.0), (25.0, 25.0), (40.0, 25.0)):
         monkeypatch.setattr(s, "orchestrator_max_position_pct", approved)
         assert regulatory_provider().position_limit_pct("UPCO") == held
-    assert MAX_POSITION_CEILING_PCT == 25.0
-    assert limit_spec("orchestrator_max_position_pct").maximum == MAX_POSITION_CEILING_PCT
+        assert Limits.resolve().max_position_pct == held  # the size step holds to the same one
+    spec = limit_spec("orchestrator_max_position_pct")
+    assert highest_allowed(spec) == 25.0
+    monkeypatch.setattr(s, "orchestrator_position_ceiling_pct", 15.0)
+    assert highest_allowed(spec) == 15.0
+    assert regulatory_provider().position_limit_pct("UPCO") == 15.0
+    assert highest_allowed(limit_spec("max_drawdown_pct")) == 100.0
 
 
 async def test_a_trade_sized_to_an_approved_larger_position_passes_the_risk_gate(

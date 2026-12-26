@@ -17,7 +17,7 @@ decisions (news, notes, reports, answers). They never make one.
 | **Today** | The trading day as it happens: where the session is, the money, the stocks watched, each setup and why it was or was not traded, what the agents said, live orders waiting for a yes, and a recorded day played again |
 | **Trades** | The journal (profit after costs, calendar, equity curve, each trade with its chart and the decisions behind it), the portfolio, your own trades, the weekly and monthly reports |
 | **Markets** | The Screener's boards (each minute the F&O stocks ranked on order blocks, structure, liquidity and strength), the market overview, one page a stock (chart, indicators, option chain, results) and [how every figure is worked out](docs/screener/screener-method.md) |
-| **Strategy** | The three playbooks and their record, the evening research that proposes a change only when it did better on days it never saw, and backtests on recorded sessions |
+| **Strategy** | The three playbooks and their record, what fits your money, the evening research (fixed steps and the AI's own ideas, inside ranges you set) that proposes a change only when it did better on days it never saw, and backtests on recorded sessions |
 | **Agents** | Who worked today and on what, a chat with the desk in front of it, their memory, their setup |
 | **System** | What needs a person, the daily jobs, the data the app downloads, the go-live checklist and sign-off, the audit log |
 | **Settings** | Twelve short pages: trading desk, risk limits, the calendars, F&O stocks, Screener, brokers, AI models, alerts, users, security, backups. "Find a setting" searches them all |

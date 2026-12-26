@@ -96,8 +96,8 @@ as really: leave it alone during a live session unless you mean it (Part 6).
 
 - **15:45** the day's report is on Trades and goes to the channels that take reports.
 - **Markets > Boards** shows the final board, labelled not live.
-- **After 19:00** the evening research starts and takes between one and four hours: leave the machine on. Its result is on Strategy >
-  Research. A proposal changes nothing until you approve it.
+- **After 19:00** the evening research starts and takes one to two hours: leave the machine on. Its result is on Strategy >
+  Research, with what the AI asked to try. A proposal changes nothing until you approve it.
 - **22:45** the database backup. If the machine is off, one is made soon after the app next starts.
 
 ## Part 4: two questions about the brokers' data

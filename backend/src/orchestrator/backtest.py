@@ -93,10 +93,13 @@ async def run_backtest(
             lots = await research._lots(session_factory)
             records: list[dict[str, Any]] = []
             for day, store in days:
-                found = await research.collect(session_factory, store, day, watch_count)
+                source = research.for_one_day(store)
+                found = await research.collect(session_factory, source, day, watch_count)
                 found.setups[:] = [s for s in found.setups if s.playbook in chosen]
                 if found.setups:
-                    records += await research.simulate(session_factory, store, found, variant, lots)
+                    records += await research.simulate(
+                        session_factory, source, found, variant, lots
+                    )
             records.sort(key=lambda r: str(r.get("day")))
             by_playbook = {
                 p: research.score([r for r in records if r.get("playbook") == p])
