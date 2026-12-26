@@ -13,6 +13,8 @@ import { E2E_USERS, login } from './utils'
 //   (a form wider than its card, seen on the Orders page at 1280 px);
 // - a control cut off: an input, select, text area, button or link that an ancestor hiding its
 //   overflow cuts by more than 2 px, so part of it cannot be seen or reached;
+// - a control over what is beside it: a button or a box to type in that is wider than what holds it,
+//   so it covers the end of the words next to it (the Change buttons of the risk limits did);
 // - words or a figure cut off: text that a box hiding its overflow cuts at the side, so ₹1,234 reads
 //   as ₹1,23. (An ellipsis says that there is more, so text ending in one is left alone.);
 // - something to scroll sideways where there is room for all of it: a row of choices at any width, and
@@ -87,6 +89,13 @@ async function faults(page: Page, label: string): Promise<string[]> {
             }
             if (['auto', 'scroll'].includes(es.overflowX) || ['auto', 'scroll'].includes(es.overflowY)) break
           }
+        }
+
+        // A control wider than the box that holds it lies over its neighbour.
+        if (el.matches('input, select, textarea, button, a.btn') && el.parentElement && s.position !== 'absolute' && parseFloat(s.marginLeft) >= 0 && parseFloat(s.marginRight) >= 0 && !clips(getComputedStyle(el.parentElement))) {
+          const hb = el.parentElement.getBoundingClientRect()
+          const over = Math.max(hb.left - box.left, box.right - hb.right)
+          if (hb.width >= 1 && over > tolerance) out.push(`${label}: a control lies ${Math.round(over)} px over what is beside it: ${where(el)}`)
         }
 
         // Words or a figure cut off at the side by a box that hides what overflows it.

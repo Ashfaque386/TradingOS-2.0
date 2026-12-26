@@ -108,7 +108,8 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.6rem;
-    min-width: 0;
+    /* never narrower than its widest control, or that control lies over the words beside it */
+    min-width: min-content;
     max-width: 100%;
   }
   .set-row-control > small {
