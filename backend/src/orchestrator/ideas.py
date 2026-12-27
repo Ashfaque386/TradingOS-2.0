@@ -35,7 +35,10 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 AGENT = "optimization-agent"
-TIMEOUT_SECONDS = 90.0
+# Nobody waits for a study, and this question is worth a long think: deepseek-v4-pro took 258 s over
+# it (27 Dec 2026). What is left after a model that never answers is the next one's.
+ANSWER_SECONDS = 600.0
+TIMEOUT_SECONDS = 720.0
 MAX_WHY_CHARS = 240
 MIN_GROUP = 5  # a breakdown of fewer trades than this is noise, and the agent would chase it
 MEANS = {
@@ -242,7 +245,7 @@ async def ask(
             # names only: how they did would tell it about days it is not to be shown
             lately = list(dict.fromkeys(str(i["name"]) for i in await _recent(db, 7)))[:12]
         words = task(results, shown, current, allowed, lately, most)
-        answer = await agents.ask(AGENT, words, timeout=TIMEOUT_SECONDS)
+        answer = await agents.ask(AGENT, words, timeout=TIMEOUT_SECONDS, each=ANSWER_SECONDS)
         if answer is None:
             return [], "The optimization agent gave no answer: it is off, or no AI model answered."
         found = read(answer, tried, current, allowed, most)

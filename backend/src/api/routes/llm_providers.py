@@ -35,6 +35,7 @@ from src.agents.llm_router import (
     OllamaClient,
     OpenAiCompatibleClient,
     default_clients,
+    reason,
     stored_default_models,
 )
 from src.api.schemas import (
@@ -253,7 +254,7 @@ async def test_llm_provider_endpoint(
         # container), but this is the safety net for any other client's
         # complete() that doesn't, so a network blip is a graceful
         # "ok: false" result here, never an unhandled 500.
-        result = LlmProviderTestResult(provider=provider, ok=False, detail=str(exc))
+        result = LlmProviderTestResult(provider=provider, ok=False, detail=reason(exc))
     else:
         latency_ms = (time.monotonic() - started) * 1000
         result = LlmProviderTestResult(
@@ -304,7 +305,7 @@ async def list_llm_provider_models_endpoint(
         # commonly a bare `localhost` base URL from inside the backend's
         # own Docker container reaching for a host-side Ollama instance)
         # a real 502 with a real message instead of an unhandled 500.
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, reason(exc)) from exc
     return LlmProviderModelsResponse(provider=provider, models=models)
 
 

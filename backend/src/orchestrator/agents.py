@@ -31,7 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger(__name__)
 
-TIMEOUT_SECONDS = 25.0
+# Each AI model gets ANSWER_SECONDS, and the whole question TIMEOUT_SECONDS, so that a slow first
+# model leaves the next one its turn. deepseek-v4-pro took 3 to 21 s over these (27 Dec 2026).
+ANSWER_SECONDS = 45.0
+TIMEOUT_SECONDS = 75.0
 MAX_WORDS_CHARS = 700
 
 
@@ -42,7 +45,9 @@ def agent_enabled(agent_id: str) -> bool:
     return effective is None or effective.enabled
 
 
-async def ask(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> str | None:
+async def ask(
+    agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS, each: float = ANSWER_SECONDS
+) -> str | None:
     """The agent's answer as it came, or None (switched off, no model, too slow, or empty)."""
     if not agent_enabled(agent_id):
         return None
@@ -50,7 +55,8 @@ async def ask(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> 
 
     try:
         result = await asyncio.wait_for(
-            get_llm_router().complete(agent_id=agent_id, prompt=task), timeout=timeout
+            get_llm_router().complete(agent_id=agent_id, prompt=task, timeout=each),
+            timeout=timeout,
         )
     except Exception as exc:  # noqa: BLE001 - no words is an answer: nothing waits on them
         logger.info("orchestrator.agent_silent", agent=agent_id, reason=type(exc).__name__)

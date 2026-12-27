@@ -12,7 +12,7 @@ from src.core.roles import Role
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.playbook_backtest import PlaybookBacktest
-from src.orchestrator import agents, backtest, reports, research
+from src.orchestrator import agents, backtest, ideas, reports, research
 from tests.test_orchestrator_trading import DAY, PASSWORD
 
 # ---------------------------------------------------------------- the agents' words
@@ -27,8 +27,9 @@ class _Router:
     def __init__(self, text: str | None = None, error: Exception | None = None):
         self.text, self.error, self.asked = text, error, []
 
-    async def complete(self, *, agent_id: str, prompt: str):
+    async def complete(self, *, agent_id: str, prompt: str, timeout: float | None = None):
         self.asked.append((agent_id, prompt))
+        self.allowed = timeout
         if self.error:
             raise self.error
         return _Result(self.text or "")
@@ -61,11 +62,19 @@ async def test_a_slow_model_is_not_waited_for(monkeypatch):
     import asyncio
 
     class Slow:
-        async def complete(self, *, agent_id, prompt):
+        async def complete(self, *, agent_id, prompt, timeout=None):
             await asyncio.sleep(5)
 
     monkeypatch.setattr("src.agents.llm_router.get_llm_router", lambda: Slow())
     assert await agents.write("evaluator", "task", timeout=0.05) is None
+
+
+async def test_a_slow_first_model_leaves_the_next_one_its_turn(monkeypatch):
+    """25 s for the whole question and 30 s for DeepSeek alone: its fallback was never reached."""
+    router = _router(monkeypatch, _Router("words"))
+    await agents.write("evaluator", "task")
+    assert router.allowed == agents.ANSWER_SECONDS < agents.TIMEOUT_SECONDS
+    assert ideas.ANSWER_SECONDS < ideas.TIMEOUT_SECONDS
 
 
 def test_the_tasks_carry_the_rules_and_what_was_given():

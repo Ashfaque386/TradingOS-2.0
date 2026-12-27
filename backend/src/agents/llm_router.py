@@ -17,10 +17,12 @@ production code uses the default real clients built from Settings.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -36,6 +38,14 @@ from src.observability.vitals import record_token_usage_today
 from src.security.llm_provider_store import get_llm_provider_store
 
 logger = structlog.get_logger(__name__)
+
+# How long a provider may take over its whole answer, unless the caller gives it longer.
+ANSWER_SECONDS = 30.0
+LOCAL_ANSWER_SECONDS = 60.0
+# DeepSeek's models think before they answer. Measured with deepseek-v4-pro on 27 Dec 2026: 27 and
+# 42 s for a question in the chat, 258 s for a research study's.
+DEEPSEEK_ANSWER_SECONDS = 90.0
+CONNECT_SECONDS = 10.0
 
 
 class LlmProviderError(Exception):
@@ -68,15 +78,40 @@ class LlmProviderClient(Protocol):
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload: ...
 
 
+def reason(exc: Exception) -> str:
+    """What went wrong, in words. Some of httpx's errors carry none (a read timeout, a dropped
+    connection), and a failure logged as "" cannot be looked into: those give their name."""
+    return str(exc).strip() or type(exc).__name__
+
+
+@asynccontextmanager
+async def _answering(provider: str, seconds: float) -> AsyncIterator[httpx.AsyncClient]:
+    """An HTTP client for one answer, all of it within `seconds`. The limit is on the whole wait,
+    not on a silence: DeepSeek sends blank lines now and then while its model thinks, so a limit on
+    silence can cut off an answer that is coming, or never end one that is not."""
+    connect = min(seconds, CONNECT_SECONDS)
+    try:
+        async with (
+            asyncio.timeout(seconds),
+            httpx.AsyncClient(timeout=httpx.Timeout(seconds, connect=connect)) as client,
+        ):
+            yield client
+    except httpx.ConnectTimeout as exc:
+        raise LlmProviderError(f"{provider}: could not connect within {connect:g} s") from exc
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise LlmProviderError(f"{provider}: no answer within {seconds:g} s") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class AnthropicClient:
     api_key: str | None
     base_url: str = "https://api.anthropic.com/v1/messages"
+    timeout: float = ANSWER_SECONDS
 
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload:
         if not self.api_key:
             raise LlmProviderError("anthropic: no API key configured")
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with _answering("anthropic", self.timeout) as client:
             resp = await client.post(
                 self.base_url,
                 headers={
@@ -114,11 +149,12 @@ class OpenAiCompatibleClient:
     api_key: str | None
     base_url: str
     provider_name: str
+    timeout: float = ANSWER_SECONDS
 
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload:
         if not self.api_key:
             raise LlmProviderError(f"{self.provider_name}: no API key configured")
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with _answering(self.provider_name, self.timeout) as client:
             resp = await client.post(
                 self.base_url,
                 headers={"Authorization": f"Bearer {self.api_key}"},
@@ -147,12 +183,13 @@ class OpenAiCompatibleClient:
 class GeminiClient:
     api_key: str | None
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
+    timeout: float = ANSWER_SECONDS
 
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload:
         if not self.api_key:
             raise LlmProviderError("gemini: no API key configured")
         url = f"{self.base_url}/{model}:generateContent"
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with _answering("gemini", self.timeout) as client:
             resp = await client.post(
                 url,
                 params={"key": self.api_key},
@@ -176,10 +213,11 @@ class GeminiClient:
 @dataclass(frozen=True, slots=True)
 class OllamaClient:
     base_url: str
+    timeout: float = LOCAL_ANSWER_SECONDS
 
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload:
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with _answering("ollama", self.timeout) as client:
                 resp = await client.post(
                     f"{self.base_url}/api/generate",
                     json={"model": model, "prompt": prompt, "stream": False},
@@ -192,7 +230,7 @@ class OllamaClient:
             # unhandled 500, same `except httpx.HTTPError` pattern already
             # used by every other outbound call in this codebase
             # (src.notifications.senders, src.api.routes.broker_oauth).
-            raise LlmProviderError(f"ollama: connection failed: {exc}") from exc
+            raise LlmProviderError(f"ollama: connection failed: {reason(exc)}") from exc
         if resp.status_code != 200:
             raise LlmProviderError(f"ollama: HTTP {resp.status_code}: {resp.text[:200]}")
         data = resp.json()
@@ -219,13 +257,14 @@ class CustomProviderClient:
 
     base_url: str
     api_key: str | None = None
+    timeout: float = LOCAL_ANSWER_SECONDS
 
     async def complete(self, *, model: str, prompt: str) -> LlmCompletionPayload:
         if not self.base_url:
             raise LlmProviderError("custom: no base URL configured")
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with _answering("custom", self.timeout) as client:
                 resp = await client.post(
                     f"{self.base_url.rstrip('/')}/v1/chat/completions",
                     headers=headers,
@@ -234,7 +273,7 @@ class CustomProviderClient:
         except httpx.HTTPError as exc:
             # Same "localhost means the container, not the host" trap as
             # OllamaClient above -- see its comment.
-            raise LlmProviderError(f"custom: connection failed: {exc}") from exc
+            raise LlmProviderError(f"custom: connection failed: {reason(exc)}") from exc
         if resp.status_code != 200:
             raise LlmProviderError(f"custom: HTTP {resp.status_code}: {resp.text[:200]}")
         data = resp.json()
@@ -262,6 +301,22 @@ HOSTED_DEFAULT_MODELS: dict[LlmProvider, str] = {
 }
 
 AUTO_MODEL = "auto"
+
+
+def with_limit(client: LlmProviderClient, seconds: float | None) -> LlmProviderClient:
+    """The client, allowed `seconds` for its answer in place of its own limit (None keeps that)."""
+    if seconds is None:
+        return client
+    if isinstance(
+        client,
+        AnthropicClient
+        | OpenAiCompatibleClient
+        | GeminiClient
+        | OllamaClient
+        | CustomProviderClient,
+    ):
+        return replace(client, timeout=seconds)
+    return client  # a caller's own client keeps its own time
 
 
 def stored_default_models() -> dict[LlmProvider, str]:
@@ -334,6 +389,7 @@ def default_clients() -> dict[LlmProvider, LlmProviderClient]:
             api_key=_api_key(LlmProvider.DEEPSEEK, settings.deepseek_api_key),
             base_url="https://api.deepseek.com/chat/completions",
             provider_name="deepseek",
+            timeout=DEEPSEEK_ANSWER_SECONDS,
         ),
         LlmProvider.OLLAMA: OllamaClient(
             base_url=_base_url(LlmProvider.OLLAMA, settings.ollama_base_url)
@@ -501,7 +557,10 @@ class LlmRouter:
         prompt: str,
         model: str = "auto",
         preferred_provider: LlmProvider | None = None,
+        timeout: float | None = None,
     ) -> LlmCompletionResult:
+        """`timeout`: the seconds each provider may take, in place of its own limit: more for a
+        question worth a long think, less where the next provider should have its turn soon."""
         order = self._fallback_order(preferred_provider)
         errors: list[tuple[LlmProvider, str]] = []
         clients, defaults = self._live()
@@ -511,17 +570,19 @@ class LlmRouter:
             if client is None:
                 errors.append((provider, "no client configured for this provider"))
                 continue
+            started = time.monotonic()
             try:
                 resolved = self._model_for(provider, model, defaults)
-                payload = await client.complete(model=resolved, prompt=prompt)
+                payload = await with_limit(client, timeout).complete(model=resolved, prompt=prompt)
             except Exception as exc:  # noqa: BLE001 - any provider failure triggers fallback
                 self._health[provider].last_failure_at = time.time()
-                errors.append((provider, str(exc)))
+                errors.append((provider, reason(exc)))
                 logger.warning(
                     "llm_router.provider_failed",
                     provider=provider.value,
                     agent_id=agent_id,
-                    error=str(exc),
+                    error=reason(exc),
+                    seconds=round(time.monotonic() - started, 1),
                 )
                 continue
 
@@ -584,6 +645,7 @@ class LlmRouter:
             any_yielded = False
             prompt_tokens: int | None = None
             completion_tokens: int | None = None
+            started = time.monotonic()
             try:
                 resolved = self._model_for(provider, model, defaults)
                 if isinstance(client, AnthropicClient):
@@ -601,12 +663,13 @@ class LlmRouter:
                         yield LlmStreamChunk(text=word_chunk, done=False)
             except Exception as exc:  # noqa: BLE001 - any provider failure triggers fallback
                 self._health[provider].last_failure_at = time.time()
-                errors.append((provider, str(exc)))
+                errors.append((provider, reason(exc)))
                 logger.warning(
                     "llm_router.provider_failed",
                     provider=provider.value,
                     agent_id=agent_id,
-                    error=str(exc),
+                    error=reason(exc),
+                    seconds=round(time.monotonic() - started, 1),
                 )
                 if any_yielded:
                     # Already streamed real content to the caller -- can't

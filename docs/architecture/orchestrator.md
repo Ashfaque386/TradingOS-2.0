@@ -280,7 +280,11 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   or traded stock; the Market analyst reads the day's plan (with the plan alert, in the
   background); the Evaluator reviews the daily and weekly reports; the CEO chat answers with the
   desk in front of it. Their words are shown and kept; nothing reads them to decide a trade. A
-  model that is off or slower than 25 s leaves them out, and no step waits.
+  model that is off or too slow leaves them out, and no trading step waits. Each AI model in the
+  order set in Settings has 45 s for these; DeepSeek has 90 s for a chat answer, and any model
+  10 minutes for a study's question, because models that think first are slow
+  (`backend/src/agents/llm_router.py`). A model that fails is logged with the reason and how long
+  it took (`llm_router.provider_failed`), and the next one is asked.
 - **Investor reports and the portfolio** read the orchestrator's own trades: paper and live apart,
   after costs, by playbook. The allocation advice between strategies is gone from the page.
 - **Backtests** replay the playbooks on recorded sessions (`backend/src/orchestrator/backtest.py`,

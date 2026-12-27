@@ -259,7 +259,8 @@ def study(db_session_factory, monkeypatch, lenient):  # noqa: F811
     monkeypatch.setattr(research, "simulate", simulate)
 
     async def run(answer):
-        async def ask(agent_id, task, *, timeout):
+        async def ask(agent_id, task, *, timeout, each):
+            assert each >= 300  # a model that thinks took 258 s over this question
             asked.append((agent_id, task))
             return answer
 
