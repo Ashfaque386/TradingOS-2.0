@@ -8,7 +8,7 @@ here is ever filled in.
 """
 
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -67,25 +67,35 @@ def reference(daily: Sequence[DailyBar], today: date) -> Reference:
     )
 
 
+def running_volume(minutes: Iterable[tuple[int, float]]) -> list[float]:
+    """One session's cumulative volume to each of its minutes, from (minute of the session, volume)
+    pairs. A missing minute carries the total forward."""
+    out = [0.0] * SESSION_MINUTES
+    for m, volume in minutes:
+        if 0 <= m < SESSION_MINUTES:
+            out[m] += volume
+    for m in range(1, SESSION_MINUTES):
+        out[m] += out[m - 1]
+    return out
+
+
+def mean_curve(sessions: Sequence[Sequence[float]], need: int = RVOL_SESSIONS) -> tuple[float, ...]:
+    """The mean of the last `need` sessions' `running_volume`, oldest first in `sessions`. Empty
+    with fewer than `need`: relative volume is then a missing component."""
+    recent = sessions[-need:]
+    if len(recent) < need:
+        return ()
+    return tuple(sum(at_minute) / need for at_minute in zip(*recent, strict=True))
+
+
 def volume_curve(sessions: Sequence[Sequence[Bar]], need: int = RVOL_SESSIONS) -> tuple[float, ...]:
     """The mean cumulative volume to each minute of the session (0 = 09:15) over the last `need`
     sessions, oldest first in `sessions`. A session missing minutes carries its total forward over
     them. Empty with fewer than `need` sessions: relative volume is then a missing component."""
-    recent = [s for s in sessions if s][-need:]
-    if len(recent) < need:
-        return ()
-    totals = [0.0] * SESSION_MINUTES
-    for bars in recent:
-        per_minute = [0.0] * SESSION_MINUTES
-        for bar in bars:
-            m = session_minute(bar.ts)
-            if 0 <= m < SESSION_MINUTES:
-                per_minute[m] += bar.volume
-        running = 0.0
-        for m in range(SESSION_MINUTES):
-            running += per_minute[m]
-            totals[m] += running
-    return tuple(t / len(recent) for t in totals)
+    curves = [
+        running_volume((session_minute(b.ts), b.volume) for b in bars) for bars in sessions if bars
+    ]
+    return mean_curve(curves, need)
 
 
 @dataclass(frozen=True, slots=True)

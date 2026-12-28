@@ -35,6 +35,20 @@ class SendResult:
     ok: bool
     status_code: int | None
     error: str | None
+    # The channel could not be reached, was busy, or failed on its own side: the same message may
+    # well go through a moment later. False for a refusal (a wrong token), which would only repeat.
+    transient: bool = False
+
+
+def _refused(channel: NotificationChannel, resp: httpx.Response) -> SendResult:
+    transient = resp.status_code == 429 or resp.status_code >= 500
+    return SendResult(channel, False, resp.status_code, resp.text[:500], transient)
+
+
+def _unsent(channel: NotificationChannel, exc: httpx.HTTPError) -> SendResult:
+    return SendResult(
+        channel, False, None, describe_error(exc), isinstance(exc, httpx.TransportError)
+    )
 
 
 def describe_error(exc: Exception) -> str:
@@ -62,12 +76,10 @@ async def send_telegram(
         ) as client:
             resp = await client.post(url, json={"chat_id": config.chat_id, "text": text})
         if resp.status_code >= 400:
-            return SendResult(
-                NotificationChannel.TELEGRAM, False, resp.status_code, resp.text[:500]
-            )
+            return _refused(NotificationChannel.TELEGRAM, resp)
         return SendResult(NotificationChannel.TELEGRAM, True, resp.status_code, None)
     except httpx.HTTPError as exc:
-        return SendResult(NotificationChannel.TELEGRAM, False, None, describe_error(exc))
+        return _unsent(NotificationChannel.TELEGRAM, exc)
 
 
 async def send_discord(
@@ -84,10 +96,10 @@ async def send_discord(
         ) as client:
             resp = await client.post(config.webhook_url, json={"content": text[:2000]})
         if resp.status_code >= 400:
-            return SendResult(NotificationChannel.DISCORD, False, resp.status_code, resp.text[:500])
+            return _refused(NotificationChannel.DISCORD, resp)
         return SendResult(NotificationChannel.DISCORD, True, resp.status_code, None)
     except httpx.HTTPError as exc:
-        return SendResult(NotificationChannel.DISCORD, False, None, describe_error(exc))
+        return _unsent(NotificationChannel.DISCORD, exc)
 
 
 async def send_slack(
@@ -104,10 +116,10 @@ async def send_slack(
         ) as client:
             resp = await client.post(config.webhook_url, json={"text": text})
         if resp.status_code >= 400:
-            return SendResult(NotificationChannel.SLACK, False, resp.status_code, resp.text[:500])
+            return _refused(NotificationChannel.SLACK, resp)
         return SendResult(NotificationChannel.SLACK, True, resp.status_code, None)
     except httpx.HTTPError as exc:
-        return SendResult(NotificationChannel.SLACK, False, None, describe_error(exc))
+        return _unsent(NotificationChannel.SLACK, exc)
 
 
 SENDERS = {

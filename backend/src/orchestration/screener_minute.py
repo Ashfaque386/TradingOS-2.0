@@ -22,6 +22,7 @@ labelled as such); preparing; and, per stock, warming up, stale, or missing comp
 
 import asyncio
 import json
+from array import array
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -55,6 +56,7 @@ from src.engine.screener.bar_builder import (
     bars_from_candles,
     merge_session,
     minute_start,
+    session_minute,
 )
 from src.engine.screener.bars import Bar
 from src.engine.screener.baselines import (
@@ -62,9 +64,10 @@ from src.engine.screener.baselines import (
     RVOL_SESSIONS,
     DailyBar,
     daily_atr,
+    mean_curve,
     oi_baseline,
     reference,
-    volume_curve,
+    running_volume,
 )
 from src.engine.screener.levels import Reference
 from src.engine.screener.order_blocks import OrderBlock
@@ -167,6 +170,37 @@ def _row_baselines(row: dict[str, Any]) -> Baselines:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SessionDigest:
+    """What the next days' baselines need of one stored session: a few numbers a stock, where the
+    session file holds 375 bars a stock."""
+
+    day: date
+    volumes: dict[str, Sequence[float]]  # each stock's cumulative volume to each minute
+    closing_oi: dict[str, float]
+    blocks: dict[str, list[dict[str, Any]]]
+
+
+def _digest(payload: dict[str, Any]) -> SessionDigest:
+    minutes: dict[str, int] = {}  # every stock has the same 375 stamps: each is read once
+
+    def minute_of(stamp: str) -> int:
+        if stamp not in minutes:
+            minutes[stamp] = session_minute(datetime.fromisoformat(stamp))
+        return minutes[stamp]
+
+    return SessionDigest(
+        day=date.fromisoformat(payload["day"]),
+        volumes={
+            symbol: array("d", running_volume((minute_of(r[0]), float(r[5])) for r in rows))
+            for symbol, rows in payload["bars"].items()
+            if rows
+        },
+        closing_oi={s: float(oi) for s, oi in payload.get("closing_oi", {}).items()},
+        blocks=payload.get("blocks", {}),
+    )
+
+
 class ScreenerStore:
     """`<data lake>/screener/`: `sessions/YYYY-MM-DD.json` (each session's official minute bars,
     closing futures OI and unmitigated order blocks per stock) and `snapshots/YYYY/MM/DD.ndjson`
@@ -177,6 +211,8 @@ class ScreenerStore:
         # Each session file's feed check, by file and its (mtime, size): a session file holds every
         # stock's minute bars, so it is parsed once per change, not on every request.
         self._checks: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+        # Each session file's digest, kept the same way.
+        self._digests: dict[str, tuple[tuple[int, int], SessionDigest]] = {}
 
     def _session_path(self, day: date) -> Path:
         return self.root / "sessions" / f"{day.isoformat()}.json"
@@ -308,6 +344,28 @@ class ScreenerStore:
                 logger.warning("screener.session_file_unreadable", file=name)
         return out
 
+    def digests_before(self, day: date, limit: int = STORED_SESSIONS) -> list[SessionDigest]:
+        """The digests of the last `limit` sessions before `day`, oldest first. The files are large
+        (about 165 MB for 24 sessions, some seconds of work), so one is read at a time, only when
+        it is new or has changed, and never on the event loop: call this from a worker thread."""
+        folder = self.root / "sessions"
+        if not folder.is_dir():
+            return []
+        names = sorted(p.name for p in folder.glob("*.json") if p.stem < day.isoformat())[-limit:]
+        held: dict[str, tuple[tuple[int, int], SessionDigest]] = {}
+        for name in names:
+            try:
+                stat = (folder / name).stat()
+                key = (stat.st_mtime_ns, stat.st_size)
+                known = self._digests.get(name)
+                if known is None or known[0] != key:
+                    known = (key, _digest(json.loads((folder / name).read_text(encoding="utf-8"))))
+                held[name] = known
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                logger.warning("screener.session_file_unreadable", file=name)
+        self._digests = held
+        return [digest for _key, digest in held.values()]
+
     def append_snapshot(self, day: date, snapshot: dict[str, Any]) -> None:
         path = self._snapshot_path(day)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -425,6 +483,7 @@ class MinuteScreener:
         self._prepare_lock = asyncio.Lock()
         self._closed_day: date | None = None
         self._baseline_task: asyncio.Task[None] | None = None
+        self._warmed_day: date | None = None
         # The market-data stream (phase g6), when the operator chose it.
         self.stream: KiteStream | None = None
         self.stream_factory: Callable[..., KiteStream] = KiteStream
@@ -464,7 +523,24 @@ class MinuteScreener:
             members.append(Member(row.symbol, row.sector, futures))
         return members
 
-    def start_day(self, day: date, members: list[Member]) -> None:
+    async def warm_history(self, now: datetime) -> None:
+        """Before the open, once a day: reads the stored sessions the day's baselines come from.
+        Read at the first sweep instead, they held the whole app for 18 seconds from 09:15:05
+        (28 December 2026): no prices, no trade watched, an alert lost."""
+        local = now.astimezone(IST)
+        day = local.date()
+        if self._warmed_day == day or self.day == day:
+            return
+        if not any(window.opens > local.time() for window in sessions_on(day)):
+            return
+        self._warmed_day = day
+        await asyncio.to_thread(self.store.digests_before, day)
+
+    def start_day(
+        self, day: date, members: list[Member], history: list[SessionDigest] | None = None
+    ) -> None:
+        """`history`: the stored sessions before `day`, when the caller has read them (the live
+        sweep does, on a worker thread); read here otherwise."""
         self.day = day
         self.members = members
         self.symbols = {m.symbol: _SymbolState() for m in members}
@@ -478,24 +554,21 @@ class MinuteScreener:
         self.boards = None
         self.status.universe = len(members)
         self.status.baselines_ready = False
-        history = self.store.sessions_before(day)
+        if history is None:
+            history = self.store.digests_before(day)
         for member in members:
             state = self.symbols[member.symbol]
             state.baselines = self._stored_baselines(member.symbol, day, history)
 
-    def _stored_baselines(self, symbol: str, day: date, history: list[dict[str, Any]]) -> Baselines:
-        sessions = [[_row_bar(r) for r in s["bars"].get(symbol, [])] for s in history]
-        oi_series = [
-            (date.fromisoformat(s["day"]), float(s["closing_oi"][symbol]))
-            for s in history
-            if symbol in s.get("closing_oi", {})
-        ]
-        oi = oi_baseline(oi_series, day)
+    def _stored_baselines(self, symbol: str, day: date, history: list[SessionDigest]) -> Baselines:
+        oi = oi_baseline(
+            [(s.day, s.closing_oi[symbol]) for s in history if symbol in s.closing_oi], day
+        )
         prior: tuple[OrderBlock, ...] = ()
-        if history and symbol in history[-1].get("blocks", {}):
-            prior = tuple(OrderBlock(**b) for b in history[-1]["blocks"][symbol])
+        if history and symbol in history[-1].blocks:
+            prior = tuple(OrderBlock(**b) for b in history[-1].blocks[symbol])
         return Baselines(
-            volume_curve=volume_curve(sessions),
+            volume_curve=mean_curve([s.volumes[symbol] for s in history if symbol in s.volumes]),
             oi_prev_close=oi.prev_close,
             oi_median_abs_change=oi.median_abs_change,
             prior_blocks=prior,
@@ -648,7 +721,7 @@ class MinuteScreener:
                 logger.warning("screener.backfill_stopped", reason="every history call failed")
                 break
         if written:
-            history = self.store.sessions_before(day)
+            history = await asyncio.to_thread(self.store.digests_before, day)
             for member in self.members:
                 state = self.symbols.get(member.symbol)
                 if state is None:
@@ -1244,6 +1317,7 @@ async def run_sweep(
     window = session_at(now)
     if window is None:
         await screener.stop_stream()
+        await screener.warm_history(now)
         return
     ready = broker_readiness()
     screener.status.broker = ready.broker
@@ -1272,7 +1346,8 @@ async def run_sweep(
                         "The F&O list is not loaded (Settings > F&O stocks).",
                     )
                     return
-                screener.start_day(day, members)
+                history = await asyncio.to_thread(screener.store.digests_before, day)
+                screener.start_day(day, members, history)
                 screener._baseline_task = asyncio.create_task(
                     screener.prepare_history(reader, day, now)
                 )
@@ -1374,7 +1449,8 @@ async def recover_close(
         members = await screener.load_universe(db, reader, day)
     if not members:
         return None
-    screener.start_day(day, members)
+    history = await asyncio.to_thread(screener.store.digests_before, day)
+    screener.start_day(day, members, history)
     await screener.load_daily_baselines(reader, day, now)
     quotes = await reader.get_quotes(screener.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
     for member in members:

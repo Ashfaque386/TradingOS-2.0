@@ -4,6 +4,7 @@ channels subscribed to the given alert level, best-effort per channel.
 
 from cryptography.fernet import Fernet
 
+from src.notifications import dispatch
 from src.notifications.channel_store import (
     NotificationChannelConfig,
     get_notification_channel_store,
@@ -207,3 +208,81 @@ async def test_notify_returns_empty_list_when_no_encryption_key_configured(monke
 
     results = await notify(AlertLevel.DAILY, title="Daily", body="summary")
     assert results == []
+
+
+# ---- a failure that may pass is sent again (28 Dec 2026: Discord's connection timed out at the
+# opening bell and the alert was lost) ----
+
+
+def _discord(monkeypatch, tmp_path, results: list[tuple[bool, bool]]):
+    """Discord subscribed to the plan, its sends answering `results` in turn as (ok, transient)."""
+    from src.notifications.senders import SendResult
+
+    store = _configure_store(monkeypatch, tmp_path)
+    plan = [AlertLevel.PLAN.value]
+    config = NotificationChannelConfig(webhook_url="https://x", alert_levels=plan)
+    store.set_config(NotificationChannel.DISCORD, config)
+    monkeypatch.setattr(dispatch, "RESEND_AFTER_SECONDS", (0.0, 0.0, 0.0))
+    recorder = RecordingLogger()
+    monkeypatch.setattr(dispatch, "logger", recorder)
+    sent: list[str] = []
+
+    async def fake_send_to_channel(channel, config, text, *, transport=None):
+        ok, transient = results[len(sent)]
+        sent.append(text)
+        return SendResult(channel, ok, None, None if ok else "ConnectTimeout", transient)
+
+    monkeypatch.setattr(dispatch, "send_to_channel", fake_send_to_channel)
+    return store, recorder, sent
+
+
+async def test_an_alert_that_could_not_get_through_is_sent_again(monkeypatch, tmp_path):
+    _, recorder, sent = _discord(
+        monkeypatch, tmp_path, [(False, True), (False, True), (True, False)]
+    )
+
+    [first] = await notify(AlertLevel.PLAN, title="Opening bell", body="The session is open.")
+    assert first.ok is False and len(sent) == 1  # the caller has its answer without waiting
+    await dispatch.drain_resends()
+
+    assert len(sent) == 3 and len(set(sent)) == 1  # the same words each time
+    assert [event for _, event, _ in recorder.events] == [
+        "notifications.alert_failed",
+        "notifications.alert_resent",
+    ]
+    assert recorder.events[-1][2]["attempt"] == 3
+
+
+async def test_after_three_more_tries_it_is_given_up_and_said_so(monkeypatch, tmp_path):
+    _, recorder, sent = _discord(monkeypatch, tmp_path, [(False, True)] * 4)
+
+    await notify(AlertLevel.PLAN, title="Opening bell", body="The session is open.")
+    await dispatch.drain_resends()
+
+    assert len(sent) == 4
+    assert recorder.events[-1][:2] == ("warning", "notifications.alert_not_delivered")
+    assert recorder.events[-1][2]["error"] == "ConnectTimeout"
+
+
+async def test_a_refusal_is_not_sent_again(monkeypatch, tmp_path):
+    _, _, sent = _discord(monkeypatch, tmp_path, [(False, False)])
+
+    await notify(AlertLevel.PLAN, title="Opening bell", body="The session is open.")
+    await dispatch.drain_resends()
+
+    assert len(sent) == 1
+
+
+async def test_a_channel_switched_off_meanwhile_gets_nothing_more(monkeypatch, tmp_path):
+    store, _, sent = _discord(monkeypatch, tmp_path, [(False, True), (True, False)])
+
+    await notify(AlertLevel.PLAN, title="Opening bell", body="The session is open.")
+    store.set_config(
+        NotificationChannel.DISCORD,
+        NotificationChannelConfig(
+            enabled=False, webhook_url="https://x", alert_levels=[AlertLevel.PLAN.value]
+        ),
+    )
+    await dispatch.drain_resends()
+
+    assert len(sent) == 1

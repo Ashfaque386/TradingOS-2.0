@@ -48,6 +48,7 @@ in CI, same honest-stub posture as src.agents.llm_router's provider
 clients.
 """
 
+import asyncio
 import csv
 import io
 import time
@@ -128,6 +129,10 @@ _nfo_option_index: tuple[list[dict[str, Any]], dict[tuple[str, date, float, str]
     None
 )
 
+# The futures among that dump's rows, by underlying: (the rows it was built from, the index). About
+# 660 of its 43,000 rows are futures, and the Screener asks for 218 underlyings one after another.
+_nfo_futures_index: tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]] | None = None
+
 # The NSE dump (equities and indices, ~10k rows) is the symbol -> instrument_token map the
 # historical-data endpoint needs. Public exchange data like the NFO dump, so shared the same way;
 # it changes at most daily, hence the long lifetime.
@@ -142,6 +147,10 @@ _HISTORY_SPAN_DAYS = {"day": 1900, "minute": 55}
 _INDEX_TRADINGSYMBOLS = {
     name: key.split(":", 1)[1] for name, key in INDEX_QUOTE_KEYS.items() if key.startswith("NSE:")
 }
+
+
+def _csv_rows(text: str) -> list[dict[str, Any]]:
+    return list(csv.DictReader(io.StringIO(text)))
 
 
 class ZerodhaKiteAdapter:
@@ -394,10 +403,24 @@ class ZerodhaKiteAdapter:
                 resp.status_code, f"zerodha GET /instruments/NFO: {resp.text[:200]}"
             )
 
-        rows = list(csv.DictReader(io.StringIO(resp.text)))
+        # a third of a second of work: off the event loop, so prices and trades are still watched
+        rows = await asyncio.to_thread(_csv_rows, resp.text)
         _nfo_instruments_cache = rows
         _nfo_instruments_cache_at = now
         return rows
+
+    async def _futures_rows(self) -> dict[str, list[dict[str, Any]]]:
+        """The NFO dump's futures by underlying, in the dump's order, kept as long as that dump."""
+        global _nfo_futures_index
+        rows = await self._get_nfo_instruments()
+        if _nfo_futures_index is not None and _nfo_futures_index[0] is rows:
+            return _nfo_futures_index[1]
+        index: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            if row.get("instrument_type") == "FUT" and row.get("name"):
+                index.setdefault(row["name"].upper(), []).append(row)
+        _nfo_futures_index = (rows, index)
+        return index
 
     async def _nse_tokens(self) -> dict[str, str]:
         """tradingsymbol -> instrument_token for NSE cash equities and NSE indices."""
@@ -442,9 +465,7 @@ class ZerodhaKiteAdapter:
     async def _futures_token(self, underlying: str, year: int, month: int) -> str | None:
         """The NFO dump's instrument_token for `underlying`'s future expiring in that month (the
         historical-data endpoint is asked for a future by it); None when the dump lists none."""
-        for row in await self._get_nfo_instruments():
-            if row.get("instrument_type") != "FUT" or (row.get("name") or "").upper() != underlying:
-                continue
+        for row in (await self._futures_rows()).get(underlying, []):
             try:
                 expiry = date.fromisoformat(row["expiry"])
             except (KeyError, ValueError):
@@ -456,11 +477,7 @@ class ZerodhaKiteAdapter:
     async def futures_underlyings(self) -> set[str]:
         """Every underlying the NFO dump lists a monthly future for (the F&O universe's
         cross-check, src.data.fo_universe, while a Kite session is valid)."""
-        return {
-            (row.get("name") or "").upper()
-            for row in await self._get_nfo_instruments()
-            if row.get("instrument_type") == "FUT" and row.get("name")
-        }
+        return set(await self._futures_rows())
 
     async def _instrument_token(self, symbol: str) -> str:
         if (future := parse_futures_symbol(symbol)) is not None:
@@ -609,9 +626,7 @@ class ZerodhaKiteAdapter:
         type FUT), soonest expiry first. Lot size and tick size are the dump's own figures."""
         wanted = underlying.strip().upper()
         contracts: list[FuturesContract] = []
-        for row in await self._get_nfo_instruments():
-            if row.get("instrument_type") != "FUT" or (row.get("name") or "").upper() != wanted:
-                continue
+        for row in (await self._futures_rows()).get(wanted, []):
             try:
                 expiry = date.fromisoformat(row["expiry"])
                 lot_size = int(row["lot_size"])

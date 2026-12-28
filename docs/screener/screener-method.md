@@ -121,6 +121,7 @@ fill in after 20 sessions.
 
 | When | What |
 |---|---|
+| Before the open, once a day | Read the stored sessions the day's baselines come from (on a worker thread, a file at a time), so the first sweep has only its price call to make |
 | Every 5 s in a session | Sweep (quotes → bars), or with the feed `streaming` and the stream delivering, a check that it still is (the ticks build the bars as they arrive), and once a minute a read of the futures' quotes for OI |
 | Minute close + 5 s | Analyse every stock (on a worker thread), rank, write the snapshot to Redis (`screener:latest`) and append it to `data_lake/screener/snapshots/YYYY/MM/DD.ndjson` |
 | After the day's last session | Fetch the official candles, rebuild the **final** board from them (marked `final`), and keep the session (`data_lake/screener/sessions/YYYY-MM-DD.json`: bars, closing futures OI, open blocks and the day's baselines). Each sampled minute's bar keeps the futures OI (near + next) last read in it, so the session can be replayed with the OI the score saw (section 10). |

@@ -140,6 +140,8 @@ target and odds, each exit with its P&L after costs, a held exit, an open trade'
 when a trade moves" once each way, the flat-by reminder five minutes before 15:10, an announcement about a stock
 with a trade open) and **report** (the reports below). Only the live loop alerts; a replay never
 does. Each alert is the decision's own sentence (`backend/src/orchestrator/alerts.py`).
+An alert that cannot get through (the channel unreachable, busy or failing) is sent again up to
+three times over about a minute and a half; a refusal is not (`backend/src/notifications/dispatch.py`).
 
 NSE's corporate announcements for the day are read every 10 minutes from the pre-open to the close
 (`news.py`, under `fo_universe_fetch`), day-trader-skill's news tool for NSE: an announcement new

@@ -7,6 +7,7 @@ minute per stock, the boards built each minute, and checks them at chosen minute
 """
 
 import json
+import threading
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -21,6 +22,7 @@ from src.core.config import get_settings
 from src.core.roles import Role
 from src.engine.screener.bar_builder import session_minute
 from src.engine.screener.bars import Bar
+from src.engine.screener.baselines import mean_curve, volume_curve
 from src.models.fo_underlying import FoUnderlying
 from src.orchestration import screener_minute as sm
 from src.orchestration.screener_minute import (
@@ -920,3 +922,96 @@ async def test_an_index_backfill_with_no_history_stops_after_one_group(tmp_path)
     assert await screener.backfill_indices(NoHistory(), DAY, sessions=15, lookback_days=40) == 0
     assert sorted(asked) == ["BANKNIFTY", "NIFTY"]
     assert not (tmp_path / "index_sessions").exists()
+
+
+# ---- the stored sessions, read off the event loop (28 Dec 2026: reading them at the first sweep
+# held the whole app from 09:15:05 to 09:15:22) ----
+
+
+def _keep_sessions(store: ScreenerStore, count: int) -> list[date]:
+    days = [DAY - timedelta(days=count - i) for i in range(count)]
+    for n, day in enumerate(days):
+        moved = [
+            replace(b, ts=b.ts + (day - DAY), volume=b.volume + 10 * n) for b in _sessions()["UPCO"]
+        ]
+        store.save_session(day, {"UPCO": moved, "QUIET": []}, {"UPCO": 1000.0 + n}, {})
+    return days
+
+
+def test_a_digest_gives_the_same_baselines_as_the_bars_themselves(tmp_path):
+    store = ScreenerStore(tmp_path)
+    days = _keep_sessions(store, 22)
+    digests = store.digests_before(DAY)
+    bars = [[sm._row_bar(r) for r in kept["bars"]["UPCO"]] for kept in store.sessions_before(DAY)]
+    assert [d.day for d in digests] == days
+    curve = volume_curve(bars)
+    assert len(curve) == 375 and curve[-1] > 0
+    assert mean_curve([d.volumes["UPCO"] for d in digests]) == curve
+    assert "QUIET" not in digests[0].volumes  # a stock with no bars counts for no session
+
+    screener = MinuteScreener(store)
+    screener.start_day(DAY, _members())
+    assert screener.symbols["UPCO"].baselines.volume_curve == curve
+    assert screener.symbols["UPCO"].baselines.oi_prev_close == 1021.0
+
+
+def test_a_session_file_is_read_once_until_it_changes_and_a_broken_one_is_left_out(
+    tmp_path, monkeypatch
+):
+    store = ScreenerStore(tmp_path)
+    days = _keep_sessions(store, 3)
+    read: list[int] = []
+    real = sm._digest
+    monkeypatch.setattr(sm, "_digest", lambda payload: read.append(1) or real(payload))
+
+    assert len(store.digests_before(DAY)) == 3 and len(read) == 3
+    assert len(store.digests_before(DAY)) == 3 and len(read) == 3
+    store.save_session(days[1], {"UPCO": _sessions()["UPCO"][:5]}, {"UPCO": 5.0}, {})
+    assert store.digests_before(DAY)[1].closing_oi == {"UPCO": 5.0} and len(read) == 4
+    (tmp_path / "sessions" / f"{days[0]}.json").write_text("{}", encoding="utf-8")
+    assert [d.day for d in store.digests_before(DAY)] == days[1:]
+
+
+async def test_the_history_is_read_before_the_open_and_never_on_the_event_loop(
+    tmp_path, monkeypatch, db_session_factory
+):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    await _list(db_session_factory, ("UPCO", "Autos"))
+    store = ScreenerStore(tmp_path)
+    _keep_sessions(store, 3)
+    threads: list[threading.Thread] = []
+    real = sm._digest
+
+    def digest(payload):
+        threads.append(threading.current_thread())
+        return real(payload)
+
+    monkeypatch.setattr(sm, "_digest", digest)
+    screener = MinuteScreener(store)
+    early = datetime.combine(DAY, time(8, 0), tzinfo=IST)
+    for _ in range(2):  # once a day, not at every sweep
+        await run_sweep(None, _never, screener=screener, now=early)  # type: ignore[arg-type]
+    assert len(threads) == 3 and screener.day is None
+    assert screener.status.state != "running"
+
+    reader = FakeReader(_sessions())
+    reader.now = IN_SESSION
+    await run_sweep(db_session_factory, lambda: reader, screener=screener, now=IN_SESSION)
+    assert screener.day == DAY and len(threads) == 3  # nothing left to read at the open
+    assert screener.symbols["UPCO"].baselines.oi_prev_close == 1002.0
+    assert threading.main_thread() not in threads
+    assert screener._baseline_task is not None
+    await screener._baseline_task
+
+
+async def test_nothing_is_read_ahead_after_the_close_or_on_a_day_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    store = ScreenerStore(tmp_path)
+    monkeypatch.setattr(store, "digests_before", _never)
+    screener = MinuteScreener(store)
+    for moment in (
+        datetime.combine(DAY, time(16, 0), tzinfo=IST),
+        datetime.combine(SATURDAY, time(8, 0), tzinfo=IST),
+    ):
+        await run_sweep(None, _never, screener=screener, now=moment)  # type: ignore[arg-type]

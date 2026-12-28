@@ -13,17 +13,61 @@ a notification failure -- every per-channel send is wrapped, logged, and
 folded into the returned result list rather than propagated. This is the
 same "best-effort side channel" posture Phase 2's event bus already
 established for its own Redis publish.
+
+**A failure that may pass is sent again** (the channel could not be reached, was busy, or failed on
+its own side): up to three times over about a minute and a half, in the background, so no caller
+waits. A refusal (a wrong token) is not: it would only repeat. Alerts waiting to be sent again are
+kept in memory, so a restart drops them.
 """
 
+import asyncio
 from typing import Any
 
 import structlog
 
 from src.notifications.channel_store import get_notification_channel_store
 from src.notifications.senders import SendResult, describe_error, send_to_channel
-from src.notifications.types import AlertLevel
+from src.notifications.types import AlertLevel, NotificationChannel
 
 logger = structlog.get_logger(__name__)
+
+# How long after each failure the same message is tried again on that channel.
+RESEND_AFTER_SECONDS = (5.0, 20.0, 60.0)
+_resending: set[asyncio.Task[None]] = set()
+
+
+async def _resend(channel: NotificationChannel, level: AlertLevel, text: str) -> None:
+    for attempt, wait in enumerate(RESEND_AFTER_SECONDS, start=2):
+        await asyncio.sleep(wait)
+        try:
+            config = get_notification_channel_store().get_config(channel)
+            if config is None or not config.receives(level):
+                return  # switched off, or no longer wanted, since the first try
+            result = await send_to_channel(channel, config, text)
+        except Exception as exc:  # noqa: BLE001 - nobody waits for this task to raise to
+            result = SendResult(channel, False, None, describe_error(exc))
+        if result.ok:
+            logger.info(
+                "notifications.alert_resent",
+                channel=channel.value,
+                alert_level=level.value,
+                attempt=attempt,
+            )
+            return
+        if not result.transient:
+            break
+    logger.warning(
+        "notifications.alert_not_delivered",
+        channel=channel.value,
+        alert_level=level.value,
+        error=result.error,
+    )
+
+
+async def drain_resends() -> None:
+    """Waits for the alerts being sent again (tests)."""
+    while _resending:
+        await asyncio.gather(*list(_resending))
 
 
 async def notify(
@@ -64,5 +108,9 @@ async def notify(
                 alert_level=level.value,
                 error=result.error,
             )
+            if result.transient:
+                task = asyncio.create_task(_resend(channel, level, text))
+                _resending.add(task)
+                task.add_done_callback(_resending.discard)
 
     return results

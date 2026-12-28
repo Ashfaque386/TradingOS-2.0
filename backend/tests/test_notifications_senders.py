@@ -42,6 +42,7 @@ async def test_a_timeout_is_reported_by_name_not_as_an_empty_string(send, config
     assert result.ok is False
     assert result.status_code is None
     assert result.error == "ConnectTimeout"
+    assert result.transient is True  # it never got there: worth sending again
 
 
 @pytest.mark.parametrize(("send", "config"), SENDERS)
@@ -84,3 +85,22 @@ async def test_a_delivered_message_has_no_error(send, config):
 
     assert result.ok is True
     assert result.error is None
+
+
+@pytest.mark.parametrize(("send", "config"), SENDERS)
+@pytest.mark.parametrize(
+    ("status", "transient"), [(429, True), (502, True), (400, False), (401, False)]
+)
+async def test_only_a_busy_or_broken_channel_is_worth_another_try(send, config, status, transient):
+    result = await send(
+        config, "hello", transport=httpx.MockTransport(lambda _: httpx.Response(status, text="no"))
+    )
+
+    assert (result.ok, result.status_code, result.transient) == (False, status, transient)
+
+
+@pytest.mark.parametrize("send", [send_telegram, send_discord, send_slack])
+async def test_a_channel_with_nothing_set_up_is_not_worth_another_try(send):
+    result = await send(NotificationChannelConfig(), "hello")
+
+    assert (result.ok, result.transient) == (False, False)
