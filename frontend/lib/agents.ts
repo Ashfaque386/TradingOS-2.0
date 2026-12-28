@@ -62,6 +62,7 @@ const DECISIONS: Record<string, string> = {
   'summary day': 'The day’s summary',
   'watchlist chosen': 'Stocks chosen',
   'setup range_set': 'Opening range set',
+  'setup range_short': 'Opening range incomplete',
   'setup triggered': 'Setup found',
   'signal seen': 'Signal seen',
   'exit_plan set': 'Exit plan set',

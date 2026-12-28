@@ -272,7 +272,20 @@ class Orchestrator:
         for symbol in w.symbols:
             buy, sell = look(self.source, w.day, symbol, now, self.market)
             rng = buy.get("opening_range")
-            if symbol not in w.ranges and rng and rng["complete"]:
+            whole = rng is not None and rng["bars"] == rng["of"]
+            if rng and rng["complete"] and not whole and symbol not in w.short:
+                w.short.add(symbol)
+                out.append(
+                    Decision(
+                        now, st.state, "setup", "range_short",
+                        f"{symbol}: only {rng['bars']} of the {rng['of']} five-minute bars of its "
+                        "opening range are whole, so the range is not known and the opening-range "
+                        "playbook leaves it out.",
+                        agent="market-analyst", symbol=symbol, playbook="orb",
+                        details={"opening_range": rng},
+                    )
+                )  # fmt: skip
+            if symbol not in w.ranges and rng and rng["complete"] and whole:
                 w.ranges[symbol] = rng
                 out.append(
                     Decision(
@@ -293,7 +306,7 @@ class Orchestrator:
                 )
                 for signal in found:
                     out += await self.trader.consider(signal, minute_bars, st)
-            if symbol in w.triggers:
+            if symbol in w.triggers or not whole:
                 continue
             hits = [r for r in (buy, sell) if r["status"] == "triggered"]
             if not hits:

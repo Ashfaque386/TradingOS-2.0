@@ -6,6 +6,7 @@ The acceptance test replays a session through the real sweep and minute code: tw
 minute per stock, the boards built each minute, and checks them at chosen minutes.
 """
 
+import asyncio
 import json
 import threading
 import uuid
@@ -1015,3 +1016,105 @@ async def test_nothing_is_read_ahead_after_the_close_or_on_a_day_off(tmp_path, m
         datetime.combine(SATURDAY, time(8, 0), tzinfo=IST),
     ):
         await run_sweep(None, _never, screener=screener, now=moment)  # type: ignore[arg-type]
+
+
+# ---- the minutes missed at the start of a day's sweeps ----
+
+
+async def test_an_on_time_start_reads_the_first_minutes_back(
+    tmp_path, monkeypatch, db_session_factory
+):
+    """The first sweep comes just after 9:15 and the bar builder never keeps the minute it starts
+    in, so the 9:15 bar can only come from the broker's official candles."""
+    monkeypatch.setattr(get_settings(), "screener_minute", "on")
+    monkeypatch.setattr("src.brokers.factory.configured_broker_fingerprint", _configured(VALID))
+    await _list(db_session_factory, ("UPCO", "Autos"), ("DOWNCO", "Banks"))
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    reader = FakeReader(_sessions())
+    official = [replace(b, high=b.high + 0.05) for b in _sessions()["UPCO"]]  # told apart by this
+    reader.official = {"UPCO": official, "NIFTY": official}
+
+    async def sweeps(first: int, last: int) -> None:
+        for second in range(first, last, 5):
+            reader.now = minute(0) + timedelta(seconds=second)
+            await run_sweep(db_session_factory, lambda: reader, screener=screener, now=reader.now)
+
+    slept: list[float] = []
+    loaded = asyncio.Event()
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        await loaded.wait()  # the first minute passes, and part of the third
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(sm.asyncio, "sleep", sleep)
+    screener.clock = lambda: reader.now
+    await sweeps(5, 10)
+    while not slept:  # the background set-up reaches its wait for the first minute to end
+        await real_sleep(0)
+    await sweeps(10, 150)  # to 9:17:25
+    assert screener.minutes_whole is False
+    assert [b.ts for b in screener.session_bars("UPCO")] == [minute(1)]  # no 9:15 bar
+
+    loaded.set()
+    assert screener._baseline_task is not None
+    await screener._baseline_task
+    assert screener.minutes_whole is True and slept == [60.0]  # until 9:16:05
+    # the two finished minutes are the official ones; the minute still trading is left alone
+    assert [replace(b, oi=None) for b in screener.session_bars("UPCO")] == official[:2]
+    assert [b.ts for b in screener.index_bars("NIFTY")] == [minute(0), minute(1)]
+    assert [b.ts for b in screener.session_bars("DOWNCO")] == [minute(1)]  # the broker had none
+
+
+async def test_a_late_start_reads_again_only_what_was_read_too_early(tmp_path, monkeypatch):
+    """Started at 9:45:20. The broker already lists a 9:45 candle, but it is half a minute: a stock
+    read before 9:46:05 is read again after it, one read later is not."""
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    screener.start_day(DAY, _members())
+    reader = FakeReader(_sessions())
+    reader.official = _sessions()
+    now = [minute(30) + timedelta(seconds=20)]
+    asked: list[str] = []
+    real = reader.get_historical_candles
+
+    async def candles(symbol, interval, start, end):
+        if interval == "minute":
+            asked.append(symbol)
+            if len(asked) == 2:  # the broker's pace: the second stock's turn comes at 9:46:10
+                now[0] = minute(31) + timedelta(seconds=10)
+        return await real(symbol, interval, start, end)
+
+    async def sleep(seconds: float) -> None:
+        now[0] += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(reader, "get_historical_candles", candles)
+    monkeypatch.setattr(sm.asyncio, "sleep", sleep)
+    screener.clock = lambda: now[0]
+    await screener.load_daily_baselines(reader, DAY, now[0])
+    first, second = asked[:2]
+    assert screener.session_bars(first)[-1].ts == minute(29)  # not the half minute
+    assert screener.session_bars(second)[-1].ts == minute(30)
+    before = len(asked)
+    await screener.load_missed_minutes(reader, DAY, minute(30) + timedelta(seconds=20))
+    assert first in asked[before:] and second not in asked[before:]
+    assert [b.ts for b in screener.session_bars(first)] == [minute(i) for i in range(31)]
+
+
+async def test_a_late_start_waits_for_the_minute_it_began_in(tmp_path, monkeypatch):
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    screener.start_day(DAY, _members())
+    reader = FakeReader(_sessions())
+    reader.official = _sessions()
+    now = [minute(30) + timedelta(seconds=20)]
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        assert screener.minutes_whole is False
+        slept.append(seconds)
+        now[0] += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(sm.asyncio, "sleep", sleep)
+    screener.clock = lambda: now[0]
+    await screener.prepare_history(reader, DAY, now[0])
+    assert slept[0] == 45.0 and screener.minutes_whole is True  # until 9:46:05
+    assert [b.ts for b in screener.session_bars("UPCO")] == [minute(i) for i in range(31)]

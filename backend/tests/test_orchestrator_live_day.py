@@ -123,11 +123,14 @@ def test_the_live_source_is_ready_once_the_screeners_baselines_are(monkeypatch):
     class Screener:
         day = DAY
         status = Status()
+        minutes_whole = False
 
     monkeypatch.setattr(screener_minute, "get_minute_screener", lambda: Screener())
     src = LiveScreenerSource()
     assert src.ready(DAY) is False
     Screener.status.baselines_ready = True
+    assert src.ready(DAY) is False  # the minutes missed at the start are still to be read
+    Screener.minutes_whole = True
     assert src.ready(DAY) is True and src.ready(DAY + timedelta(days=1)) is False
 
 
@@ -226,3 +229,35 @@ def test_the_live_history_takes_older_days_from_the_validation_download(tmp_path
     assert sorted(by_day) == days
     assert by_day[days[2]] == 1.0  # kept in both: the live store's
     assert by_day[days[0]] == 2.0
+
+
+def _without(source, symbol: str, *minutes: time):
+    """The same day with some of a stock's one-minute bars missing."""
+    whole = source.minute_bars
+
+    def minute_bars(day, asked, now):
+        bars = whole(day, asked, now)
+        return [b for b in bars if asked != symbol or b.start.time() not in minutes]
+
+    source.minute_bars = minute_bars
+    return source
+
+
+async def test_an_opening_range_with_a_minute_missing_is_said_and_never_traded(
+    db_session_factory, lenient
+):
+    """21 to 28 December 2026: with no 9:15 bar, the first five-minute bar was dropped and the
+    ten minutes from 9:20 passed for the fifteen-minute opening range."""
+    source = _without(breakout_day(), "UPCO", time(9, 15))
+    orch = Orchestrator(db_session_factory, source, mode="replay", sessions=regular_session,
+                        watch_count=lambda: 2, playbooks=lambda: True)  # fmt: skip
+    out, now = [], at(9, 0)
+    while now <= at(11, 0):
+        out += await orch.tick(now, enabled=True)
+        now += timedelta(minutes=1)
+    upco = [d for d in out if d.symbol == "UPCO" and d.playbook == "orb"]
+    assert [(d.step, d.verdict) for d in upco] == [("setup", "range_short")]  # once, and no trade
+    assert "only 2 of the 3 five-minute bars" in upco[0].reason
+    assert upco[0].details["opening_range"]["bars"] == 2
+    quiet = [d.verdict for d in out if d.symbol == "QUIETCO" and d.step == "setup"]
+    assert quiet == ["range_set"]  # the others are as before

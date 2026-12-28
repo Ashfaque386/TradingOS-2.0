@@ -31,6 +31,7 @@ class WatchDay:
     turnover: dict[str, float] = field(default_factory=dict)
     ranges: dict[str, dict[str, Any]] = field(default_factory=dict)
     triggers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    short: set[str] = field(default_factory=set)  # an opening range with a bar missing
     chosen: bool = False
 
 

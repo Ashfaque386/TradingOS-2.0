@@ -97,6 +97,10 @@ STREAM_QUIET_SECONDS = 10.0
 # After the stream could not be set up (instrument tokens unavailable), when to try again.
 STREAM_RETRY_SECONDS = 60.0
 POLLING_DETAIL = "Quotes are read every 5 seconds."
+# How long after a minute ends its official candle is taken as complete.
+CANDLE_SETTLE_SECONDS = 5
+# How long after a day's set-up begins its first quotes may arrive, so which minute was cut short.
+FIRST_SAMPLE_SECONDS = 10
 # While the stream feeds the bars, the futures' quotes are still read this often for their OI:
 # whether Kite's full-mode ticks carry a future's OI is unverified (open question O5), and one
 # batch call a minute keeps the OI input either way.
@@ -484,6 +488,10 @@ class MinuteScreener:
         self._closed_day: date | None = None
         self._baseline_task: asyncio.Task[None] | None = None
         self._warmed_day: date | None = None
+        # False while the minutes missed at the start are still being read back
+        # (load_missed_minutes); the desk chooses its stocks only after that.
+        self.minutes_whole = True
+        self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         # The market-data stream (phase g6), when the operator chose it.
         self.stream: KiteStream | None = None
         self.stream_factory: Callable[..., KiteStream] = KiteStream
@@ -574,6 +582,45 @@ class MinuteScreener:
             prior_blocks=prior,
         )
 
+    async def _official_so_far(self, reader: QuoteReader, symbol: str, day: date) -> list[Bar]:
+        """Today's official minute candles up to the last finished minute. The broker also lists
+        the minute still being traded, and an official bar wins over the sampled one, so half a
+        minute kept here would stand until the close."""
+        candles = await reader.get_historical_candles(symbol, "minute", day, day)
+        forming = minute_start(self.clock() - timedelta(seconds=CANDLE_SETTLE_SECONDS))
+        return [b for b in bars_from_candles(candles, day) if b.ts < forming]
+
+    async def load_missed_minutes(self, reader: QuoteReader, day: date, now: datetime) -> None:
+        """The official candles up to and including the minute the sweeps started in (at `now`).
+        The bar builder never keeps that minute (it cannot know what it missed of it), and the
+        first sweep of a day comes just after the open, so without this the day has no 09:15 bar:
+        from 21 to 28 December 2026 the desk's 15-minute opening range was the ten minutes from
+        09:20. Only the symbols still without it are read: all of them on a day started on time
+        (about 75 seconds at the broker's historical-data rate, done well before 09:30), and after
+        a later start those read before that minute was over."""
+        first = minute_start(now + timedelta(seconds=FIRST_SAMPLE_SECONDS))
+        wait = first + timedelta(minutes=1, seconds=CANDLE_SETTLE_SECONDS) - self.clock()
+        if wait > timedelta(0):
+            await asyncio.sleep(wait.total_seconds())
+        read = failed = 0
+        for symbol in [*(m.symbol for m in self.members), *self.indices]:
+            index = symbol in self.indices
+            held = self.index_official.get(symbol) if index else self.symbols[symbol].official
+            if held and held[-1].ts >= first:
+                continue
+            try:
+                bars = await self._official_so_far(reader, symbol, day)
+            except Exception as exc:  # this symbol stays short of a bar, and the desk says so
+                logger.warning("screener.missed_minutes_failed", symbol=symbol, error=str(exc))
+                failed += 1
+                continue
+            if index:
+                self.index_official[symbol] = bars
+            else:
+                self.symbols[symbol].official = bars
+            read += 1
+        logger.info("screener.missed_minutes_loaded", symbols=read, failed=failed)
+
     async def load_daily_baselines(self, reader: QuoteReader, day: date, now: datetime) -> None:
         """Daily candles for the daily ATR and the reference levels, and today's official minute
         candles so far when the Screener starts after the open. Slow (one or two calls per stock,
@@ -604,15 +651,13 @@ class MinuteScreener:
                     prior_blocks=state.baselines.prior_blocks,
                 )
                 if now.astimezone(IST) >= opened:
-                    minute = await reader.get_historical_candles(member.symbol, "minute", day, day)
-                    state.official = bars_from_candles(minute, day)
+                    state.official = await self._official_so_far(reader, member.symbol, day)
             except Exception as exc:  # a stock without history keeps its missing components
                 logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
         if now.astimezone(IST) >= opened:  # the indices' minutes so far, as for the stocks
             for symbol in self.indices:
                 try:
-                    minute = await reader.get_historical_candles(symbol, "minute", day, day)
-                    self.index_official[symbol] = bars_from_candles(minute, day)
+                    self.index_official[symbol] = await self._official_so_far(reader, symbol, day)
                 except Exception as exc:
                     logger.warning("screener.index_baseline_failed", symbol=symbol, error=str(exc))
         self.status.baselines_ready = True
@@ -788,8 +833,11 @@ class MinuteScreener:
 
     async def prepare_history(self, reader: QuoteReader, day: date, now: datetime) -> None:
         """The day's background set-up: the daily baselines first (scores need them from 09:30),
-        then any missing history."""
+        then the minutes missed at the start, then any missing history."""
+        self.minutes_whole = False
         await self.load_daily_baselines(reader, day, now)
+        await self.load_missed_minutes(reader, day, now)
+        self.minutes_whole = True
         try:
             await self.backfill_history(reader, day)
         except Exception as exc:  # never stops the board; tried again on the next prepared day

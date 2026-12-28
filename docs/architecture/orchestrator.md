@@ -329,7 +329,11 @@ whatever their switch says, with no kill switch to consult; its trades carry the
   (`docs/licenses/day-trader-skill.md`).
 - Bars: the minute Screener live, or a kept session for a replay. The Screener runs whenever the
   orchestrator is on (as well as with its own switch, `screener_minute`), with a broker connected;
-  started mid-day it loads the day's official minute candles so far, the indices' too. A
+  started mid-day it loads the day's official minute candles so far, the indices' too. Its own
+  sampling cannot make the bar of the minute it starts in (9:15 on a normal day), so that minute is
+  read back from the official candles once it is over, by about 9:18 on a normal day; the stocks
+  are chosen only after that. An opening range with a
+  bar missing is noted ("only 2 of the 3 five-minute bars ...") and never traded. A
   breakout it finds that way, seen more than two minutes after its bar closed, is noted ("seen
   only at ...") and not traded. The playbooks switched on mid-day start trading at the next minute.
 - The safety layer stays above it: every paper entry and exit on a real day goes through
