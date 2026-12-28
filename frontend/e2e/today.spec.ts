@@ -20,7 +20,7 @@ test('Today is the first page: every section of the menu, the day, what was chec
     await expect(sections.getByRole('link', { name, exact: true })).toBeVisible()
   }
   await expect(page.getByRole('region', { name: 'Where the day stands' }).getByRole('heading', { level: 1 })).toHaveText(
-    /^(Pre-open|Open|Wind-down|After the close|Market shut)/,
+    /^(Pre-open|Market open|Winding down|After the close|Market shut)/,
   )
   await expect(page.getByRole('group', { name: 'The day, step by step' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Stocks watched' })).toBeVisible()
