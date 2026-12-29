@@ -289,6 +289,57 @@ async def test_a_repair_with_some_symbols_fetched_is_done_and_names_the_rest(rep
     assert state["runs"] == 1 and len(sent) == 1 and "B: no data" in sent[0]
 
 
+async def test_the_repair_waits_until_nine_for_the_broker_the_history_comes_from(
+    repair, monkeypatch
+):
+    """29 Dec 2026: Upstox was signed in to at 7:37:03 and Zerodha, which all 22 stocks' history
+    comes from, at 7:37:23. The run between them failed for every one and sent a false alert."""
+    state, sent, run, at = repair
+    state["ready"] = True
+    awaited = ["zerodha"]
+    monkeypatch.setattr(scheduler_module, "brokers_awaited", lambda root, symbols: awaited)
+    await run()
+    assert state["runs"] == 0 and sent == []
+    awaited.clear()
+    await run()
+    assert state["runs"] == 1
+
+
+async def test_the_repair_runs_at_nine_with_the_brokers_there_are(repair, monkeypatch):
+    state, sent, run, at = repair
+    state["ready"] = True
+    state["results"] = [_Provenance("A", "success"), _Provenance("B", "failed", "pinned")]
+    monkeypatch.setattr(scheduler_module, "brokers_awaited", lambda root, symbols: ["zerodha"])
+    at.hour, at.minute = 8, 59
+    await run()
+    assert state["runs"] == 0
+    at.hour, at.minute = 9, 0
+    await run()
+    assert state["runs"] == 1 and "B: pinned" in sent[0]
+
+
+def test_only_a_broker_that_history_comes_from_is_waited_for(monkeypatch, tmp_path):
+    from src.core.config import get_settings
+    from src.data import market_data_factory
+
+    class _Broker:
+        def __init__(self, name: str) -> None:
+            self.broker_name = name
+
+    pins = {"INFY": "zerodha", "TCS": "zerodha", "NEW": None}
+    connected = [_Broker("upstox")]
+    monkeypatch.setattr(get_settings(), "paper_trading_synthetic", False)
+    monkeypatch.setattr(lake, "pinned_source", lambda root, symbol: pins[symbol])
+    monkeypatch.setattr(market_data_factory, "connected_adapters", lambda: connected)
+    assert scheduler_module.brokers_awaited(tmp_path, ["INFY", "TCS", "NEW"]) == ["zerodha"]
+    assert scheduler_module.brokers_awaited(tmp_path, ["NEW"]) == []
+    connected.append(_Broker("zerodha"))
+    assert scheduler_module.brokers_awaited(tmp_path, ["INFY"]) == []
+    connected.clear()
+    monkeypatch.setattr(get_settings(), "paper_trading_synthetic", True)
+    assert scheduler_module.brokers_awaited(tmp_path, ["INFY"]) == []
+
+
 @pytest.fixture
 def paused(monkeypatch: pytest.MonkeyPatch):
     """The scheduler starts paused: its start-up jobs (the holiday reminder runs at once) must not

@@ -6,11 +6,11 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import { Pair, Pairs } from '@/components/ui/figures'
 import { PageHeader } from '@/components/ui/page-header'
 import { Empty, Panel } from '@/components/ui/panel'
-import { type OrchestratorTrade, getJournal, getOperatingValues, listRiskLimitCatalog } from '@/lib/api'
+import { type OperatingValue, type OrchestratorTrade, getJournal, getOperatingValues, listRiskLimitCatalog } from '@/lib/api'
 import { todayInIndia } from '@/lib/dates'
 import { profit, results, tone } from '@/lib/format'
 import { periodStart, totals } from '@/lib/journal'
-import { needsSecondPerson } from '@/lib/operating-values'
+import { choiceLabel, needsSecondPerson } from '@/lib/operating-values'
 import { PLAYBOOK_RULES, STEPS, valueWords } from '@/lib/playbooks'
 import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
@@ -18,10 +18,17 @@ import { MoneyFitsPanel } from './fits-panel'
 import { PlaybookSketch } from './playbook-sketch'
 
 // What the page shows of the settings, in the order a person asks about them.
-const SETTINGS = ['orchestrator_playbooks', 'orchestrator_mode', 'orchestrator_max_trades_per_day', 'orchestrator_instrument', 'orchestrator_index_instrument', 'orchestrator_allow_short', 'orchestrator_target_r', 'orchestrator_stop_buffer_atr', 'orchestrator_min_edge', 'orchestrator_min_expected_r', 'orchestrator_max_cost_r']
+const SETTINGS = ['orchestrator_playbooks', 'orchestrator_mode', 'orchestrator_max_trades_per_day', 'orchestrator_instrument', 'orchestrator_index_instrument', 'orchestrator_allow_short', 'orchestrator_target_r', 'orchestrator_stop_buffer_atr', 'orchestrator_min_edge', 'orchestrator_min_expected_r', 'orchestrator_index_min_expected_r', 'orchestrator_max_cost_r']
 // the cost guards: unset is off, not unknown
 const GUARDS = ['orchestrator_min_expected_r', 'orchestrator_max_cost_r']
-const LIMITS = ['orchestrator_capital', 'orchestrator_max_loss_per_trade', 'orchestrator_max_daily_loss', 'orchestrator_max_position_pct']
+// an index's own; unset, the one for stocks counts
+const INDEX_GUARD = 'orchestrator_index_min_expected_r'
+const LIMITS = ['orchestrator_capital', 'orchestrator_max_loss_per_trade', 'orchestrator_max_daily_loss', 'orchestrator_max_position_pct', 'orchestrator_max_option_cost']
+
+function settingWords(v: OperatingValue): string {
+  if (v.value === null) return v.key === INDEX_GUARD ? 'As for stocks' : GUARDS.includes(v.key) ? 'Off' : '—'
+  return v.kind === 'choice' ? choiceLabel(v, String(v.value)) : valueWords(v.value, v.unit)
+}
 
 /** The playbooks: what each looks for, its record over 90 days on paper and live, the steps every trade
  * passes, and the settings and limits it trades under. */
@@ -64,7 +71,7 @@ export function PlaybooksView() {
           {values.error && <ErrorNotice message={`The settings are not loading: ${values.error}`} onRetry={() => void values.refresh()} />}
           {!values.data && !values.error && <Empty role="status">Loading…</Empty>}
           <Pairs label="Settings">
-            {settings.map((v) => <Pair key={v.key} name={v.label}>{v.value === null && GUARDS.includes(v.key) ? 'Off' : valueWords(v.value, v.unit)}</Pair>)}
+            {settings.map((v) => <Pair key={v.key} name={v.label}>{settingWords(v)}</Pair>)}
           </Pairs>
           <Link className="more-link" href={settingsHref('trading-desk')}>Change these in Settings</Link>
           {ownLimits.length > 0 && (

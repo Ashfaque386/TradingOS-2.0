@@ -97,11 +97,25 @@ RISK_LIMIT_CATALOG: tuple[RiskLimitSpec, ...] = (
         setting="orchestrator_max_daily_loss",
     ),
     RiskLimitSpec(
+        name="orchestrator_max_option_cost",
+        label="Most an index option may cost",
+        description=(
+            "What one trade may pay for a NIFTY or BANKNIFTY option. The most a trade may lose is "
+            "counted at the stop, so this is what could be lost if nobody watched the stop."
+        ),
+        unit="₹",
+        default=20_000.0,
+        minimum=100.0,
+        maximum=1e8,
+        enforced=True,
+        setting="orchestrator_max_option_cost",
+    ),
+    RiskLimitSpec(
         name=POSITION_LIMIT,
         label="Largest position",
         description=(
             "The most one trade may hold, as a share of the playbooks' capital: a stock or a "
-            "future at its full value, an option structure at what it can lose."
+            "future at its full value, an option trade at what it costs or can lose."
         ),
         unit="%",
         default=10.0,

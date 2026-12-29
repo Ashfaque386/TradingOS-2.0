@@ -52,7 +52,8 @@ MEANS = {
     "skip_playbook": "one playbook left out altogether",
     "allow_short": "whether setups that point down are traded",
     "instrument": "what a stock's setup is traded with",
-    "index_instrument": "what a NIFTY or BANKNIFTY setup is traded with",
+    "index_instrument": "what a NIFTY or BANKNIFTY setup is traded with; fits is its future or, "
+    "when that is too big, one option",
 }
 
 

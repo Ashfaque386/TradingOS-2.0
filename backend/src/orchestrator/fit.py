@@ -12,6 +12,9 @@ be traded, however good the setup. This says so before the day starts instead of
 Everything is worked out from NSE's closing prices of the last session (src.data.fo_prices): real
 strikes, lots and prices, and only contracts that somebody traded that day. With none kept nothing
 is left out. Read when asked for, so a changed limit counts at once. Nothing here trades.
+
+An index's bought option is held here to what it costs only: what it can lose is worked out at each
+setup's own stop, which nobody knows before the setup is there.
 """
 
 from __future__ import annotations
@@ -83,14 +86,21 @@ def _option(u: fo_prices.Underlying, day: date, lim: Limits, direction: dv.Direc
         choice = ins.choose_option(
             u.symbol, direction, u.spot, u.strikes(expiry), u.lot, price=price, vol=vol,
             structure=lim.option_structure, realised=None, max_iv=lim.max_iv, money=lim.money,
-            gap_pct=lim.option_gap_pct,
+            gap_pct=lim.gap_for(u.symbol), at_stop=u.is_index,
         )  # fmt: skip
     except ins.Unavailable as exc:
         return Way(False, _sentence(exc))
+    trade = f"{_sentence(ins.leg_words(choice.legs))}, {expiry:%d %b}"
+    if u.is_index and choice.structure == "long":
+        return Way(
+            True,
+            f"{trade}: one lot of {u.lot} costs about {ins.rupees(choice.tied_up)}. What it can "
+            "lose is worked out at each setup's stop",
+            tied_up=round(choice.tied_up, 2),
+        )
     return Way(
         True,
-        f"{_sentence(ins.leg_words(choice.legs))}, {expiry:%d %b}: one lot of {u.lot} can lose "
-        f"{ins.rupees(choice.loss)}",
+        f"{trade}: one lot of {u.lot} can lose {ins.rupees(choice.loss)}",
         loss=round(choice.loss, 2),
         tied_up=round(choice.tied_up, 2),
     )
@@ -142,13 +152,19 @@ def survey(root: Path, before: date, lim: Limits) -> tuple[date, tuple[Fit, ...]
     return day, _survey(_Kept(str(root), day, fo_prices.written(root, day)), lim)
 
 
+def _traded_as(fit: Fit, lim: Limits) -> str:
+    if fit.is_index and lim.instrument == "cash" and lim.index_instrument != "skip":
+        return lim.index_instrument
+    return lim.instrument
+
+
 def ways_for(fit: Fit, lim: Limits) -> list[Way]:
     """What a setup in the name would be traded with, as the desk is set."""
-    instrument = lim.instrument
-    if fit.is_index and instrument == "cash" and lim.index_instrument != "skip":
-        instrument = lim.index_instrument
+    instrument = _traded_as(fit, lim)
     if instrument == "futures":
         return [fit.future]
+    if instrument == "fits":
+        return [fit.future, fit.up, fit.down]
     return [fit.up, fit.down] if instrument == "options" else [fit.share]
 
 
@@ -161,8 +177,39 @@ def left_out(root: Path, day: date, lim: Limits) -> dict[str, str]:
     for fit in found[1]:
         ways = ways_for(fit, lim)
         if not any(w.fits for w in ways):
-            out[fit.symbol] = ways[0].words
+            option_too = _traded_as(fit, lim) == "fits"
+            out[fit.symbol] = f"{ways[0].words}; {_later(ways[1])}" if option_too else ways[0].words
     return out
+
+
+def index_plans(root: Path, day: date, lim: Limits) -> dict[str, str]:
+    """For the day's plan, with whatever fits: the indices whose future is too big and what their
+    setups are traded with instead, in words."""
+    found = survey(root, day, lim)
+    out = {}
+    for fit in found[1] if found else ():
+        fitting = [w for w in (fit.up, fit.down) if w.fits]
+        if not fit.is_index or _traded_as(fit, lim) != "fits" or fit.future.fits or not fitting:
+            continue
+        worth = fit.future.tied_up
+        big = (
+            f"one future is worth {ins.rupees(worth)}, too big for your limit"
+            if worth
+            else _later(fit.future)
+        )
+        costs = sorted(w.tied_up for w in fitting if w.tied_up)
+        cost = " to ".join(dict.fromkeys(ins.rupees(c) for c in costs))
+        bought = "one option" if fitting[0].loss is None else "an option spread"
+        words = f"{fit.symbol}: {big}, so its setups buy {bought} instead (about {cost} a lot)."
+        if len(fitting) == 1:
+            way, other = ("up", fit.down) if fit.up.fits else ("down", fit.up)
+            words += f" Only setups that point {way} can: {_later(other)}."
+        out[fit.symbol] = words
+    return out
+
+
+def _later(way: Way) -> str:
+    return way.words[:1].lower() + way.words[1:]
 
 
 def counts(fits: tuple[Fit, ...]) -> dict[str, int]:

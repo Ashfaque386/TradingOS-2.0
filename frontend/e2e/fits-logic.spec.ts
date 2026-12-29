@@ -20,5 +20,6 @@ test('a name is listed by what fits it, and found by its letters', () => {
 test('a cell says what one lot takes, or that it does not fit', () => {
   expect(fitWords(ROWS[2].up)).toBe('₹1,826') // what it can lose, for an option
   expect(fitWords(ROWS[1].future)).toBe('₹42,000') // what it is worth, for a future
+  expect(fitWords(yes({ tied_up: 8_159 }))).toBe('₹8,159') // what it costs, for an index's option
   expect([fitWords(no), fitWords(yes({}))]).toEqual(['No', 'Fits'])
 })

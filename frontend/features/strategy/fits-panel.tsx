@@ -66,7 +66,7 @@ export function MoneyFitsPanel() {
           </table>
         </ScrollBox>
       )}
-      <p className="note">An option’s figure is the most one lot can lose, costs included. A future’s is what one lot is worth, which is how your position limit counts it.</p>
+      <p className="note">An option’s figure is the most one lot can lose, costs included; for NIFTY and BANKNIFTY it is what one lot costs to buy. A future’s is what one lot is worth, which is how your position limit counts it.</p>
       {shown ? <Why row={shown} /> : rows.length > 0 && <p className="note">Pick a name to read the trade, or why nothing fits.</p>}
     </Panel>
   )

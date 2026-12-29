@@ -214,11 +214,11 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "trading-desk",
         "What it trades",
         "NIFTY and BANKNIFTY setups",
-        "What index setups are traded with while stocks are traded as shares. On paper only, and "
-        "one lot must fit your limits: Strategy > Playbooks shows what does.",
+        "What index setups are traded with while stocks trade as shares, on paper only. Whatever "
+        "fits takes one future, or one option when a future is too big for your limits.",
         "choice",
-        choices=("skip", "futures", "options"),
-        choice_labels=("Leave out", "Futures", "Options"),
+        choices=("skip", "fits", "futures", "options"),
+        choice_labels=("Leave out", "Whatever fits", "Futures", "Options"),
     ),
     OperatingValue(
         "orchestrator_allow_short",
@@ -246,6 +246,18 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "Least expected result",
         "In R, the amount a trade risks, after costs. A setup whose odds average less is skipped. "
         "Empty: not checked.",
+        "number",
+        unit="R",
+        minimum=-2.0,
+        maximum=2.0,
+        nullable=True,
+    ),
+    OperatingValue(
+        "orchestrator_index_min_expected_r",
+        "trading-desk",
+        "Which setups it takes",
+        "Least expected result, NIFTY and BANKNIFTY",
+        "The same for index setups. Empty: the least expected result above counts for them too.",
         "number",
         unit="R",
         minimum=-2.0,
@@ -339,8 +351,8 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "trading-desk",
         "What it trades",
         "Option trades",
-        "Automatic buys one option, or a debit spread when options are dear or one is too big for "
-        "your limits. A spread too big is tried one strike wide.",
+        "Automatic buys one option, or a debit spread when options are dear or one is too big. "
+        "For NIFTY and BANKNIFTY it buys the first option that fits.",
         "choice",
         choices=("auto", "long", "debit_spread", "credit_spread"),
         choice_labels=("Automatic", "Buy one option", "Debit spread", "Credit spread"),
@@ -365,6 +377,19 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         "Lost to an option's bid and ask",
         "Added to an option trade's costs, on the way in and out, as a share of each option's "
         "price. Paper fills are kinder than real ones without it.",
+        "number",
+        unit="%",
+        minimum=0.0,
+        maximum=10.0,
+        advanced=True,
+    ),
+    OperatingValue(
+        "orchestrator_index_option_slippage_pct",
+        "trading-desk",
+        "What it trades",
+        "Lost to an index option's bid and ask",
+        "The same for NIFTY's and BANKNIFTY's options, when a past day is replayed or the broker "
+        "gives no bid and ask. Otherwise the broker's own are used.",
         "number",
         unit="%",
         minimum=0.0,

@@ -68,7 +68,9 @@ MIN_IDEA_EDGE_R = 0.10
 SIZE_KEYS = frozenset({"max_position_pct", "instrument", "index_instrument"})
 SETTING_OF = {lever.key: lever.setting for lever in ranges.LEVERS}
 WORDS = {lever.key: lever.words for lever in ranges.LEVERS}
-INSTRUMENT_WORDS = {"cash": "shares", "futures": "futures", "options": "options"}
+INSTRUMENT_WORDS = {
+    "cash": "shares", "futures": "futures", "options": "options", "fits": "whatever fits",
+}  # fmt: skip
 _lock = asyncio.Lock()
 
 
@@ -97,7 +99,8 @@ def named(key: str, value: Any) -> Variant:
     elif key == "instrument":
         words = f"setups traded as {INSTRUMENT_WORDS[value]}"
     elif key == "index_instrument":
-        words = "index setups left out" if value == "skip" else f"index setups as {value}"
+        as_what = "left out" if value == "skip" else f"as {INSTRUMENT_WORDS[value]}"
+        words = f"index setups {as_what}"
     else:
         words = {
             "target_r": "target {:g}R",

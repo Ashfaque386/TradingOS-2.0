@@ -212,6 +212,22 @@ async def test_both_lists_are_downloaded_kept_and_replaced(db_session_factory):
         }
 
 
+async def test_a_day_with_no_results_meeting_is_a_list_with_nobody_on_it(db_session_factory):
+    """15, 22 and 29 Dec 2026 had none, and the plan said the calendar could not be read."""
+    quiet = date(2026, 12, 14)
+    async with db_session_factory() as db:
+        await nse_lists.refresh(db, nse(), today=quiet)
+        assert (await nse_lists.lists_for(db, quiet))["results"] == frozenset()
+        # a list an earlier download kept for the day is not emptied by a later one without it
+        await nse_lists.refresh(db, nse(), today=date(2026, 12, 15))
+        later = [{"symbol": "TCS", "purpose": "Financial Results", "date": "18-Dec-2026"}]
+        await nse_lists.refresh(db, nse(calendar=later), today=date(2026, 12, 15))
+        assert (await nse_lists.lists_for(db, date(2026, 12, 15)))["results"] == {"INFY"}
+        # an answer with no meeting on any day says nothing about this one
+        await nse_lists.refresh(db, nse(calendar=[]), today=date(2026, 12, 16))
+        assert (await nse_lists.lists_for(db, date(2026, 12, 16)))["results"] is None
+
+
 async def test_a_refused_download_leaves_the_other_and_the_last_list(db_session_factory):
     async with db_session_factory() as db:
         await nse_lists.refresh(db, nse())

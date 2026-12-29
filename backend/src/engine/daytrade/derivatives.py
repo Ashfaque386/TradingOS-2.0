@@ -159,14 +159,15 @@ def structure_legs(
     hedge (a bull put spread for up, a bear call spread for down). One unit of each."""
     atm = atm_strike(spot, step)
     ladder = [round(atm + i * step, 4) for i in range(-width, width + 1)]
-    return ladder_legs(structure, direction, atm, ladder, width)
+    return ladder_legs(structure, direction, atm, ladder, 0 if structure == "long" else width)
 
 
 def ladder_legs(
     structure: Structure, direction: Direction, spot: float, strikes: Sequence[float], width: int
 ) -> list[Leg]:
     """`structure_legs` on the strikes that are really listed, with the far leg `width` of them
-    away: NSE's ladders are not always evenly spaced."""
+    away: NSE's ladders are not always evenly spaced. A long option is the strike `width` out from
+    the nearest one: higher for a call, lower for a put, so cheaper."""
     if structure not in ("long", "debit_spread", "credit_spread"):
         raise DerivativeError(f"unknown structure {structure!r}")
     ladder = sorted(set(strikes))
@@ -175,11 +176,11 @@ def ladder_legs(
     near = min(range(len(ladder)), key=lambda i: (abs(ladder[i] - spot), ladder[i]))
     call = (direction == "up") == (structure != "credit_spread")
     side: Literal["CE", "PE"] = "CE" if call else "PE"
-    if structure == "long":
-        return [Leg(side, ladder[near], "buy")]
     far = near + width if call else near - width
     if not 0 <= far < len(ladder):
         raise DerivativeError(f"no strike is listed {width} from {ladder[near]:g}")
+    if structure == "long":
+        return [Leg(side, ladder[far], "buy")]
     first, second = ("sell", "buy") if structure == "credit_spread" else ("buy", "sell")
     return [Leg(side, ladder[near], first), Leg(side, ladder[far], second)]  # type: ignore[arg-type]
 

@@ -44,6 +44,7 @@ def test_the_ranges_start_wide_enough_and_never_reach_past_a_settings_own_limits
     assert not names & {
         "orchestrator_position_ceiling_pct", "orchestrator_capital", "orchestrator_mode",
         "orchestrator_max_loss_per_trade", "orchestrator_max_daily_loss", "second_person",
+        "orchestrator_max_option_cost",
         "orchestrator_live_autonomy", "max_drawdown_pct",
     }  # fmt: skip
 
@@ -89,7 +90,9 @@ async def test_the_ranges_are_an_administrators_kept_and_audited(
     rows = {r["key"]: r for r in (await client.get(url, headers=pm)).json()}
     assert rows["target_r"]["label"] == "Target" and rows["target_r"]["minimum"] == 0.5
     assert rows["max_position_pct"]["risk_limit"] and rows["max_position_pct"]["maximum"] == 25.0
-    assert rows["index_instrument"]["choices"] == ["Leave out", "Futures", "Options"]
+    assert rows["index_instrument"]["choices"] == [
+        "Leave out", "Whatever fits", "Futures", "Options"
+    ]  # fmt: skip
     body = {"ranges": {"target_r": {"on": True, "low": 1.5, "high": 2.5}, "allow_short":
                        {"on": False}}}  # fmt: skip
     assert (await client.put(url, json=body, headers=pm)).status_code == 403

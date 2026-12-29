@@ -104,6 +104,8 @@ HISTORY_GAP_REPAIR_JOB_ID = "market_data_history_gap_repair"
 HISTORY_GAP_RETRY_JOB_ID = "market_data_history_gap_repair_retry"
 HISTORY_GAP_RETRY_SECONDS = 300
 HISTORY_GAP_WINDOW_IST = (time(7, 30), time(15, 30))
+# Until this time the repair waits for the broker each symbol's history comes from.
+HISTORY_GAP_WAIT_UNTIL_IST = time(9, 0)
 HISTORY_GAP_MAX_FAILED_TRIES = 3  # a broker that is connected but refuses: stop for the day
 INCREMENTAL_DAILY_JOB_ID = "market_data_incremental_daily"
 CORPORATE_ACTIONS_JOB_ID = "market_data_corporate_actions"
@@ -166,13 +168,32 @@ def broker_ready() -> bool:
     return bool(connected_adapters())
 
 
+def brokers_awaited(root: Path, symbols: list[str]) -> list[str]:
+    """The brokers some of the symbols' history is pinned to (src.data.lake) that are not
+    connected: another broker cannot fetch those, so signing in to it first (Upstox at 7:37:03 and
+    Zerodha at 7:37:23 on 29 Dec 2026) failed them all and sent a false alert."""
+    if get_settings().paper_trading_synthetic:
+        return []
+    from src.brokers.factory import KNOWN_BROKERS
+    from src.data import lake
+    from src.data.market_data_factory import connected_adapters
+
+    sources = {lake.pinned_source(root, symbol) for symbol in symbols}
+    pinned = [broker for broker in KNOWN_BROKERS if broker in sources]
+    if not pinned:
+        return []
+    connected = {adapter.broker_name for adapter in connected_adapters()}
+    return [broker for broker in pinned if broker not in connected]
+
+
 async def run_history_gap_repair_job(
     session_factory: async_sessionmaker[AsyncSession], provider: AnyMarketDataProvider, root: Path
 ) -> None:
     """From 07:30 IST on a trading day, until it has fetched: every active symbol has enough real
-    history and yesterday's bar. It waits while no broker is connected; once one is, it runs. A
-    symbol that could not be fetched is reported once a day through the notification channels; a
-    run where every symbol failed is raised as a failure so the jobs page shows it."""
+    history and yesterday's bar. It waits while no broker is connected, and until 09:00 for the
+    broker each symbol's history comes from; then it runs with what is there. A symbol that could
+    not be fetched is reported once a day through the notification channels; a run where every
+    symbol failed is raised as a failure so the jobs page shows it."""
     if _repair_lock.locked():
         return
     async with _repair_lock:
@@ -201,6 +222,11 @@ async def _repair_once(
     if not symbols:
         state.done = True
         return
+    if now.time() < HISTORY_GAP_WAIT_UNTIL_IST:
+        awaited = await asyncio.to_thread(brokers_awaited, root, symbols)
+        if awaited:
+            logger.info("market_data.history_gap_repair_waiting_for_a_broker", brokers=awaited)
+            return
     async with session_factory() as db:
         results = await market_data_orch.run_history_gap_repair(
             db, provider=provider, root=root, symbols=symbols, as_of=today

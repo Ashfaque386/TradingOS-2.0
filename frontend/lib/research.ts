@@ -20,6 +20,7 @@ export const SETTING_WORDS: Record<string, string> = {
 const CHOICE_WORDS: Record<string, string> = {
   cash: 'shares',
   skip: 'left out',
+  fits: 'whatever fits',
   orb: 'opening-range breakout',
   ob_retest: 'order-block retest',
   sweep_reversal: 'liquidity-sweep reversal',

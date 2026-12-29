@@ -66,7 +66,10 @@ they were priced at what the most a trade may lose alone allows (500 shares at a
 the 10% position cap took about 50: the brokerage is a flat ₹20 an order only above ₹66,667, so the
 costs read two to three times cheaper than they were. The two cost guards (`orchestrator_min_expected_r`,
 `orchestrator_max_cost_r`) ship unset, which is off: the off-day research tries them and proposes one
-only when it does better on days it never saw.
+only when it does better on days it never saw. "Least expected result, NIFTY and BANKNIFTY"
+(`orchestrator_index_min_expected_r`) is the first one's value for index setups; unset, they are held to
+the same one as stocks. Until 2026-12-29 an option trade's costs were left out of its odds; they now count
+as the share they are of what the option loses at the stop.
 
 Each minute an open trade is checked on the minute's bar: the stop first (a bar through both is the
 stop, a gap through it fills at the open), then the target, else out at 15:10. An exit is never held
@@ -76,7 +79,8 @@ equity the kill switch watches, a replay's never do.
 
 NSE's F&O ban list and results calendar are downloaded at 08:15 (`backend/src/data/nse_lists.py`,
 under the same `fo_universe_fetch` switch as the F&O list) and kept by day in `nse_daily_lists`.
-A day nobody downloaded is checked against nothing, and the risk step says which list was missing.
+A day nobody downloaded is checked against nothing, and the risk step says which list was missing. A
+calendar that was read and has no results meeting today is kept as an empty list, so it is not missing.
 
 ## Futures and options (Phase 4)
 
@@ -94,7 +98,17 @@ the underlying's, and the instrument is valued off the underlying's price
   debit spread when the options' volatility is at least 1.25 times the stock's own. No bought
   option dearer than "Dearest option to buy" (60% a year). Sized in whole lots on everything it can
   lose: the premium, or the spread less the credit, and the costs, with "Lost to an option's bid and
-  ask" (1% of each leg's price, each way) among them.
+  ask" (1% of each leg's price, each way) among them. A trade that would lose after costs even at its
+  setup's target is not taken: most one-strike spreads are.
+- **An index's option** (NIFTY and BANKNIFTY) is judged as shares and futures are, by what one lot loses at
+  the setup's stop: valued at 15:10, when it has lost the most time, with both ways' costs. A second limit
+  holds what it may cost, "Most an index option may cost" (`orchestrator_max_option_cost`, ₹20,000, a risk
+  limit), because the whole price can be lost if nobody watches the stop. "Auto" buys one option: the nearest
+  strike, or the first of the next six further out that fits both. On a real day it is bought at the
+  broker's asking price, valued each minute and sold at what buyers bid, and says so when the broker gives no
+  bid and ask; then, and on a past day, "Lost to an index option's bid and ask" (0.2% each way) stands in.
+  **Before index options are ever traded live** the stop needs an order at the broker: with the app or the
+  laptop stopped, a paper trade costs nothing and a real one could lose all it paid.
 - **What fits the money.** One lot is the least that can be traded, so it is held against the most a
   trade may lose and the largest position before the odds are worked out. An option trade that is
   too big is tried narrower: "auto" goes from buying the option to a debit spread two strikes wide,
@@ -107,8 +121,13 @@ the underlying's, and the instrument is valued off the underlying's price
 - **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
   BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
 - **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not
-  traded, unless "NIFTY and BANKNIFTY setups" (`orchestrator_index_instrument`) is futures or options:
-  then they trade as those on paper (live trades stocks only). The minute Screener keeps the indices' bars from Phase 4 on, in
+  traded, unless "NIFTY and BANKNIFTY setups" (`orchestrator_index_instrument`) says otherwise: futures,
+  options, or whatever fits, which takes the future when one lot fits the limits and one option when it does
+  not. They trade on paper only (live trades stocks only), and the plan alert says which it is, or that an
+  index is only watched because neither fits. Over the 11 recorded days that could trade (11 to 28 December
+  2026) whatever fits took 3 trades with a least expected result of 0R and won all three (+₹10,551,
+  modelled), none at +0.1R, and 19 with no filter (11 won, +₹19,561); futures took none. Eleven days show
+  that it works, not that it pays. The minute Screener keeps the indices' bars from Phase 4 on, in
   `index_sessions/` beside its sessions (never on its boards), and backfills its last 21; `python -m
   scripts.backfill_index_bars` fills a store's older days from the broker (by default the
   validation download's).

@@ -18,6 +18,10 @@ test('Playbooks opens on the three playbooks, their steps and what they trade un
   const limits = page.getByRole('region', { name: 'What they trade under' })
   await expect(limits).toContainText('Money limits, which two people change')
   await expect(limits.locator('dl > div', { hasText: 'Most a trade may lose' })).toContainText('₹2,500')
+  await expect(limits.locator('dl > div', { hasText: 'Most an index option may cost' })).toContainText('₹20,000')
+  // A choice reads as Settings names it, and an index's own filter, unset, is the stocks' one.
+  await expect(limits.locator('dl > div', { hasText: 'NIFTY and BANKNIFTY setups' })).toContainText('Leave out')
+  await expect(limits.locator('dl > div', { hasText: 'Least expected result, NIFTY and BANKNIFTY' })).toContainText('As for stocks')
 })
 
 const way = (fits: boolean, words: string, over = {}) => ({ fits, words, loss: null, tied_up: null, ...over })

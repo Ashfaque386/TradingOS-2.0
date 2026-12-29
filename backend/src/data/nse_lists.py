@@ -10,7 +10,8 @@
 Both are downloaded before the open (src.orchestration.market_data_scheduler) and kept by day in
 `nse_daily_lists`. A download NSE refuses (it often refuses cloud addresses) is logged and leaves
 the last list in place; the risk budget then reads an empty list for a day nobody downloaded, and
-the Today screen's decision log says which lists were missing.
+the Today screen's decision log says which lists were missing. A calendar that was read and has no
+results meeting today is kept as an empty list for today, so it is not taken for a missing one.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import structlog
@@ -39,6 +41,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 )
 _SYMBOL = re.compile(r"^[A-Z0-9&\-]{1,20}$")
+IST = ZoneInfo("Asia/Kolkata")
 
 
 class NseListError(ValueError):
@@ -156,11 +159,24 @@ async def store(db: AsyncSession, lists: Iterable[DayList]) -> int:
     return n
 
 
+async def _keep_a_quiet_day(db: AsyncSession, today: date) -> None:
+    """An empty results list for `today`, unless an earlier download already kept one."""
+    await db.execute(
+        pg_insert(NseDailyList)
+        .values(kind="results", day=today, symbols=[], source=EVENT_CALENDAR_URL)
+        .on_conflict_do_nothing(constraint="uq_nse_daily_lists_kind_day")
+    )
+
+
 async def refresh(
-    db: AsyncSession, transport: httpx.AsyncBaseTransport | None = None
+    db: AsyncSession,
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    today: date | None = None,
 ) -> dict[str, str]:
     """Downloads both lists and keeps them. One that fails is reported and does not stop the
     other."""
+    today = today or datetime.now(IST).date()
     outcome: dict[str, str] = {}
     try:
         ban = await fetch_fo_ban(transport)
@@ -172,6 +188,9 @@ async def refresh(
     try:
         results = await fetch_results_calendar(transport)
         await store(db, results)
+        # with no results meeting on any day it is more likely NSE's answer that is empty
+        if results and all(r.day != today for r in results):
+            await _keep_a_quiet_day(db, today)
         outcome["results"] = (
             f"{sum(len(r.symbols) for r in results)} meetings on {len(results)} days"
         )

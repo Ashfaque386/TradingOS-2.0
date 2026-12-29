@@ -419,7 +419,7 @@ async def test_options_are_sized_on_everything_they_can_lose(db_session_factory,
 
 
 async def test_a_credit_spread_on_a_sell_setup_is_a_bear_call(db_session_factory, lenient):
-    source = upco_source([999.0, 1004.0, 1006.0])
+    source = upco_source([999.0, 1011.0, 1021.0])
     trader = Trader(
         db_session_factory,
         mode="replay",
@@ -431,7 +431,11 @@ async def test_a_credit_spread_on_a_sell_setup_is_a_bear_call(db_session_factory
             "max_position_pct": 100,
         },
     )
-    out = await opened_fno(trader, source, a_signal(side="sell", stop=1005.0))
+    # a spread this narrow makes nothing on a small move, so it is not taken
+    small = await opened_fno(trader, source, a_signal(side="sell", stop=1005.0))
+    assert (small[-1].step, small[-1].verdict) == ("instrument", "skipped")
+    assert "after costs even at its target" in small[-1].reason
+    out = await opened_fno(trader, source, a_signal(side="sell", stop=1020.0))
     assert out[-1].step == "order", [d.reason for d in out]
     async with db_session_factory() as db:
         row = (await db.execute(select(OrchestratorTrade))).scalar_one()
@@ -525,6 +529,7 @@ async def test_an_index_is_traded_with_options_on_its_weekly_expiry(db_session_f
             "max_loss_per_trade": 60_000,
             "max_daily_loss": 100_000,
             "max_position_pct": 100,
+            "max_option_cost": 60_000,
         },
     )
     trader_lots = {"NIFTY": 65}

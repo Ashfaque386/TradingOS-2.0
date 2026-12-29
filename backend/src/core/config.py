@@ -233,6 +233,8 @@ class Settings(BaseSettings):
     # Two cost guards, off (None) until a research study shows they help: the least average R
     # after costs the odds may show, and the most of a trade's risk its round-trip costs may take.
     orchestrator_min_expected_r: float | None = None
+    # The same for a NIFTY or BANKNIFTY setup; None: the one above counts for them too.
+    orchestrator_index_min_expected_r: float | None = None
     orchestrator_max_cost_r: float | None = None
     # Two levers the research tries, off until a study shows they help: the least distance a stop
     # may sit from the entry, in % of the price (a tight stop makes the costs a large share of R),
@@ -243,14 +245,20 @@ class Settings(BaseSettings):
     # Phase 4: what a setup is traded with, and the F&O rules. An index setup needs futures or
     # options (an index cannot be bought for cash).
     orchestrator_instrument: Literal["cash", "futures", "options"] = "cash"
-    # With cash: NIFTY and BANKNIFTY setups skipped, or traded as their near-month future or as an
-    # option structure (paper).
-    orchestrator_index_instrument: Literal["skip", "futures", "options"] = "skip"
+    # With cash: NIFTY and BANKNIFTY setups skipped, or traded as their near-month future, as an
+    # option trade, or as whatever fits the limits: the future, else an option (paper).
+    orchestrator_index_instrument: Literal["skip", "fits", "futures", "options"] = "skip"
+    # The most a bought index option may cost. Its loss is counted at the setup's stop, like a
+    # share's, so this bounds what is lost if nobody watches that stop. A risk limit.
+    orchestrator_max_option_cost: float = 20_000.0
     orchestrator_option_structure: Literal["auto", "long", "debit_spread", "credit_spread"] = "auto"
     orchestrator_max_iv: float = 60.0  # % a year: no bought option dearer than this
     # What crossing the gap between an option's bid and ask is taken to cost, in % of each leg's
     # price, each way. A paper fill at the last price is kinder than a real one. An assumption.
     orchestrator_option_slippage_pct: float = 1.0
+    # The same for NIFTY's and BANKNIFTY's options, whose gap was 0.23% to 0.39% in all on 29 Dec
+    # 2026. A real day pays the broker's own ask and takes its bid instead, when it quotes both.
+    orchestrator_index_option_slippage_pct: float = 0.2
     orchestrator_max_position_pct: float = 10.0  # of the playbooks' capital, cash or margin
     # The highest the largest position may ever be set, by anyone or anything. A risk limit itself.
     orchestrator_position_ceiling_pct: float = 25.0

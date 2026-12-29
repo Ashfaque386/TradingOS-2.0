@@ -1100,6 +1100,41 @@ async def test_a_late_start_reads_again_only_what_was_read_too_early(tmp_path, m
     assert [b.ts for b in screener.session_bars(first)] == [minute(i) for i in range(31)]
 
 
+@pytest.mark.parametrize(("timeouts", "loaded"), [(1, True), (2, True), (9, False)])
+async def test_a_stock_whose_daily_candles_timed_out_is_asked_for_again(
+    tmp_path, monkeypatch, timeouts, loaded
+):
+    """PNBHOUSING on 29 Dec 2026: one timeout, and its daily levels were missing all day."""
+    screener = MinuteScreener(ScreenerStore(tmp_path))
+    screener.start_day(DAY, _members())
+    reader = FakeReader(_sessions())
+    real = reader.get_historical_candles
+    asked: list[str] = []
+    slept: list[float] = []
+
+    async def candles(symbol, interval, start, end):
+        if interval == "day":
+            asked.append(symbol)
+            if symbol == "UPCO" and asked.count("UPCO") <= timeouts:
+                raise TimeoutError("ConnectTimeout")
+        return await real(symbol, interval, start, end)
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(reader, "get_historical_candles", candles)
+    monkeypatch.setattr(sm.asyncio, "sleep", sleep)
+    monkeypatch.setattr(screener, "backfill_history", lambda reader, day: sleep(0))
+    first = screener.members[0].symbol
+    await screener.prepare_history(reader, DAY, reader.now)
+    assert (screener.symbols["UPCO"].baselines.daily_atr is not None) is loaded
+    # the others are asked for once, and the desk never waits for the one that failed
+    assert asked.count("UPCO") == min(timeouts, sm.BASELINE_RETRIES) + 1
+    assert first == "UPCO" or asked.count(first) == 1
+    assert screener.status.baselines_ready and screener.minutes_whole
+    assert slept.count(sm.BASELINE_RETRY_WAIT_SECONDS) == (0 if timeouts == 1 else 1)
+
+
 async def test_a_late_start_waits_for_the_minute_it_began_in(tmp_path, monkeypatch):
     screener = MinuteScreener(ScreenerStore(tmp_path))
     screener.start_day(DAY, _members())

@@ -83,6 +83,9 @@ DISCLAIMER = (
     "has been so far today; it does not predict prices. Check every level on your own chart "
     "before acting."
 )
+# A stock whose daily candles did not come (a broker's timeout) is asked for again, after the rest.
+BASELINE_RETRIES = 2
+BASELINE_RETRY_WAIT_SECONDS = 20.0
 DAILY_HISTORY_DAYS = 45  # calendar days of daily candles: 15+ trading days for the daily ATR
 # History backfill (docs/screener-method.md section 6): the sessions the volume and OI baselines
 # need, from the broker's official candles, when the store does not have them yet.
@@ -621,13 +624,50 @@ class MinuteScreener:
             read += 1
         logger.info("screener.missed_minutes_loaded", symbols=read, failed=failed)
 
-    async def load_daily_baselines(self, reader: QuoteReader, day: date, now: datetime) -> None:
+    async def load_daily_baselines(
+        self, reader: QuoteReader, day: date, now: datetime
+    ) -> list[Member]:
         """Daily candles for the daily ATR and the reference levels, and today's official minute
         candles so far when the Screener starts after the open. Slow (one or two calls per stock,
-        at the broker's historical-data rate): it runs once a day, beside the sweeps."""
+        at the broker's historical-data rate): it runs once a day, beside the sweeps. Returns the
+        stocks it could not load, for `retry_daily_baselines`."""
+        failed = await self._load_baselines(reader, day, now, self.members)
+        opened = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9, minute=16)
+        if now.astimezone(IST) >= opened:  # the indices' minutes so far, as for the stocks
+            for symbol in self.indices:
+                try:
+                    self.index_official[symbol] = await self._official_so_far(reader, symbol, day)
+                except Exception as exc:
+                    logger.warning("screener.index_baseline_failed", symbol=symbol, error=str(exc))
+        self.status.baselines_ready = True
+        return failed
+
+    async def retry_daily_baselines(
+        self, reader: QuoteReader, day: date, now: datetime, failed: Sequence[Member]
+    ) -> list[Member]:
+        """The stocks whose daily candles did not come, asked for again up to `BASELINE_RETRIES`
+        times; returns those that still have none."""
+        left = list(failed)
+        for turn in range(BASELINE_RETRIES):
+            if not left or self.day != day:
+                break
+            if turn:
+                await asyncio.sleep(BASELINE_RETRY_WAIT_SECONDS)
+            asked = len(left)
+            left = await self._load_baselines(reader, day, now, left)
+            logger.info(
+                "screener.baselines_retried", asked=asked, loaded=asked - len(left),
+                still_missing=[m.symbol for m in left][:20],
+            )  # fmt: skip
+        return left
+
+    async def _load_baselines(
+        self, reader: QuoteReader, day: date, now: datetime, members: Sequence[Member]
+    ) -> list[Member]:
         start = day - timedelta(days=DAILY_HISTORY_DAYS)
         opened = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9, minute=16)
-        for member in self.members:
+        failed: list[Member] = []
+        for member in members:
             state = self.symbols.get(member.symbol)
             if state is None:
                 continue
@@ -650,17 +690,12 @@ class MinuteScreener:
                     oi_median_abs_change=state.baselines.oi_median_abs_change,
                     prior_blocks=state.baselines.prior_blocks,
                 )
-                if now.astimezone(IST) >= opened:
+                if now.astimezone(IST) >= opened and not state.official:
                     state.official = await self._official_so_far(reader, member.symbol, day)
             except Exception as exc:  # a stock without history keeps its missing components
                 logger.warning("screener.baseline_failed", symbol=member.symbol, error=str(exc))
-        if now.astimezone(IST) >= opened:  # the indices' minutes so far, as for the stocks
-            for symbol in self.indices:
-                try:
-                    self.index_official[symbol] = await self._official_so_far(reader, symbol, day)
-                except Exception as exc:
-                    logger.warning("screener.index_baseline_failed", symbol=symbol, error=str(exc))
-        self.status.baselines_ready = True
+                failed.append(member)
+        return failed
 
     def backfill_days(
         self,
@@ -833,11 +868,13 @@ class MinuteScreener:
 
     async def prepare_history(self, reader: QuoteReader, day: date, now: datetime) -> None:
         """The day's background set-up: the daily baselines first (scores need them from 09:30),
-        then the minutes missed at the start, then any missing history."""
+        then the minutes missed at the start, then the stocks whose baselines did not come, then
+        any missing history."""
         self.minutes_whole = False
-        await self.load_daily_baselines(reader, day, now)
+        failed = await self.load_daily_baselines(reader, day, now)
         await self.load_missed_minutes(reader, day, now)
         self.minutes_whole = True
+        await self.retry_daily_baselines(reader, day, now, failed)
         try:
             await self.backfill_history(reader, day)
         except Exception as exc:  # never stops the board; tried again on the next prepared day
@@ -1499,7 +1536,8 @@ async def recover_close(
         return None
     history = await asyncio.to_thread(screener.store.digests_before, day)
     screener.start_day(day, members, history)
-    await screener.load_daily_baselines(reader, day, now)
+    failed = await screener.load_daily_baselines(reader, day, now)
+    await screener.retry_daily_baselines(reader, day, now, failed)
     quotes = await reader.get_quotes(screener.instruments(), batch_size=MAX_QUOTE_BATCH_SIZE)
     for member in members:
         screener.symbols[member.symbol].oi_now = futures_oi(member, quotes)

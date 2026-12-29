@@ -7,13 +7,14 @@ In day-trader-skill's order, each step written to the decision log with its agen
 2. the exit plan (src.engine.daytrade.exit_plan): the playbook's stop, a target at the operator's
    R, out by 15:10, all on the underlying;
 3. the instrument (src.orchestrator.instruments, Phase 4): the stock itself, its future, or an
-   option structure on the setup's direction, of which one lot must fit the operator's limits; a
-   past day's futures and options are modelled from NSE's closes of the session before and say so;
+   option structure on the setup's direction, of which one lot must fit the operator's limits; an
+   index can be traded with whatever fits, the future first and then an option; a past day's
+   futures and options are modelled from NSE's closes of the session before and say so;
 4. the odds (src.engine.daytrade.timemachine): the rest of the day replayed from the underlying's
    own last sessions; a trade leaning toward its stop by more than the operator allows is skipped;
 5. the size: the most the trade may lose, costs included, decides it; futures and options come in
    whole lots, and an option structure is sized on everything it can lose (its premium, or its
-   spread less the credit);
+   spread less the credit), but a bought index option on what it loses at the stop;
 6. the day-trading risk budget (src.engine.daytrade.risk_budget): the day's loss, trades, entry
    window, shorts, and NSE's F&O ban list and results days;
 7. on a real day, the risk gate (src.orchestration.risk_gate): the kill switch first, then
@@ -22,7 +23,8 @@ In day-trader-skill's order, each step written to the decision log with its agen
 
 Each minute an open trade is checked against its stop and target on the underlying's minute bar
 (a bar that touches both counts as the stop), and closed at the flat-by time otherwise; the
-instrument is valued at that price. An exit is never held back by a day limit; on a real day it
+instrument is valued at that price, or on a real day a bought index option at what buyers bid for
+it. An exit is never held back by a day limit; on a real day it
 still passes the risk gate, so a tripped kill switch holds it (Phase 6's rule), and the decision
 log says so until it can go.
 
@@ -72,6 +74,8 @@ SIGNAL_AGENT = {
     "sweep_reversal": "screener-agent",
 }
 LIST_NAMES = {"fno_ban": "F&O ban list", "results": "results calendar"}
+QUOTE_SECONDS = 10.0  # the longest an exit or a mark waits for a contract's own quote
+QUOTE_FRESH = timedelta(minutes=3)  # a bid read later than this is not the price of that exit
 
 
 def _rs(x: float) -> str:
@@ -108,10 +112,24 @@ class Limits:
     min_stop_pct: float | None = None  # the research's levers: None / "none" is today's way
     skip_playbook: str = "none"
     option_gap_pct: float = 0.0  # what crossing an option's bid-ask gap costs, % of its price
+    index_gap_pct: float = 0.0  # the same for NIFTY's and BANKNIFTY's options, traded far more
+    index_min_expected_r: float | None = None  # an index setup's own; None is the one above
+    max_option_cost: float | None = None  # the most a bought index option may cost
 
     @property
     def money(self) -> ins.Money:
-        return ins.Money(self.capital, self.max_loss_per_trade, self.max_position_pct)
+        return ins.Money(
+            self.capital, self.max_loss_per_trade, self.max_position_pct, self.max_option_cost
+        )
+
+    def least_r(self, symbol: str) -> tuple[float | None, str]:
+        """(the least average R after costs a setup in `symbol` must show, the setting it is)."""
+        if symbol in dv.INDICES and self.index_min_expected_r is not None:
+            return self.index_min_expected_r, "index_min_expected_r"
+        return self.min_expected_r, "min_expected_r"
+
+    def gap_for(self, symbol: str) -> float:
+        return self.index_gap_pct if symbol in dv.INDICES else self.option_gap_pct
 
     @classmethod
     def resolve(cls, overrides: Mapping[str, Any] | None = None) -> Limits:
@@ -138,6 +156,9 @@ class Limits:
             "min_stop_pct": s.orchestrator_min_stop_pct,
             "skip_playbook": s.orchestrator_skip_playbook,
             "option_gap_pct": s.orchestrator_option_slippage_pct,
+            "index_gap_pct": s.orchestrator_index_option_slippage_pct,
+            "index_min_expected_r": s.orchestrator_index_min_expected_r,
+            "max_option_cost": s.orchestrator_max_option_cost,
         }
         names = {f.name for f in fields(cls)}
         values.update({k: v for k, v in (overrides or {}).items() if k in names and v is not None})
@@ -219,6 +240,14 @@ def ticket_said(ticket: Any) -> tuple[str, str]:
     if status in ("failed", "rejected", "cancelled"):
         return status, f"Not done: {ticket.reason}. {words}"
     return status, words
+
+
+def levels_of(plan: exit_plan.ExitPlan, at: datetime) -> ins.Levels:
+    return ins.Levels(plan.entry, plan.stop, plan.target, at, NSE_FLAT_BY)
+
+
+def _tick(value: float) -> float:
+    return round(round(value / TICK) * TICK, 2)
 
 
 def round_trip_costs(price: float, quantity: int, side: str) -> float:
@@ -468,13 +497,12 @@ class Trader:
         return self.reader
 
     async def _position(
-        self, signal: Signal, lim: Limits, spot: float, at: datetime
+        self, signal: Signal, lim: Limits, plan: exit_plan.ExitPlan, at: datetime
     ) -> ins.Position:
-        book = self.book
-        assert book is not None
-        kind = ins.KINDS[lim.instrument]
+        """What the setup is traded with: the first of its kinds whose one lot fits."""
+        kinds: tuple[ins.Kind, ...] = (ins.KINDS[lim.instrument],)
         symbol = signal.symbol
-        if kind == "equity":
+        if kinds == ("equity",):
             if symbol not in dv.INDICES:
                 return ins.equity(symbol)
             if lim.index_instrument == "skip":
@@ -487,13 +515,29 @@ class Trader:
                     f"{symbol} is an index: its setups trade as futures or options on paper only, "
                     "and live trades stocks only"
                 )
-            kind = ins.KINDS[lim.index_instrument]  # an index setup, with cash
+            kinds = ins.INDEX_KINDS[lim.index_instrument]  # an index setup, with cash
+        whys: list[str] = []
+        for kind in kinds:
+            try:
+                return await self._derivative(signal, lim, plan, at, kind)
+            except ins.Unavailable as exc:
+                if str(exc) not in whys:
+                    whys.append(str(exc))
+        raise ins.Unavailable("; and ".join(whys))
+
+    async def _derivative(
+        self, signal: Signal, lim: Limits, plan: exit_plan.ExitPlan, at: datetime, kind: ins.Kind
+    ) -> ins.Position:
+        """The setup's future, or its option trade."""
+        book = self.book
+        assert book is not None
+        symbol, spot = signal.symbol, plan.entry
         direction: dv.Direction = "up" if signal.side == "buy" else "down"
         realised = dv.realised_vol(daily_closes(book.history.get(symbol, []))[-31:])
         asked: dict[str, Any] = {
             "structure": lim.option_structure, "max_iv": lim.max_iv,
             "min_days": lim.min_days_to_expiry, "rate": lim.rate, "money": lim.money,
-            "gap_pct": lim.option_gap_pct,
+            "gap_pct": lim.gap_for(symbol), "levels": levels_of(plan, at),
         }  # fmt: skip
         if self.mode == "replay":
             try:
@@ -631,7 +675,7 @@ class Trader:
 
         # 3. the instrument
         try:
-            position = await self._position(signal, lim, plan.entry, now)
+            position = await self._position(signal, lim, plan, now)
         except ins.Unavailable as exc:
             say("instrument", "skipped", f"Not traded: {exc}.", "options-strategy-agent")
             return out
@@ -659,19 +703,17 @@ class Trader:
                 price_source=position.price_source,
             )
 
-        # 4. the odds (the underlying's); R after costs where the costs are in the underlying's
-        # terms (cash and futures; an option's costs are in its P&L), priced at the size the
-        # trade will take: the brokerage is a flat ₹20 an order over ₹66,667, so costs a unit at
-        # what the most-a-trade-may-lose alone allows read far cheaper than at a position cap's
-        # few shares
+        # 4. the odds (the underlying's); R after costs, an option's as a share of what it loses at
+        # the stop, priced at the size the trade will take: the brokerage is a flat ₹20 an order
+        # over ₹66,667, so costs a unit at what the most-a-trade-may-lose alone allows read far
+        # cheaper than at a position cap's few shares
         committed = sum(o.capital for o in book.open.values())
         cash = lim.capital + book.realized_net - committed
         q0 = max(1, int(lim.max_loss_per_trade // max(plan.risk, TICK)))
         cost_per_unit = self._unit_costs(signal, plan, position, now, q0)
-        if position.kind != "option":
-            preview = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
-            if not isinstance(preview, str) and preview[0] > 0:
-                cost_per_unit = self._unit_costs(signal, plan, position, now, preview[0])
+        preview = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
+        if not isinstance(preview, str) and preview[0] > 0:
+            cost_per_unit = self._unit_costs(signal, plan, position, now, preview[0])
         tm_plan = timemachine.TradePlan(
             signal.symbol,
             signal.side,
@@ -732,14 +774,14 @@ class Trader:
                 **odds,
             )
             return out
-        least_r = lim.min_expected_r
+        least_r, guard = lim.least_r(signal.symbol)
         if least_r is not None and mc["avg_R_after_costs"] < least_r:
             say(
                 "odds",
                 "skipped",
                 f"{words} Under the {least_r:+g}R least average R after costs: skipped.",
                 "backtesting-agent",
-                guard="min_expected_r",
+                guard=guard,
                 **odds,
             )
             return out
@@ -751,9 +793,8 @@ class Trader:
             say("size", "skipped", f"Not sized: {sized}", "portfolio-manager-agent")
             return out
         quantity, max_loss, capital_unit, size_words, bound_by = sized
-        # what the round trip costs, as a share of what the trade risks at its stop (cash and
-        # futures: an option's costs are in its P&L, its risk is all it paid)
-        cost_r = cost_per_unit / plan.risk if position.kind != "option" and plan.risk > 0 else None
+        # what the round trip costs, as a share of what the trade risks at its stop
+        cost_r = cost_per_unit / plan.risk if plan.risk > 0 else None
         if lim.max_cost_r is not None and cost_r is not None and cost_r > lim.max_cost_r:
             say(
                 "size",
@@ -992,8 +1033,9 @@ class Trader:
         now: datetime,
         quantity: int,
     ) -> float:
-        """The round trip's costs a unit at `quantity` (cash and futures; an option's costs are
-        in its P&L, so none here)."""
+        """The round trip's costs a unit at `quantity`, in the underlying's terms: an option moves
+        less than its underlying, so its costs are counted as the share they are of what it loses
+        at the stop."""
         quantity = max(1, quantity)
         if position.kind == "equity":
             return round_trip_costs(plan.entry, quantity, signal.side) / quantity
@@ -1002,7 +1044,14 @@ class Trader:
                 position.costs(plan.entry, now, quantity, opening=True, side=signal.side)
                 + position.costs(plan.entry, now, quantity, opening=False, side=signal.side)
             ) / quantity
-        return 0.0
+        quantity = max(position.lot_size, quantity // position.lot_size * position.lot_size)
+        worth = position.unit_value(plan.entry, now)
+        move = worth - position.unit_value(plan.stop, now)
+        paid = ins.entry_value(position, plan.entry, now)
+        costs = (paid - worth) * quantity  # a real asking price is over what buyers bid
+        for opening in (True, False):
+            costs += position.costs(plan.entry, now, quantity, opening=opening, side=signal.side)
+        return costs / (max(move, TICK) * quantity) * plan.risk
 
     def _size(
         self,
@@ -1065,13 +1114,18 @@ class Trader:
                     f"{_rs0(size.max_loss_with_costs)} at the stop with costs."
                 )
             return size.quantity, size.max_loss_with_costs, capital_unit, words, size.bound_by
-        # an option structure: sized on everything it can lose
+        # an option structure: sized on everything it can lose, or a bought index option on what
+        # it loses at the stop
         per_unit = dv.max_loss_per_unit(position.legs, value0)
         if per_unit <= 0:
             return "the structure has nothing at risk, so it has no size"
         lot = position.lot_size
-        lot_costs = position.costs(plan.entry, now, lot, opening=True, side=signal.side) * 2
-        lot_loss, lot_capital = ins.option_lot(position.legs, value0, lot, lot_costs)
+        if position.at_stop:
+            lot_loss = ins.lot_loss_at_stop(position, levels_of(plan, now))
+            lot_capital = value0 * lot
+        else:
+            lot_costs = position.costs(plan.entry, now, lot, opening=True, side=signal.side) * 2
+            lot_loss, lot_capital = ins.option_lot(position.legs, value0, lot, lot_costs)
         capital_unit = lot_capital / lot
         caps = {
             "most a trade may lose": math.floor(lim.max_loss_per_trade / lot_loss),
@@ -1080,17 +1134,32 @@ class Trader:
             ),
             "cash available": math.floor(max(cash, 0) / (capital_unit * lot)),
         }
+        if position.at_stop:
+            caps["most an option trade may cost"] = math.floor(
+                lim.money.dearest_option / lot_capital
+            )
         bound_by, lots = min(caps.items(), key=lambda kv: kv[1])
         what = "premium" if value0 > 0 else "spread less the credit"
         if lots < 1:
-            if bound_by == "most a trade may lose":
+            if bound_by == "most a trade may lose" and not position.at_stop:
                 return (
                     f"one lot of {lot} can lose {_rs0(lot_loss)} (the whole {what} and costs), "
                     f"over the {_rs0(lim.max_loss_per_trade)} a trade may lose."
                 )
-            return f"one lot ties up {_rs0(capital_unit * lot)}, more than the {bound_by} allows."
+            ties = f"ties up {_rs0(lot_capital)}"
+            if position.at_stop:
+                ties = f"costs {_rs0(lot_capital)} and can lose {_rs0(lot_loss)} at the stop"
+            return f"one lot {ties}, more than the {bound_by} allows."
         quantity = lots * lot
         max_loss = lots * lot_loss
+        if position.at_stop:
+            words = (
+                f"{lots} lot{'s' if lots != 1 else ''} of {lot} ({quantity} units, "
+                f"{_rs0(capital_unit * quantity)} to buy), bound by the {bound_by}: "
+                f"{_rs0(max_loss)} at the stop with costs. All it cost could be lost only if "
+                "nobody watched the stop."
+            )
+            return quantity, max_loss, capital_unit, words, bound_by
         words = (
             f"{lots} lot{'s' if lots != 1 else ''} of {lot} ({quantity} units), bound by the "
             f"{bound_by}: at most {_rs0(max_loss)} can be lost (the whole {what} and costs)."
@@ -1125,6 +1194,20 @@ class Trader:
                     underlying=signal.symbol, capital_per_unit=capital_unit, stop_at_broker=False,
                 ),
                 rr,
+            )  # fmt: skip
+        if position.at_stop:
+            # one bought option, by its own values at the underlying's stop and target
+            paid = _tick(value0)
+            at_stop = _tick(position.unit_value(plan.stop, signal.at))
+            at_target = _tick(position.unit_value(plan.target, signal.at))
+            return (
+                risk_budget.ProposedOrder(
+                    position.contract, "buy", quantity, plan_entry=paid,
+                    stop=max(TICK, min(at_stop, paid - TICK)), target=max(at_target, paid + TICK),
+                    segment="fno", underlying=signal.symbol, capital_per_unit=capital_unit,
+                    stop_at_broker=False,
+                ),
+                None,
             )  # fmt: skip
         # an option structure: bought for what it can lose; the underlying's plan already showed
         # its reward:risk, so none is asked of the premium
@@ -1281,15 +1364,16 @@ class Trader:
             if exit_price is None:
                 if bars:
                     trade.checked_through = bars[-1].start + timedelta(minutes=1)
-                    await self._mark(trade, mark, trade.checked_through)
+                    await self._mark(trade, mark, trade.checked_through, now)
                     if mark is not None:
                         out += self._move_alert(trade, mark, now, st)
                 continue
             if self.broker_path:
                 out += await self._live_exit(trade, exit_price, reason, now, st)
                 continue
+            worth, bid = await self._worth(trade, exit_price, exit_at, now)
             if self.mode != "replay":
-                exit_value = trade.position.unit_value(exit_price, exit_at)
+                exit_value = worth
                 derivative = trade.position.kind != "equity"
                 held = await self._gate(
                     trade.order_symbol,
@@ -1320,8 +1404,28 @@ class Trader:
                             )
                         )
                     continue
-            out.append(await self._close(trade, exit_price, exit_at, reason, st))
+            out.append(
+                await self._close(trade, exit_price, exit_at, reason, st, worth if bid else None)
+            )
         return out
+
+    async def _worth(
+        self, trade: Open, price: float, at: datetime, now: datetime
+    ) -> tuple[float, bool]:
+        """(what a unit is worth with the underlying at `price`, whether that is a real bid). On a
+        real paper day a bought index option is sold at what buyers bid for it now; its model
+        prices it on a past day, with no bid, or when the exit is found long after its minute."""
+        contract = trade.position.quote_symbol
+        if self.mode == "paper" and contract and now - at <= QUOTE_FRESH:
+            reader = self._derivatives_reader()
+            try:
+                if reader is not None:
+                    quote = await asyncio.wait_for(reader.get_quote(contract), QUOTE_SECONDS)
+                    if quote.bid and quote.bid > 0:
+                        return quote.bid, True
+            except Exception as exc:  # noqa: BLE001 - an exit never waits for a quote
+                logger.warning("orchestrator.quote_failed", contract=contract, error=str(exc))
+        return trade.position.unit_value(price, at), False
 
     def _move_alert(self, trade: Open, price: float, now: datetime, st: StateAt) -> list[Decision]:
         """day-trader-skill's percent-move alert: once each way, past the operator's threshold."""
@@ -1363,7 +1467,10 @@ class Trader:
                 if trade.exiting is None:
                     out += await self._live_exit(trade, price, "session_end", now, st)
                 continue
-            out.append(await self._close(trade, price, now, "session_end", st))
+            worth, bid = await self._worth(trade, price, now, now)
+            out.append(
+                await self._close(trade, price, now, "session_end", st, worth if bid else None)
+            )
         return out
 
     # ---- live mode (Phase 7): tickets, fills, exits
@@ -1532,26 +1639,31 @@ class Trader:
             )
         ]  # fmt: skip
 
-    async def _mark(self, trade: Open, price: float | None, at: datetime) -> None:
+    async def _mark(self, trade: Open, price: float | None, at: datetime, now: datetime) -> None:
         if price is None or self.mode == "replay" or not self.persist:
             return
+        worth, _ = await self._worth(trade, price, at, now)
         async with self.session_factory() as db:
             row = await db.get(OrchestratorTrade, trade.id)
             if row is not None:
                 row.mark_price, row.mark_at = price, at.replace(tzinfo=IST)
-                row.mark_value = trade.position.unit_value(price, at)
+                row.mark_value = worth
                 await db.commit()
 
     async def _close(
-        self, trade: Open, price: float, at: datetime, reason: str, st: StateAt
-    ) -> Decision:
+        self, trade: Open, price: float, at: datetime, reason: str, st: StateAt,
+        bid: float | None = None,
+    ) -> Decision:  # fmt: skip
+        """`bid`: what a bought index option was really bid when it was sold."""
         from src.orchestrator.loop import Decision
 
         book = self.book
         assert book is not None
-        exit_value = trade.position.unit_value(price, at)
+        exit_value = trade.position.unit_value(price, at) if bid is None else bid
         gross = (exit_value - trade.entry_value) * trade.quantity * trade.sign
-        exit_costs = trade.position.costs(price, at, trade.quantity, opening=False, side=trade.side)
+        exit_costs = trade.position.costs(
+            price, at, trade.quantity, opening=False, side=trade.side, value=bid
+        )
         costs = trade.entry_costs + exit_costs
         net = gross - costs
         if not self.persist and trade.id in self.records:
@@ -1594,6 +1706,8 @@ class Trader:
                 f"Closed {trade.position.contract} at {_rs(exit_value)} a unit, {trade.symbol} "
                 f"{words} ({_rs(price)})"
             )
+            if trade.position.quote_symbol:
+                what += ", at what buyers bid" if bid else ", by the model (no bid was read)"
         return Decision(
             at,
             st.state,
@@ -1660,6 +1774,7 @@ def position_state(position: ins.Position) -> dict[str, Any]:
         "basis": position.basis, "offset": position.offset,
         "rate": position.rate, "structure": position.structure,
         "price_source": position.price_source, "modelled": position.modelled,
+        "at_stop": position.at_stop, "quote_symbol": position.quote_symbol, "fill": position.fill,
     }  # fmt: skip
 
 
@@ -1676,7 +1791,8 @@ def position_from(row: OrchestratorTrade) -> ins.Position:
         gap_pct=float(state.get("gap_pct") or 0.0), basis=float(state.get("basis") or 0.0),
         offset=float(state.get("offset") or 0.0), rate=float(state.get("rate") or 0.07),
         structure=state.get("structure"), price_source=state.get("price_source") or "",
-        modelled=bool(state.get("modelled")),
+        modelled=bool(state.get("modelled")), at_stop=bool(state.get("at_stop")),
+        quote_symbol=state.get("quote_symbol") or "", fill=state.get("fill"),
     )  # fmt: skip
 
 

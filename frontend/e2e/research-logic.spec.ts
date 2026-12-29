@@ -39,7 +39,7 @@ test('every setting the research may change has a name, and its choices are word
   for (const key of ['target_r', 'stop_buffer_atr', 'min_edge', 'min_expected_r', 'max_cost_r', 'min_stop_pct', 'max_position_pct', 'skip_playbook', 'allow_short', 'instrument', 'index_instrument']) {
     expect(settingName(`orchestrator_${key}`)).not.toContain('orchestrator_')
   }
-  expect(['cash', 'skip', 'ob_retest', 'options', 'on'].map(settingValue)).toEqual(['shares', 'left out', 'order-block retest', 'options', 'on'])
+  expect(['cash', 'skip', 'fits', 'ob_retest', 'options', 'on'].map(settingValue)).toEqual(['shares', 'left out', 'whatever fits', 'order-block retest', 'options', 'on'])
 })
 
 test('how far a running study is', () => {

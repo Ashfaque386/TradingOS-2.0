@@ -362,6 +362,22 @@ class Orchestrator:
             logger.exception("orchestrator.fit_unavailable")
             return {}
 
+    async def _index_plans(self, day: date) -> dict[str, str]:
+        """What the setups of an index whose future is too big are traded with, in words."""
+        if not self.playbooks():
+            return {}
+        from src.core.config import get_settings
+        from src.orchestrator import fit
+
+        lim = Limits.resolve(self.trader.overrides)
+        try:
+            return await asyncio.to_thread(
+                fit.index_plans, Path(get_settings().data_lake_path), day, lim
+            )
+        except Exception:  # noqa: BLE001 - only words; every setup is judged on its own price
+            logger.exception("orchestrator.fit_unavailable")
+            return {}
+
     async def _plan(
         self, now: datetime, st: StateAt, stocks: Sequence[str], indices: Sequence[str]
     ) -> Decision:
@@ -375,8 +391,9 @@ class Orchestrator:
                 lim.instrument
             ]
             if lim.instrument == "cash" and lim.index_instrument != "skip":
-                what = "their futures" if lim.index_instrument == "futures" else "option trades"
-                how += f" (NIFTY and BANKNIFTY as {what})"
+                what = {"futures": "their futures", "fits": "a future or an option, whatever fits"}
+                as_what = what.get(lim.index_instrument, "option trades")
+                how += f" (NIFTY and BANKNIFTY as {as_what})"
             trading = (
                 f"The playbooks trade on paper {how}: at most ₹{lim.max_loss_per_trade:,.0f} a "
                 f"trade, ₹{lim.max_daily_loss:,.0f} a day, {lim.max_trades_per_day} trades; no new "
@@ -399,10 +416,15 @@ class Orchestrator:
             elif hit := sorted(set(watched) & names):
                 notes.append(f"{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} {words}.")
         dear = await self._too_dear(now.date())
+        instead = await self._index_plans(now.date())
         for symbol in indices:
             if symbol in dear and lim.index_instrument != "skip":
                 why = dear[symbol]
-                notes.append(f"{symbol} is only watched: {why[:1].lower()}{why[1:]}.")
+                # an option's price moves enough in a day for one to fit later
+                unless = " unless prices move" if lim.index_instrument == "fits" else ""
+                notes.append(f"{symbol} is only watched{unless}: {why[:1].lower()}{why[1:]}.")
+            elif symbol in instead:
+                notes.append(instead[symbol])
         reason = " ".join([f"Watching {', '.join(watched)}.", trading, *notes])
         return Decision(
             now, st.state, "plan", "day", reason, agent="ceo-agent",

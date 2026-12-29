@@ -1,30 +1,39 @@
 """What fits the money: one lot against the operator's limits, the narrower option trade tried when
 one is too big, a past day priced from NSE's closes, and what the day's watch list leaves out."""
 
-from datetime import date, datetime, timedelta
+import re
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
+from src.brokers.base import BrokerQuote
 from src.core.config import get_settings
 from src.core.roles import Role
 from src.data import fo_prices
 from src.data.fo_prices import DayPrices, Quote, Underlying
 from src.engine.daytrade import derivatives as dv
 from src.engine.options_pricing import black_scholes_price
+from src.models.orchestrator_trade import OrchestratorTrade
 from src.orchestrator import fit
 from src.orchestrator import instruments as ins
 from src.orchestrator.loop import Orchestrator, recorded_day_sessions, regular_session
 from src.orchestrator.states import state_at
 from src.orchestrator.trading import Limits, Trader, position_from, position_state
 from src.orchestrator.watch import choose
+from tests.test_orchestrator_fno import FakeBroker
 from tests.test_orchestrator_research import _token
 from tests.test_orchestrator_trading import (  # noqa: F401
     DAY,
+    Source,
     a_signal,
     at,
     breakout_day,
+    closed_row,
+    history,
     lenient,
     opened,
+    today_bars,
     upco_source,
 )
 
@@ -105,6 +114,150 @@ def test_a_future_counts_at_its_whole_value():
     assert fits.modelled and "11 Dec" in fits.price_source
     with pytest.raises(ins.Unavailable, match="no UPCO future"):
         ins.market_future(u, FRIDAY, 1000.0, DAY, 90, None)
+
+
+# ---------------------------------------------------------------- an index's option, at the stop
+
+
+def nifty() -> Underlying:
+    return listed("NIFTY", 26_000.0, 65, 50.0, 0.12, index=True)
+
+
+def levels(stop: float = 25_950.0, target: float = 26_100.0, entry: float = 26_000.0) -> ins.Levels:
+    return ins.Levels(entry, stop, target, at(10, 0), time(15, 10))
+
+
+def index_option(lv: ins.Levels, *, cost: float = 20_000.0, loss: float = 2_500.0, **more):
+    asked = {"gap_pct": 0.2, "money": ins.Money(500_000.0, loss, 20.0, cost), "levels": lv}
+    return option(nifty(), spot=lv.entry, **{**asked, **more})
+
+
+def test_a_bought_index_option_is_judged_by_what_it_loses_at_the_stop():
+    call = index_option(levels())
+    assert (call.structure, call.legs[0].strike, call.at_stop) == ("long", 26_000, True)
+    whole = ins.entry_value(call, 26_000.0, at(10, 0)) * 65
+    lost = ins.lot_loss_at_stop(call, levels())
+    assert 1_000 < lost < 2_500 < whole < 20_000
+    # the day's lost time and both ways' costs are in it: it loses even with the price unmoved
+    assert ins.lot_result(call, levels(), 26_000.0) < 0 < ins.lot_result(call, levels(), 26_100.0)
+    # one paid for whole, as a stock's option is, would have been over the limit
+    with pytest.raises(ins.Unavailable, match="can lose .* over the ₹2,500"):
+        option(nifty(), spot=26_000.0, structure="long")
+
+
+def test_an_option_that_loses_or_costs_too_much_gives_way_to_one_further_out():
+    far_stop = index_option(levels(25_900.0, 26_200.0))
+    assert far_stop.legs[0].strike == 26_300
+    cheaper = index_option(levels(), cost=12_000)
+    assert cheaper.legs[0].strike == 26_200
+    put = index_option(levels(26_100.0, 25_800.0), direction="down", cost=12_000)
+    assert put.legs[0].option_type == "PE" and put.legs[0].strike < 26_000
+    with pytest.raises(ins.Unavailable, match="costs ₹.* over the ₹1,000 an option trade may cost"):
+        index_option(levels(), cost=1_000)
+    with pytest.raises(ins.Unavailable, match="can lose .* at the stop .*; no other strike"):
+        index_option(levels(), loss=300)
+
+
+def test_an_option_trade_that_loses_even_at_its_target_is_not_taken():
+    near = ins.Levels(1000.0, 995.0, 1010.0, at(10, 0), time(15, 10))
+    with pytest.raises(ins.Unavailable, match="after costs even at its target"):
+        option(listed(), money=money(800), levels=near, gap_pct=1.0)
+    wide = ins.Levels(1000.0, 990.0, 1020.0, at(10, 0), time(15, 10))
+    stock = option(listed(), money=money(800), levels=wide, gap_pct=0.2)
+    # a stock's option keeps the stricter rule: all of what it can lose
+    assert stock.structure == "debit_spread" and stock.at_stop is False
+
+
+class Chain(FakeBroker):
+    """NIFTY's chain at the broker, each contract with a bid and an ask of its own."""
+
+    def __init__(self, bid: float | None = 0.99, ask: float | None = 1.01, future=26_020.0) -> None:
+        super().__init__()
+        self.sides, self.future, self.asked = (bid, ask), future, []
+        self.now = at(10, 0)
+        self.spot = 26_000.0
+
+    def last(self, side: str, strike: float) -> float:
+        years = dv.years_to(self.expiry, self.now)
+        return black_scholes_price(
+            option_type=side, spot=self.spot, strike=strike, time_to_expiry=years, rate=RATE,
+            vol=0.12,
+        )  # fmt: skip
+
+    async def get_futures_contracts(self, underlying):
+        found = await super().get_futures_contracts(underlying)
+        return [replace(c, lot_size=65) for c in found]
+
+    async def get_option_contracts(self, underlying):
+        found = await super().get_option_contracts(underlying)
+        return [
+            replace(
+                found[0], symbol=f"NFO:{k}{side}", underlying=underlying, strike=float(k),
+                option_type=side, lot_size=65,
+            )
+            for k in range(25_500, 26_501, 50)
+            for side in ("CE", "PE")
+        ]  # fmt: skip
+
+    async def get_option_chain(self, underlying, expiry):
+        entry = (await super().get_option_chain(underlying, expiry))[0]
+        return [
+            replace(
+                entry, strike=float(k), call_symbol=f"{k}CE", put_symbol=f"{k}PE",
+                call_ltp=self.last("CE", k), put_ltp=self.last("PE", k),
+            )
+            for k in range(25_500, 26_501, 50)
+        ]  # fmt: skip
+
+    async def get_quote(self, symbol: str) -> BrokerQuote:
+        self.asked.append(symbol)
+        if symbol.endswith("FUT"):
+            return BrokerQuote(symbol, self.future, None, None, self.now)
+        name = symbol.removeprefix("NFO:")
+        last = self.last(name[-2:], float(name[:-2]))
+        bid, ask = (s and last * s for s in self.sides)
+        return BrokerQuote(symbol, last, bid, ask, self.now)
+
+
+async def live(broker, lv: ins.Levels | None = None, cost: float = 20_000.0) -> ins.Position:
+    return await ins.live_option(
+        broker, "NIFTY", "up", 26_000.0, at(10, 0), 0.12, structure="auto", max_iv=60, min_days=3,
+        rate=RATE, money=ins.Money(500_000.0, 2_500.0, 20.0, cost), gap_pct=0.2,
+        levels=lv or levels(),
+    )  # fmt: skip
+
+
+async def test_a_real_index_option_is_bought_at_the_ask_and_worth_the_bid():
+    broker = Chain()
+    call = await live(broker)
+    last = broker.last("CE", 26_000)
+    assert call.quote_symbol == "NFO:26000CE" and call.gap_pct == 0.0 and not call.modelled
+    assert ins.entry_value(call, 26_000.0, at(10, 0)) == pytest.approx(last * 1.01)
+    assert call.unit_value(26_000.0, at(10, 0)) == pytest.approx(last * 0.99)
+    assert "asking price" in call.price_source
+    # a gap this wide makes every trade a loss: refused at the price really paid
+    with pytest.raises(ins.Unavailable, match="can lose .* at the stop with costs, over"):
+        await live(Chain(0.5, 1.01))
+    with pytest.raises(ins.Unavailable, match="costs ₹.* over the ₹20,000 an option trade may"):
+        await live(Chain(0.99, 5.0))
+    # too dear at the ask, so the strikes further out are asked for, one after the other
+    dear = Chain(1.0, 1.06)
+    assert (await live(dear)).legs[0].strike == 26_200
+    assert dear.asked == [f"NFO:{strike}CE" for strike in range(26_000, 26_201, 50)]
+
+
+async def test_an_index_option_with_no_bid_and_ask_keeps_the_chains_price_and_says_so():
+    broker = Chain(None, None)
+    call = await live(broker)
+    assert call.fill is None and call.gap_pct == 0.2 and call.quote_symbol == "NFO:26000CE"
+    assert ins.entry_value(call, 26_000.0, at(10, 0)) == pytest.approx(broker.last("CE", 26_000))
+    assert "the broker gave no bid and ask for it" in call.price_source
+
+    async def down(symbol):
+        raise ConnectionError("no route")
+
+    broker.get_quote = down  # type: ignore[method-assign]
+    assert (await live(broker)).fill is None
 
 
 # ---------------------------------------------------------------- a past day's prices
@@ -189,8 +342,9 @@ def test_every_name_is_judged_against_the_limits(board, tmp_path):
     assert not by["UPCO"].future.fits and by["UPCO"].future.tied_up == 50_300.0
     assert "over the ₹50,000 a position may hold" in by["DEARCO"].share.words
     assert by["NIFTY"].share.words == "An index cannot be bought as shares"
-    # NIFTY's bought option and its two-strike spread are too big: one strike wide fits
-    assert "sell 26050 CE" in by["NIFTY"].up.words and by["NIFTY"].up.loss <= 2_500
+    # NIFTY's nearest option costs more than ₹20,000 with the gap: the next one out fits
+    assert by["NIFTY"].up.words.startswith("Buy 26050 CE, 29 Dec: one lot of 65 costs about ₹18,9")
+    assert by["NIFTY"].up.loss is None and by["NIFTY"].up.tied_up <= 20_000
     assert fit.counts(rows) == {"names": 3, "shares": 1, "futures": 0, "options": 2}
     assert "a future 0, an option trade 2" in fit.said(day, rows, Limits.resolve())
     assert fit.survey(tmp_path, FRIDAY + timedelta(days=30), Limits.resolve()) is None
@@ -203,9 +357,25 @@ def test_the_watch_list_leaves_out_what_nothing_fits(board, tmp_path):
     assert set(out(index_instrument="futures")) == {"DEARCO", "NIFTY"}
     assert "of the NIFTY future (65) is worth" in out(index_instrument="futures")["NIFTY"]
     assert set(out(index_instrument="options")) == {"DEARCO"}
+    assert set(out(index_instrument="fits")) == {"DEARCO"}
+    neither = out(index_instrument="fits", max_option_cost=1_000)["NIFTY"]
+    assert "of the NIFTY future (65) is worth" in neither and "an option trade may cost" in neither
     assert set(out(instrument="futures")) == {"UPCO", "DEARCO", "NIFTY"}
     assert set(out(instrument="options")) == {"DEARCO"}
     assert "DEARCO" not in out(max_position_pct=20)
+
+
+def test_the_plan_says_when_only_one_way_of_an_index_fits(board, tmp_path):
+    def plans(**more):
+        lim = Limits.resolve({"index_instrument": "fits", "max_option_cost": 20_000, **more})
+        return fit.index_plans(tmp_path, DAY, lim)
+
+    # a call and a put cost different money, and both are said
+    assert re.search(r"buy one option instead \(about ₹1.* to ₹1.* a lot\)\.$", plans()["NIFTY"])
+    puts = plans(max_option_cost=10_000)["NIFTY"]
+    assert "Only setups that point down can: one lot of 65 (buy 26000 CE) costs ₹" in puts
+    assert plans(max_option_cost=1_000) == {} and plans(index_instrument="options") == {}
+    assert plans(max_position_pct=100, capital=5_000_000) == {}  # the future fits: nothing to say
 
 
 def test_a_name_left_out_gives_its_place_to_the_next_most_traded():
@@ -235,6 +405,18 @@ async def test_the_days_first_words_say_what_was_left_out(db_session_factory, bo
     notes = await orch._plan(at(9, 31), state_at(at(9, 31), regular_session(DAY)), [], ["NIFTY"])
     assert "NIFTY and BANKNIFTY as their futures" in notes.reason
     assert "NIFTY is only watched: one lot of the NIFTY future (65) is worth" in notes.reason
+    monkeypatch.setattr(get_settings(), "orchestrator_index_instrument", "fits")
+    monkeypatch.setattr(get_settings(), "orchestrator_max_option_cost", 20_000.0)
+    plan = await orch._plan(at(9, 31), state_at(at(9, 31), regular_session(DAY)), [], ["NIFTY"])
+    assert "NIFTY and BANKNIFTY as a future or an option, whatever fits" in plan.reason
+    assert (
+        "NIFTY: one future is worth ₹16,90,390, too big for your limit, so its setups buy one "
+        "option instead (about ₹1"
+    ) in plan.reason and "only watched" not in plan.reason
+    monkeypatch.setattr(get_settings(), "orchestrator_max_option_cost", 1_000.0)
+    none = await orch._plan(at(9, 31), state_at(at(9, 31), regular_session(DAY)), [], ["NIFTY"])
+    assert "NIFTY is only watched unless prices move: one lot of the NIFTY future" in none.reason
+    assert "over the ₹1,000 an option trade may cost" in none.reason
 
 
 async def test_a_replayed_setup_trades_as_the_option_spread_that_fits(db_session_factory, board):
@@ -242,12 +424,146 @@ async def test_a_replayed_setup_trades_as_the_option_spread_that_fits(db_session
         db_session_factory, mode="replay", run_id=None,
         overrides={"instrument": "options", "max_loss_per_trade": 800},
     )  # fmt: skip
-    out = await opened(trader, upco_source([1001.0, 1004.0]), a_signal())
+    out = await opened(trader, upco_source([1001.0, 1004.0]), a_signal(stop=990.0))
     chosen = next(d for d in out if d.step == "instrument")
     assert chosen.verdict == "chosen" and chosen.details["structure"] == "debit_spread"
     assert "NSE's closing prices of 11 Dec" in chosen.reason
     size = next(d for d in out if d.step == "size")
     assert size.verdict == "pass" and size.details["max_loss"] <= 800
+
+
+# ---------------------------------------------------------------- an index setup, start to finish
+
+
+def nifty_source(after: list[float]) -> Source:
+    closes = [26_000.0] * 45 + after
+    return Source({"NIFTY": today_bars(closes)}, {"NIFTY": history(26_000.0)})
+
+
+NIFTY_SETUP = {"symbol": "NIFTY", "price": 26_000.0, "stop": 25_950.0}
+FITS = {"index_instrument": "fits", "max_position_pct": 20, "index_min_expected_r": -1.0}
+
+
+async def play(trader: Trader, source: Source, upto: datetime) -> list:
+    said, now = [], at(10, 0)
+    while now < upto:
+        now += timedelta(minutes=1)
+        said += await trader.manage(source, now, state_at(now, regular_session(DAY)))
+    return said
+
+
+async def test_an_index_setup_buys_one_option_when_the_future_is_too_big(db_session_factory, board):
+    trader = Trader(db_session_factory, mode="replay", run_id=None, overrides=FITS)
+    source = nifty_source([26_000.0, 26_040.0, 26_101.0, 26_101.0])
+    out = await opened(trader, source, a_signal(**NIFTY_SETUP))
+    by = {d.step: d for d in out}
+    assert by["instrument"].verdict == "chosen" and by["instrument"].details["kind"] == "option"
+    assert "buy 26" in by["instrument"].details["contract"]
+    # its costs are in the odds, and its loss is what it loses at the stop
+    assert by["odds"].details["avg_R_after_costs"] < by["odds"].details["avg_R"]
+    assert by["size"].details["max_loss"] <= 2_500 and "at the stop with costs" in by["size"].reason
+    assert by["size"].details["cost_r"] > 0
+    assert out[-1].step == "order", out[-1].reason
+    assert trader.book.placed[-1].max_loss <= 2_500  # what the day's loss counts
+    await play(trader, source, at(10, 5))
+    row = await closed_row(db_session_factory)
+    assert row.exit_reason == "target" and row.net_pnl > 0 and row.instrument == "option"
+
+
+async def test_an_index_setup_nothing_fits_names_both(db_session_factory, board):
+    trader = Trader(
+        db_session_factory, mode="replay", run_id=None, overrides={**FITS, "max_option_cost": 900}
+    )
+    out = await opened(trader, nifty_source([26_000.0] * 5), a_signal(**NIFTY_SETUP))
+    assert (out[-1].step, out[-1].verdict) == ("instrument", "skipped")
+    assert "of the NIFTY future (65) is worth" in out[-1].reason
+    assert "over the ₹900 an option trade may cost" in out[-1].reason
+    # a future that fits is taken before any option
+    roomy = {**FITS, "max_position_pct": 100, "capital": 5_000_000, "max_loss_per_trade": 10_000}
+    trader = Trader(db_session_factory, mode="replay", run_id=None, overrides=roomy)
+    out = await opened(trader, nifty_source([26_000.0] * 5), a_signal(**NIFTY_SETUP))
+    assert next(d for d in out if d.step == "instrument").details["kind"] == "future"
+
+
+async def test_an_index_has_a_least_result_of_its_own(db_session_factory, board):
+    lim = Limits.resolve({"min_expected_r": 0.1, "index_min_expected_r": 0.0})
+    assert lim.least_r("NIFTY") == (0.0, "index_min_expected_r")
+    assert lim.least_r("UPCO") == (0.1, "min_expected_r")
+    assert Limits.resolve({"min_expected_r": 0.1}).least_r("BANKNIFTY") == (0.1, "min_expected_r")
+    strict = {**FITS, "index_min_expected_r": 1.9}
+    trader = Trader(db_session_factory, mode="replay", run_id=None, overrides=strict)
+    out = await opened(trader, nifty_source([26_000.0] * 5), a_signal(**NIFTY_SETUP))
+    assert (out[-1].step, out[-1].verdict) == ("odds", "skipped")
+    assert out[-1].details["guard"] == "index_min_expected_r"
+
+
+async def test_a_paper_index_option_uses_the_brokers_bid_and_outlives_a_restart(
+    db_session_factory, board
+):
+    broker = Chain(0.998, 1.002)
+
+    def desk() -> Trader:
+        trader = Trader(
+            db_session_factory, mode="paper", run_id=None, reader=broker, overrides=FITS
+        )
+
+        async def gate_ok(*args, **kwargs):
+            return None
+
+        trader._gate = gate_ok  # type: ignore[method-assign]
+        return trader
+
+    source = nifty_source([26_000.0, 26_040.0, 26_050.0, 26_101.0, 26_101.0])
+    first = desk()
+    out = await opened(first, source, a_signal(**NIFTY_SETUP))
+    assert out[-1].step == "order", out[-1].reason
+    bought = first.book.open["NIFTY"]
+    assert bought.entry_value == pytest.approx(
+        broker.last("CE", bought.position.legs[0].strike) * 1.002
+    )
+    # restarted with the trade open: it is found again, contract and all
+    again = desk()
+    again.start_day(DAY, {"fno_ban": frozenset(), "results": frozenset()})
+    assert await again.resume() == 1
+    kept = again.book.open["NIFTY"].position
+    assert kept == replace(bought.position, entry_prices=kept.entry_prices)
+    assert kept.at_stop and kept.quote_symbol == bought.position.quote_symbol
+    broker.now, broker.spot, broker.asked = at(10, 2), 26_040.0, []
+    await play(again, source, at(10, 2))
+    assert set(broker.asked) == {kept.quote_symbol}
+    async with db_session_factory() as db:
+        marked = await db.get(OrchestratorTrade, bought.id)
+    strike = kept.legs[0].strike
+    assert marked.mark_value == pytest.approx(broker.last("CE", strike) * 0.998)
+    broker.now, broker.spot = at(10, 4), 26_101.0
+    now = at(10, 4)
+    said = await again.manage(source, now, state_at(now, regular_session(DAY)))
+    assert said[-1].verdict == "target" and "at what buyers bid" in said[-1].reason
+    row = await closed_row(db_session_factory)
+    assert row.exit_value == pytest.approx(broker.last("CE", strike) * 0.998)
+    assert row.net_pnl == pytest.approx((row.exit_value - row.entry_value) * 65 - row.costs)
+
+
+async def test_an_exit_never_waits_for_a_quote(db_session_factory, board):
+    broker = Chain(0.998, 1.002)
+    trader = Trader(db_session_factory, mode="paper", run_id=None, reader=broker, overrides=FITS)
+
+    async def gate_ok(*args, **kwargs):
+        return None
+
+    trader._gate = gate_ok  # type: ignore[method-assign]
+    source = nifty_source([26_000.0, 25_940.0, 25_940.0])
+    out = await opened(trader, source, a_signal(**NIFTY_SETUP))
+    assert out[-1].step == "order", out[-1].reason
+
+    async def down(symbol):
+        raise ConnectionError("no route")
+
+    broker.get_quote = down  # type: ignore[method-assign]
+    said = await play(trader, source, at(10, 4))
+    assert said[-1].verdict == "stop" and "by the model (no bid was read)" in said[-1].reason
+    row = await closed_row(db_session_factory)
+    assert row.status == "closed" and -2_500 <= row.net_pnl < 0
 
 
 async def test_the_page_reads_what_fits(client, make_user, board, monkeypatch):
