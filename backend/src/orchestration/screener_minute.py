@@ -94,6 +94,9 @@ BACKFILL_SESSIONS = max(RVOL_SESSIONS, OI_SESSIONS + 1)
 BACKFILL_LOOKBACK_DAYS = 45  # calendar days searched for those sessions
 BACKFILL_DAYS_PER_CALL = 5  # minute candles fetched per stock per call (memory stays bounded)
 STORED_SESSIONS = 25  # sessions of minute bars and closing OI kept for the baselines
+# A stock with fewer kept sessions than this has no volume baseline and no odds (the Time Machine
+# needs as many full ones): its own past sessions are downloaded (`add_missing_sessions`).
+ENOUGH_SESSIONS = RVOL_SESSIONS
 # The stream is trusted while a tick has arrived within this many seconds (two polling cycles);
 # otherwise the 5-second poll runs. In session the F&O universe ticks many times a second.
 STREAM_QUIET_SECONDS = 10.0
@@ -210,8 +213,10 @@ def _digest(payload: dict[str, Any]) -> SessionDigest:
 
 class ScreenerStore:
     """`<data lake>/screener/`: `sessions/YYYY-MM-DD.json` (each session's official minute bars,
-    closing futures OI and unmitigated order blocks per stock) and `snapshots/YYYY/MM/DD.ndjson`
-    (every minute's snapshot, for the closed-market board, the journal and validation)."""
+    closing futures OI and unmitigated order blocks per stock), `added_sessions/YYYY-MM-DD.json`
+    (the bars of stocks that session's file does not have: they joined the F&O list later) and
+    `snapshots/YYYY/MM/DD.ndjson` (every minute's snapshot, for the closed-market board, the
+    journal and validation)."""
 
     def __init__(self, root: Path):
         self.root = root
@@ -219,7 +224,7 @@ class ScreenerStore:
         # stock's minute bars, so it is parsed once per change, not on every request.
         self._checks: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
         # Each session file's digest, kept the same way.
-        self._digests: dict[str, tuple[tuple[int, int], SessionDigest]] = {}
+        self._digests: dict[Path, tuple[tuple[int, int], SessionDigest]] = {}
 
     def _session_path(self, day: date) -> Path:
         return self.root / "sessions" / f"{day.isoformat()}.json"
@@ -268,6 +273,34 @@ class ScreenerStore:
             "day": day.isoformat(),
             "backfilled": backfilled,
             "bars": {s: [_bar_row(b) for b in rows] for s, rows in bars.items()},
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(path)
+
+    # The past sessions of a stock that was not on the F&O list then. A session file is the record
+    # of what the Screener saw that day and is never written again, so these are kept apart; the
+    # volume baselines and the orchestrator's odds read both.
+
+    def _added_path(self, day: date) -> Path:
+        return self.root / "added_sessions" / f"{day.isoformat()}.json"
+
+    def _added_rows(self, day: date) -> dict[str, list[list[Any]]]:
+        path = self._added_path(day)
+        if not path.is_file():
+            return {}
+        rows: dict[str, list[list[Any]]] = json.loads(path.read_text(encoding="utf-8"))["bars"]
+        return rows
+
+    def save_added_session(self, day: date, bars: dict[str, list[Bar]]) -> None:
+        """Beside the stocks already added for that day."""
+        path = self._added_path(day)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = {s: [_bar_row(b) for b in held] for s, held in bars.items()}
+        payload = {
+            "day": day.isoformat(),
+            "backfilled": True,
+            "bars": {**self._added_rows(day), **rows},
         }
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload), encoding="utf-8")
@@ -358,20 +391,34 @@ class ScreenerStore:
         folder = self.root / "sessions"
         if not folder.is_dir():
             return []
-        names = sorted(p.name for p in folder.glob("*.json") if p.stem < day.isoformat())[-limit:]
-        held: dict[str, tuple[tuple[int, int], SessionDigest]] = {}
-        for name in names:
+        paths = sorted(p for p in folder.glob("*.json") if p.stem < day.isoformat())[-limit:]
+        held: dict[Path, tuple[tuple[int, int], SessionDigest]] = {}
+
+        def read(path: Path) -> SessionDigest | None:
             try:
-                stat = (folder / name).stat()
+                stat = path.stat()
                 key = (stat.st_mtime_ns, stat.st_size)
-                known = self._digests.get(name)
+                known = self._digests.get(path)
                 if known is None or known[0] != key:
-                    known = (key, _digest(json.loads((folder / name).read_text(encoding="utf-8"))))
-                held[name] = known
+                    known = (key, _digest(json.loads(path.read_text(encoding="utf-8"))))
+                held[path] = known
             except (OSError, ValueError, KeyError, TypeError, IndexError):
-                logger.warning("screener.session_file_unreadable", file=name)
+                logger.warning("screener.session_file_unreadable", file=path.name)
+                return None
+            return known[1]
+
+        out: list[SessionDigest] = []
+        for path in paths:
+            digest = read(path)
+            if digest is None:
+                continue
+            extra = self.root / "added_sessions" / path.name
+            added = read(extra) if extra.is_file() else None
+            if added is not None:  # what the session's own file says of a stock wins
+                digest = replace(digest, volumes={**added.volumes, **digest.volumes})
+            out.append(digest)
         self._digests = held
-        return [digest for _key, digest in held.values()]
+        return out
 
     def append_snapshot(self, day: date, snapshot: dict[str, Any]) -> None:
         path = self._snapshot_path(day)
@@ -475,6 +522,18 @@ class ScreenerStatus:
 
 def _iso(moment: datetime | None) -> str | None:
     return moment.astimezone(IST).isoformat() if moment is not None else None
+
+
+def recent_trading_days(day: date, sessions: int, lookback_days: int) -> list[date]:
+    """The last `sessions` trading days before `day`, oldest first, searched over `lookback_days`
+    calendar days. Holidays are skipped by the NSE calendar."""
+    recent: list[date] = []
+    cursor = day - timedelta(days=1)
+    while len(recent) < sessions and cursor >= day - timedelta(days=lookback_days):
+        if is_nse_trading_day(cursor):
+            recent.append(cursor)
+        cursor -= timedelta(days=1)
+    return recent[::-1]
 
 
 class MinuteScreener:
@@ -706,13 +765,8 @@ class MinuteScreener:
         """The trading days, oldest first, among the last `sessions` before `day` (searched over
         `lookback_days` calendar days) that have no session file. Holidays are skipped by the NSE
         calendar; a day the broker turns out to have no candles for is simply not written."""
-        recent: list[date] = []
-        cursor = day - timedelta(days=1)
-        while len(recent) < sessions and cursor >= day - timedelta(days=lookback_days):
-            if is_nse_trading_day(cursor):
-                recent.append(cursor)
-            cursor -= timedelta(days=1)
-        return sorted(d for d in recent if not self.store.has_session(d))
+        recent = recent_trading_days(day, sessions, lookback_days)
+        return [d for d in recent if not self.store.has_session(d)]
 
     async def _backfill_oi(
         self, reader: QuoteReader, day: date, days: list[date]
@@ -801,20 +855,69 @@ class MinuteScreener:
                 logger.warning("screener.backfill_stopped", reason="every history call failed")
                 break
         if written:
-            history = await asyncio.to_thread(self.store.digests_before, day)
-            for member in self.members:
-                state = self.symbols.get(member.symbol)
-                if state is None:
-                    continue
-                stored = self._stored_baselines(member.symbol, day, history)
-                state.baselines = replace(
-                    state.baselines,
-                    volume_curve=stored.volume_curve,
-                    oi_prev_close=stored.oi_prev_close,
-                    oi_median_abs_change=stored.oi_median_abs_change,
-                )
+            await self._read_baselines_again(day, self.members)
         logger.info("screener.backfilled", days=written, of=len(days))
         return written
+
+    async def _read_baselines_again(self, day: date, members: Sequence[Member]) -> None:
+        """The volume and OI baselines, once more past sessions are kept."""
+        history = await asyncio.to_thread(self.store.digests_before, day)
+        for member in members:
+            state = self.symbols.get(member.symbol)
+            if state is None:
+                continue
+            stored = self._stored_baselines(member.symbol, day, history)
+            state.baselines = replace(
+                state.baselines,
+                volume_curve=stored.volume_curve,
+                oi_prev_close=stored.oi_prev_close,
+                oi_median_abs_change=stored.oi_median_abs_change,
+            )
+
+    async def add_missing_sessions(self, reader: QuoteReader, day: date) -> dict[str, int]:
+        """The past sessions of each stock the kept ones have too few of: one that has just joined
+        the F&O list. `backfill_history` fills the days nobody has, so without this a new stock
+        waited a month for its volume baseline and its odds (CUPID, GROWW and WOCKPHARMA, 30 Dec
+        2026). Its official 1-minute candles of the last `STORED_SESSIONS` trading days are kept in
+        files of their own; there was no future on it then, so it gets no past OI. Returns the days
+        added for each stock. Nothing is asked while the store itself is that short: that is the
+        backfill's work. Read-only at the broker, through its rate limiter."""
+        history = await asyncio.to_thread(self.store.digests_before, day)
+        if len(history) < ENOUGH_SESSIONS:
+            return {}
+        recent = recent_trading_days(day, STORED_SESSIONS, BACKFILL_LOOKBACK_DAYS)
+        found: dict[date, dict[str, list[Bar]]] = {}
+        added: dict[str, int] = {}
+        for member in self.members:
+            symbol = member.symbol
+            kept = {digest.day for digest in history if symbol in digest.volumes}
+            if len(kept) >= ENOUGH_SESSIONS:
+                continue
+            missing = [d for d in recent if d not in kept]
+            added[symbol] = 0
+            for i in range(0, len(missing), BACKFILL_DAYS_PER_CALL):
+                group = missing[i : i + BACKFILL_DAYS_PER_CALL]
+                try:
+                    candles = await reader.get_historical_candles(
+                        symbol, "minute", group[0], group[-1]
+                    )
+                except Exception as exc:  # what came before is kept; the next day asks again
+                    logger.warning("screener.added_history_failed", symbol=symbol, error=str(exc))
+                    break
+                for d in group:
+                    rows = bars_from_candles(
+                        [c for c in candles if c.timestamp.astimezone(IST).date() == d], d
+                    )
+                    if rows:
+                        found.setdefault(d, {})[symbol] = rows
+                        added[symbol] += 1
+        for d, bars in found.items():
+            await asyncio.to_thread(self.store.save_added_session, d, bars)
+        if found:
+            await self._read_baselines_again(day, [m for m in self.members if added.get(m.symbol)])
+        if added:
+            logger.info("screener.sessions_added", stocks=added)
+        return added
 
     async def backfill_indices(
         self,
@@ -828,13 +931,8 @@ class MinuteScreener:
         1-minute candles. Read-only at the broker. A five-day group that brings back no index bar
         at all (no history access, a broker outage) stops it, rather than spend the rate budget;
         the next day tries again. Returns the number of days written."""
-        recent: list[date] = []
-        cursor = day - timedelta(days=1)
-        while len(recent) < sessions and cursor >= day - timedelta(days=lookback_days):
-            if is_nse_trading_day(cursor):
-                recent.append(cursor)
-            cursor -= timedelta(days=1)
-        days = sorted(d for d in recent if not self.store.has_index_session(d))
+        recent = recent_trading_days(day, sessions, lookback_days)
+        days = [d for d in recent if not self.store.has_index_session(d)]
         written = 0
         for i in range(0, len(days), BACKFILL_DAYS_PER_CALL):
             group = days[i : i + BACKFILL_DAYS_PER_CALL]
@@ -869,7 +967,7 @@ class MinuteScreener:
     async def prepare_history(self, reader: QuoteReader, day: date, now: datetime) -> None:
         """The day's background set-up: the daily baselines first (scores need them from 09:30),
         then the minutes missed at the start, then the stocks whose baselines did not come, then
-        any missing history."""
+        any missing history: whole days first, then the stocks new to the F&O list."""
         self.minutes_whole = False
         failed = await self.load_daily_baselines(reader, day, now)
         await self.load_missed_minutes(reader, day, now)
@@ -879,6 +977,10 @@ class MinuteScreener:
             await self.backfill_history(reader, day)
         except Exception as exc:  # never stops the board; tried again on the next prepared day
             logger.warning("screener.backfill_aborted", error=str(exc))
+        try:
+            await self.add_missing_sessions(reader, day)
+        except Exception as exc:  # the same
+            logger.warning("screener.added_history_aborted", error=str(exc))
 
     # -- every 5 seconds --
 

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import random
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, time
 from typing import Any
@@ -145,6 +145,13 @@ def full_sessions(
         else:
             short.append({"date": d.isoformat(), "bars": len(s)})
     return full, short
+
+
+def sessions_held(bars: Iterable[Bar], day: date, market: Market, until: time) -> int:
+    """How many past sessions in `bars` could be replayed for a plan on `day` that is out by
+    `until`: `run` refuses a stock with fewer than `MIN_SESSIONS`."""
+    n = market.slot_ending_at(until) + 1
+    return len(full_sessions(split_sessions(bars, market), day, market, n)[0])
 
 
 def build_pool(sessions: Sequence[Session], n: int) -> Pool:

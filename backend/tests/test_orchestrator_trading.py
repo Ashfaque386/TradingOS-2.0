@@ -288,6 +288,31 @@ def test_the_history_is_read_from_kept_sessions_before_the_day(tmp_path):
     assert StoreSource(tmp_path).history(DAY, ["UPCO"], 30)["UPCO"][-1].start.date() < DAY
 
 
+def test_a_later_joined_stocks_history_comes_from_its_own_files(tmp_path):
+    import json
+
+    def keep(folder: str, days: list[date], close: dict[str, float]) -> None:
+        (tmp_path / folder).mkdir()
+        for d in days:
+            rows = {s: [[f"{d}T09:15:00+05:30", c, c, c, c, 1.0]] for s, c in close.items()}
+            (tmp_path / folder / f"{d}.json").write_text(json.dumps({"bars": rows}))
+
+    days = past_days(5)
+    keep("sessions", days[:4], {"UPCO": 1.0})
+    (tmp_path / "sessions" / f"{days[4]}.json").write_text(
+        json.dumps({"bars": {s: [[f"{days[4]}T09:15:00+05:30", 1, 1, 1, 1, 1]]
+                             for s in ("UPCO", "NEWCO")}})
+    )  # fmt: skip
+    keep("added_sessions", days, {"NEWCO": 2.0})
+    got = load_history(tmp_path, DAY, ["UPCO", "NEWCO"])
+    assert [b.close for b in got["UPCO"]] == [1.0] * 5
+    # oldest first, one of each day, and the day's own file wins where it has the stock
+    assert [(b.start.date(), b.close) for b in got["NEWCO"]] == [
+        *((d, 2.0) for d in days[:4]), (days[4], 1.0)
+    ]  # fmt: skip
+    assert [b.start.date() for b in load_history(tmp_path, DAY, ["NEWCO"], 2)["NEWCO"]] == days[3:]
+
+
 def test_a_recorded_store_reads_its_older_history_from_the_other_store(tmp_path):
     """A day the Screener kept early on has few sessions of its own before it; the rest come
     from the validation download beside it, as on a live day (seen 2026-12-15)."""

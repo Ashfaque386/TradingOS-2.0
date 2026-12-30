@@ -389,6 +389,103 @@ def test_a_name_left_out_gives_its_place_to_the_next_most_traded():
     assert choose(source, DAY, at(9, 31), 1, leave_out=everything) == (first, turnover, [])
 
 
+def a_day_with_new_names(*new: str, past: int = 0):
+    """`breakout_day` with names traded more than any of its own that have `past` sessions."""
+    source = breakout_day()
+    quiet = source.today["QUIETCO"]
+    for n, name in enumerate(new, start=2):
+        source.today[name] = [replace(b, volume=b.volume * 10 * n) for b in quiet]
+        kept = sorted({b.start.date() for b in source.past["QUIETCO"]})[-past:] if past else []
+        source.past[name] = [b for b in source.past["QUIETCO"] if b.start.date() in kept]
+    reads: list[list[str]] = []
+    whole = source.history
+
+    def history(day, symbols, sessions):
+        reads.append(list(symbols))
+        return whole(day, symbols, sessions)
+
+    source.history = history  # type: ignore[method-assign]
+    return source, reads
+
+
+async def first_words(db_session_factory, source, *, count: int = 2, playbooks: bool = True):
+    orch = Orchestrator(
+        db_session_factory, source, mode="replay", sessions=recorded_day_sessions(DAY),
+        watch_count=lambda: count, playbooks=lambda: playbooks, record=False,
+    )  # fmt: skip
+    said = await orch.tick(at(9, 31), enabled=True)
+    return orch, next(d for d in said if d.step == "watchlist"), next(
+        d for d in said if d.step == "plan"
+    )  # fmt: skip
+
+
+async def test_a_stock_too_new_for_its_odds_gives_its_place_to_the_next(db_session_factory):
+    """30 Dec 2026: three of the ten watched stocks had just joined the F&O list, and every setup
+    in them was refused for want of 20 past sessions."""
+    source, reads = a_day_with_new_names("NEWCO")
+    orch, chosen, plan = await first_words(db_session_factory, source)
+    assert orch._watch.symbols == ["UPCO", "QUIETCO"]
+    assert (
+        "NEWCO gave up its place: no full past session of it is kept, and its odds need 20."
+        in chosen.reason
+    )
+    assert chosen.details["left_out"].keys() == {"NEWCO"}
+    assert "NEWCO was among the most traded, but has too few past sessions" in plan.reason
+    # each stock's past is read once, and the trader works from what the choice read
+    assert len(reads) == 2 and sorted(reads[0] + reads[1]) == [
+        "BANKNIFTY", "NEWCO", "NIFTY", "QUIETCO", "UPCO"
+    ]  # fmt: skip
+    history = orch.trader.book.history
+    assert set(history) == {"UPCO", "QUIETCO"} and all(history.values())
+
+
+async def test_the_words_count_what_is_kept_and_name_every_new_stock(db_session_factory):
+    source, _ = a_day_with_new_names("NEWCO", "OTHERCO", past=1)
+    orch, chosen, plan = await first_words(db_session_factory, source)
+    assert orch._watch.symbols == ["UPCO", "QUIETCO"]
+    assert "NEWCO gave up its place: only 1 full past session of it is kept" in chosen.reason
+    assert "OTHERCO, NEWCO were among the most traded, but have too few" in plan.reason
+    assert "so the next most traded took their places." in plan.reason
+    source, _ = a_day_with_new_names("NEWCO", past=19)
+    orch, chosen, _ = await first_words(db_session_factory, source)
+    assert "only 19 full past sessions of it are kept" in chosen.reason
+    source, _ = a_day_with_new_names("NEWCO", past=20)
+    orch, chosen, _ = await first_words(db_session_factory, source)
+    assert "NEWCO" in orch._watch.symbols and "gave up" not in chosen.reason
+
+
+async def test_a_single_place_is_not_kept_by_a_new_stock(db_session_factory):
+    source, _ = a_day_with_new_names("NEWCO")
+    orch, _, _ = await first_words(db_session_factory, source, count=1)
+    assert orch._watch.symbols == ["UPCO"]
+
+
+async def test_with_nobodys_history_the_choice_stays_the_most_traded(db_session_factory):
+    source, reads = a_day_with_new_names("NEWCO")
+    source.past = {}
+    orch, chosen, plan = await first_words(db_session_factory, source)
+    assert orch._watch.symbols == ["NEWCO", "UPCO"] and "gave up" not in chosen.reason
+    assert "too few past sessions" not in plan.reason
+    assert len(reads) == 2  # it does not go through every name on the list
+
+
+async def test_no_history_is_read_when_nothing_is_traded_and_a_failure_stops_nothing(
+    db_session_factory, monkeypatch
+):
+    source, reads = a_day_with_new_names("NEWCO")
+    orch, _, _ = await first_words(db_session_factory, source, playbooks=False)
+    assert orch._watch.symbols == ["NEWCO", "UPCO"] and reads == []
+
+    async def unreadable(*args):
+        raise OSError("no such disk")
+
+    from src.orchestrator import loop
+
+    monkeypatch.setattr(loop, "past_sessions", unreadable)
+    orch, chosen, _ = await first_words(db_session_factory, source)
+    assert orch._watch.symbols == ["NEWCO", "UPCO"] and "gave up" not in chosen.reason
+
+
 async def test_the_days_first_words_say_what_was_left_out(db_session_factory, board, monkeypatch):
     source = breakout_day()
     top = choose(source, DAY, at(9, 31), 1)[0][0]

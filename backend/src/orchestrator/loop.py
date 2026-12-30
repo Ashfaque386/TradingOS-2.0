@@ -25,13 +25,14 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.data.session_clock import SessionWindow, sessions_on
+from src.engine.daytrade import timemachine
 from src.engine.daytrade.derivatives import INDICES
-from src.engine.daytrade.market import NSE, Market, clock12
+from src.engine.daytrade.market import NSE, NSE_FLAT_BY, Bar, Market, clock12
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.orchestrator.playbooks import orb_signal, structure_signals
 from src.orchestrator.sources import IST, BarSource
 from src.orchestrator.states import LABELS, DayState, StateAt, phases, state_at
-from src.orchestrator.trading import Limits, Trader
+from src.orchestrator.trading import Limits, Trader, past_sessions
 from src.orchestrator.watch import WatchDay, choose, look, range_end
 
 logger = structlog.get_logger(__name__)
@@ -41,6 +42,7 @@ LOOKAHEAD_DAYS = 14
 # A breakout is traded only when it is seen within this of its bar's close: a Screener started
 # mid-day finds the morning's breakouts in the candles it loads, long after their moment.
 STALE_SIGNAL = timedelta(minutes=2)
+SPARE_NAMES = 10  # how many more names are looked at when some chosen ones lack past sessions
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +181,9 @@ class Orchestrator:
     def _trading_today(self, day: date) -> bool:
         return self.trader.book is not None and self.trader.book.day == day
 
-    async def _start_trading(self, day: date, symbols: Sequence[str]) -> None:
+    async def _start_trading(
+        self, day: date, symbols: Sequence[str], held: dict[str, list[Bar]] | None = None
+    ) -> None:
         from sqlalchemy import select
 
         from src.data.nse_lists import lists_for
@@ -196,7 +200,7 @@ class Orchestrator:
             }
         self.trader.mode, self.trader.run_id = self.mode, self.run_id
         self.trader.start_day(day, lists, lots)
-        await self.trader.load_history(self.source, symbols)
+        await self.trader.load_history(self.source, symbols, held)
         await self.trader.resume()  # a restart mid-day: today's open paper trades, managed again
 
     async def _watch_step(self, now: datetime, st: StateAt) -> list[Decision]:
@@ -220,8 +224,10 @@ class Orchestrator:
                     )  # fmt: skip
                 return out
             dear = await self._too_dear(w.day)
+            short, held = await self._too_new(w.day, now, dear)
+            why_not = {**short, **dear}
             symbols, turnover, missed = choose(
-                self.source, w.day, now, self.watch_count(), self.market, dear
+                self.source, w.day, now, self.watch_count(), self.market, why_not
             )
             missed = [s for s in missed if s not in INDICES]
             if not symbols:
@@ -244,11 +250,12 @@ class Orchestrator:
             symbols = [*stocks, *indices]
             w.symbols, w.turnover, w.chosen = symbols, turnover, True
             if self.playbooks():
-                await self._start_trading(w.day, symbols)
-            plan = await self._plan(now, st, stocks, indices)
+                await self._start_trading(w.day, symbols, held)
+            new = [s for s in missed if s in short]
+            plan = await self._plan(now, st, stocks, indices, new)
             also = f" And the indices {' and '.join(indices)}." if indices else ""
             for symbol in missed:
-                why = dear[symbol]
+                why = why_not[symbol]
                 also += f" {symbol} gave up its place: {why[:1].lower()}{why[1:]}."
             out.append(
                 Decision(
@@ -257,7 +264,7 @@ class Orchestrator:
                     f"{', '.join(stocks)}.{also}",
                     agent="screener-agent",
                     details={"symbols": symbols, "turnover": turnover, "source": self.source.name,
-                             "left_out": {s: dear[s] for s in missed}},
+                             "left_out": {s: why_not[s] for s in missed}},
                 )
             )  # fmt: skip
             out.append(plan)
@@ -362,6 +369,50 @@ class Orchestrator:
             logger.exception("orchestrator.fit_unavailable")
             return {}
 
+    async def _too_new(
+        self, day: date, now: datetime, dear: dict[str, str]
+    ) -> tuple[dict[str, str], dict[str, list[Bar]]]:
+        """The most traded names with too few past sessions for their odds, with why: a stock new to
+        the F&O list took a place all day and every setup in it was refused (three of the ten, 30
+        Dec 2026). And the past sessions read to find out, for the trader: they are read once.
+
+        Only the names about to be chosen are read, then the next `SPARE_NAMES` each time some fall
+        short. When two readings find nobody with enough, it is the store that is short (a new
+        install), not the stocks: the choice stays as it was, and each setup says why."""
+        if not self.playbooks():
+            return {}, {}
+        count = self.watch_count()
+        short: dict[str, str] = {}
+        held: dict[str, list[Bar]] = {}
+        in_vain = 0
+        try:
+            while True:
+                out = {**short, **dear}
+                picked = choose(self.source, day, now, count, self.market, out)[0]
+                if all(s in held for s in picked):
+                    return short, held
+                more = choose(self.source, day, now, count + SPARE_NAMES, self.market, out)[0]
+                ask = [s for s in (more if held else picked) if s not in held]
+                read = await past_sessions(self.source, day, [*ask, *INDICES] if not held else ask)
+                held |= {s: read.get(s, []) for s in ask} | read
+                sessions = {
+                    s: timemachine.sessions_held(held[s], day, self.market, NSE_FLAT_BY)
+                    for s in ask
+                }
+                new = {s: n for s, n in sessions.items() if n < timemachine.MIN_SESSIONS}
+                in_vain += len(new) == len(ask)
+                if in_vain == 2:
+                    return {}, held
+                for symbol, n in new.items():
+                    kept = f"Only {n} full past session{'' if n == 1 else 's'}"
+                    short[symbol] = (
+                        f"{kept if n else 'No full past session'} of it {'is' if n < 2 else 'are'} "
+                        f"kept, and its odds need {timemachine.MIN_SESSIONS}"
+                    )
+        except Exception:  # noqa: BLE001 - every setup is judged on its own history anyway
+            logger.exception("orchestrator.history_check_unavailable")
+            return {}, {}
+
     async def _index_plans(self, day: date) -> dict[str, str]:
         """What the setups of an index whose future is too big are traded with, in words."""
         if not self.playbooks():
@@ -379,9 +430,15 @@ class Orchestrator:
             return {}
 
     async def _plan(
-        self, now: datetime, st: StateAt, stocks: Sequence[str], indices: Sequence[str]
+        self,
+        now: datetime,
+        st: StateAt,
+        stocks: Sequence[str],
+        indices: Sequence[str],
+        new: Sequence[str] = (),
     ) -> Decision:
-        """The day's plan, in words, when the stocks are chosen: the `plan` alert's text."""
+        """The day's plan, in words, when the stocks are chosen: the `plan` alert's text. `new`:
+        the stocks that gave up their place for want of past sessions."""
         from src.data.nse_lists import lists_for
 
         watched = [*stocks, *indices]
@@ -415,6 +472,13 @@ class Orchestrator:
                 notes.append(f"NSE's {which} for today could not be read.")
             elif hit := sorted(set(watched) & names):
                 notes.append(f"{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} {words}.")
+        if new:
+            one = len(new) == 1
+            notes.append(
+                f"{', '.join(new)} {'was' if one else 'were'} among the most traded, but "
+                f"{'has' if one else 'have'} too few past sessions for the odds, so the next most "
+                f"traded {'took its place' if one else 'took their places'}."
+            )
         dear = await self._too_dear(now.date())
         instead = await self._index_plans(now.date())
         for symbol in indices:
@@ -494,8 +558,6 @@ class Orchestrator:
 
     def _flat_by_reminder(self, now: datetime, st: StateAt) -> list[Decision]:
         """Five minutes before the flat-by time, the trades it will close (once a day)."""
-        from src.engine.daytrade.market import NSE_FLAT_BY
-
         open_now = self.trader.open_symbols()
         due = datetime.combine(now.date(), NSE_FLAT_BY) - timedelta(minutes=5)
         if not open_now or now < due or self._flat_by_said == now.date():

@@ -309,6 +309,17 @@ def daily_closes(bars: Sequence[Bar]) -> list[float]:
     return [last[d] for d in sorted(last)]
 
 
+async def past_sessions(source: Any, day: date, symbols: Sequence[str]) -> dict[str, list[Bar]]:
+    """Each symbol's five-minute bars in the sessions before `day`: what its odds are worked out
+    on. Read off the event loop: the session files are large."""
+
+    def read() -> dict[str, list[Bar]]:
+        raw = source.history(day, list(symbols), HISTORY_SESSIONS)
+        return {s: aggregate(bars, NSE) for s, bars in raw.items()}
+
+    return await asyncio.to_thread(read)
+
+
 class Trader:
     def __init__(
         self,
@@ -358,13 +369,16 @@ class Trader:
         self.book = Book(day=day, lists=lists, lots=dict(lots or {}))
         self._history_tried = {}
 
-    async def load_history(self, source: Any, symbols: Sequence[str]) -> None:
+    async def load_history(
+        self, source: Any, symbols: Sequence[str], held: Mapping[str, list[Bar]] | None = None
+    ) -> None:
+        """The past sessions of `symbols`. `held`: those read when the stocks were chosen."""
         assert self.book is not None
         self._history_source = source
-        raw = await asyncio.to_thread(
-            source.history, self.book.day, list(symbols), HISTORY_SESSIONS
-        )
-        self.book.history = {s: aggregate(bars, NSE) for s, bars in raw.items()}
+        history = {s: held[s] for s in symbols if s in held} if held else {}
+        if missing := [s for s in symbols if s not in history]:
+            history |= await past_sessions(source, self.book.day, missing)
+        self.book.history = history
 
     def use_history(self, history: Mapping[str, list[Bar]]) -> None:
         """The same, already read: a study plays one day many times, and reading a day's 30 past

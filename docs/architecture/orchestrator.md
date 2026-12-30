@@ -118,6 +118,13 @@ the underlying's, and the instrument is valued off the underlying's price
   to the next most traded one, and the plan says which. On 24 December 2026, with ₹2,500 a trade and
   ₹50,000 a position: no future fits (one NIFTY lot is worth ₹16,45,137), and 116 of 220 names have an
   option trade that does, NIFTY's one strike wide.
+- **A stock new to the F&O list.** The odds need 20 full past sessions of a stock. NSE adds stocks to the
+  list now and then, and the Screener keeps only what was on it each day, so on the first morning it
+  downloads a new stock's last 25 sessions into `added_sessions/` beside its own (about 12 seconds for
+  seven stocks, before 09:20). A stock that still has fewer than 20 when the day's stocks are chosen
+  gives its place to the next most traded one, and the plan names it. With nobody's history kept (a new
+  install) the choice stays the most traded. On 30 December 2026, before this, three of the ten watched
+  stocks had joined that day and all six of their setups were refused for want of history.
 - **Expiries** (NSE, from 1 September 2025): Tuesdays, a holiday moving one back; stocks and
   BANKNIFTY monthly, NIFTY weekly too. Never a position on its own expiry day.
 - **Indices:** NIFTY and BANKNIFTY setups need futures or options; in cash they are noted, not

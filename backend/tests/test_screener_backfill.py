@@ -326,3 +326,77 @@ async def test_the_backfill_through_kite_stays_within_its_history_rate(tmp_path)
     assert len(times) <= len(SYMBOLS) * (3 + groups)
     most = max(sum(1 for t in times if start <= t < start + 1.0) for start in times)
     assert most <= 3  # Kite's historical-data limit: 3 a second
+
+
+# ---------------------------------------------------------------- a stock new to the F&O list
+
+
+def with_new_stocks(tmp_path, *new: str) -> MinuteScreener:
+    s = MinuteScreener(ScreenerStore(tmp_path))
+    s.start_day(DAY, [Member(sym, "Autos", ()) for sym in (*SYMBOLS, *new)])
+    return s
+
+
+def minute_calls(reader: HistoryReader) -> set[str]:
+    return {c[0] for c in reader.calls if c[1] == "minute"}
+
+
+async def test_a_stock_new_to_the_list_gets_its_own_past_sessions(tmp_path):
+    """30 Dec 2026: CUPID, GROWW and WOCKPHARMA joined the F&O list. Every past day had a session
+    file, so nothing was downloaded for them, and they had no odds for a month."""
+    await screener(tmp_path).backfill_history(HistoryReader(far_listed=None), DAY)
+    before = {p.name: p.read_bytes() for p in (tmp_path / "sessions").iterdir()}
+
+    s = with_new_stocks(tmp_path, "NEWCO")
+    assert s.symbols["NEWCO"].baselines.volume_curve == ()
+    reader = HistoryReader(far_listed=None)
+    assert await s.backfill_history(reader, DAY) == 0  # no day is missing
+    assert await s.add_missing_sessions(reader, DAY) == {"NEWCO": sm.STORED_SESSIONS}
+    assert minute_calls(reader) == {"NEWCO"}  # the others have enough: nothing is asked for them
+    assert len(s.symbols["NEWCO"].baselines.volume_curve) == 375
+    assert s.symbols["NEWCO"].baselines.oi_median_abs_change is None  # it had no future then
+
+    # what the Screener kept of those days is untouched; the new stock's are in files of their own
+    assert {p.name: p.read_bytes() for p in (tmp_path / "sessions").iterdir()} == before
+    added = json.loads((tmp_path / "added_sessions" / f"{EXPECTED[0]}.json").read_text())
+    assert set(added["bars"]) == {"NEWCO"} and len(added["bars"]["NEWCO"]) == 375
+
+    # the next day asks for nothing again, and another new stock joins it in the same files
+    again = with_new_stocks(tmp_path, "NEWCO", "LATER")
+    assert len(again.symbols["NEWCO"].baselines.volume_curve) == 375
+    reader = HistoryReader(far_listed=None)
+    assert set(await again.add_missing_sessions(reader, DAY)) == {"LATER"}
+    assert minute_calls(reader) == {"LATER"}
+    added = json.loads((tmp_path / "added_sessions" / f"{EXPECTED[0]}.json").read_text())
+    assert set(added["bars"]) == {"NEWCO", "LATER"}
+
+
+async def test_a_new_stock_without_history_stops_nobody_and_is_asked_again(tmp_path):
+    await screener(tmp_path).backfill_history(HistoryReader(far_listed=None), DAY)
+    s = with_new_stocks(tmp_path, "BADCO", "NEWCO")
+    failing = HistoryReader(far_listed=None, fail=frozenset({"BADCO"}))
+    assert await s.add_missing_sessions(failing, DAY) == {"BADCO": 0, "NEWCO": sm.STORED_SESSIONS}
+    assert len([c for c in failing.calls if c[0] == "BADCO"]) == 1  # one refusal is enough
+    again = HistoryReader(far_listed=None)
+    assert await s.add_missing_sessions(again, DAY) == {"BADCO": sm.STORED_SESSIONS}
+
+
+async def test_an_empty_store_is_the_backfills_work_not_every_stocks(tmp_path):
+    s = with_new_stocks(tmp_path)
+    reader = HistoryReader(far_listed=None)
+    assert await s.add_missing_sessions(reader, DAY) == {} and reader.calls == []
+
+
+async def test_the_days_set_up_fetches_a_new_stocks_history(tmp_path, monkeypatch):
+    await screener(tmp_path).backfill_history(HistoryReader(far_listed=None), DAY)
+    s = with_new_stocks(tmp_path, "NEWCO")
+    now = datetime.combine(DAY, time(9, 0), IST)
+    await s.prepare_history(HistoryReader(far_listed=None), DAY, now)
+    assert len(s.symbols["NEWCO"].baselines.volume_curve) == 375
+
+    async def broken(reader, day):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(s, "add_missing_sessions", broken)
+    await s.prepare_history(HistoryReader(far_listed=None), DAY, now)  # never stops the board
+    assert s.status.baselines_ready

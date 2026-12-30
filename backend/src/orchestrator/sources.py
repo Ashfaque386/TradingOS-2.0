@@ -47,13 +47,13 @@ def load_history(
     """The one-minute bars of `symbols` in the last `sessions` kept sessions before `day`, oldest
     first: the Time Machine's pool. Each session file holds every stock (and each index file both
     indices), so a file is read once for all of them. Several stores: a day kept in more than
-    one is read from the first."""
-    wanted = set(symbols)
-    out: dict[str, list[Bar]] = {s: [] for s in symbols}
+    one is read from the first. A stock that joined the F&O list later has its earlier days in
+    files of their own (`added_sessions`), read where the session's file does not have it."""
+    kept: dict[str, dict[date, list[Bar]]] = {s: {} for s in symbols}
     roots = [root] if isinstance(root, Path) else list(root)
-    if not wanted:
-        return out
-    for sub in ("sessions", "index_sessions"):
+    if not kept:
+        return {}
+    for sub in ("sessions", "added_sessions", "index_sessions"):
         found: dict[date, Path] = {}
         for base in roots:
             folder = base / sub
@@ -69,9 +69,9 @@ def load_history(
         for d in sorted(found)[-sessions:]:
             payload: dict[str, Any] = json.loads(found[d].read_text("utf-8"))
             for symbol, rows in (payload.get("bars") or {}).items():
-                if symbol in wanted:
-                    out[symbol].extend(_rows(rows))
-    return out
+                if symbol in kept and rows and d not in kept[symbol]:
+                    kept[symbol][d] = _rows(rows)
+    return {s: [b for d in sorted(days)[-sessions:] for b in days[d]] for s, days in kept.items()}
 
 
 def _rows(rows: Sequence[Sequence[Any]]) -> list[Bar]:

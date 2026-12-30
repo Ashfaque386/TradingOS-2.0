@@ -194,9 +194,14 @@ class SetupCollector(Trader):
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         super().__init__(session_factory, mode="replay", run_id=None, persist=False)
         self.found: list[Signal] = []
+        self.held: dict[str, list[Bar]] = {}
 
-    async def load_history(self, source: Any, symbols: Sequence[str]) -> None:
-        return None
+    async def load_history(
+        self, source: Any, symbols: Sequence[str], held: Mapping[str, list[Bar]] | None = None
+    ) -> None:
+        """Nothing is read here; what the choice of stocks read is kept for the day's trades."""
+        if held and all(s in held for s in symbols):
+            self.held = {s: held[s] for s in symbols}
 
     async def resume(self) -> int:
         return 0
@@ -237,7 +242,8 @@ async def collect(
         await orch.tick(now, enabled=True)
         await asyncio.sleep(0)  # the app's other work goes on during a study
         now += timedelta(minutes=1)
-    return DaySetups(day, list(orch.status.get("watching") or []), collector.found)
+    watched = list(orch.status.get("watching") or [])
+    return DaySetups(day, watched, collector.found, collector.held)
 
 
 async def simulate(
