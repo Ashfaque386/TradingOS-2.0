@@ -241,6 +241,24 @@ def test_the_client_loggers_stay_quiet_even_when_the_app_logs_at_debug():
         assert logging.getLogger(name).level == logging.WARNING
 
 
+def test_setting_up_logging_again_reaches_the_loggers_already_in_use():
+    """A logger keeps the processors it was first used with. A new list at each set-up left it on
+    the old one, so a test that reads the log failed whenever one that sets it up ran first in the
+    same worker (the nightly of 30 Dec 2026)."""
+    import structlog
+    from structlog.testing import capture_logs
+
+    from src.observability.logging import configure_logging
+
+    configure_logging()
+    logger = structlog.get_logger("in-use")
+    logger.info("first.used")
+    configure_logging()
+    with capture_logs() as logs:
+        logger.info("seen")
+    assert [e["event"] for e in logs] == ["seen"]
+
+
 def test_a_warning_from_the_client_still_gets_through():
     from src.observability.log_redaction import quiet_http_client_request_log
 
