@@ -420,7 +420,7 @@ def _live_order(t: object) -> LiveOrderResponse:
         autonomous=t.autonomous, words=t.words, plan=t.plan, created_at=t.created_at.isoformat(),
         expires_at=iso(t.expires_at), decided_by=t.decided_by, decided_at=iso(t.decided_at),
         broker_name=t.broker_name, broker_order_id=t.broker_order_id, quote_price=t.quote_price,
-        fill_price=t.fill_price, reason=t.reason,
+        fill_price=t.fill_price, filled_quantity=t.filled_quantity, reason=t.reason,
     )  # fmt: skip
 
 
@@ -503,6 +503,7 @@ async def go_live_readiness(
         }
     )  # fmt: skip
     body["live_allowed"] = not await go_live.live_refused(db)
+    body["capital_set"] = bool(get_settings().live_starting_capital)
     body["second_person"] = get_settings().second_person == "on"
     return body
 

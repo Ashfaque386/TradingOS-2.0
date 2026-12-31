@@ -208,13 +208,19 @@ async def test_live_mode_needs_the_gate_and_another_persons_sign_off(
     today = datetime.now(go_live.IST).date()
     await _record(db_session_factory, first=today - timedelta(days=30), before=today)
     monkeypatch.setattr(go_live, "datetime", _Clock)  # the record's "today"
+    monkeypatch.setattr(get_settings(), "live_starting_capital", None)
+    poor = await client.post("/api/v1/orchestrator/go-live/sign-off", headers=admin)
+    assert poor.status_code == 409 and "live starting capital" in poor.json()["detail"]
+    state = (await client.get("/api/v1/orchestrator/go-live", headers=risk)).json()
+    assert state["eligible"] and state["capital_set"] is False
+    monkeypatch.setattr(get_settings(), "live_starting_capital", 500_000.0)
     asked = await client.post("/api/v1/orchestrator/go-live/sign-off", headers=admin)
     assert asked.status_code == 201, asked.text
     assert (
         await client.post("/api/v1/orchestrator/go-live/sign-off", headers=admin)
     ).status_code == 409
     state = (await client.get("/api/v1/orchestrator/go-live", headers=risk)).json()
-    assert state["eligible"] and state["sign_off"]["status"] == "pending"
+    assert state["eligible"] and state["sign_off"]["status"] == "pending" and state["capital_set"]
     assert not state["live_allowed"]
     still = await client.put(put, json={"value": "live"}, headers=admin)
     assert "waiting for an administrator or a risk manager" in still.json()["detail"]
@@ -240,6 +246,10 @@ async def test_live_mode_needs_the_gate_and_another_persons_sign_off(
         f"/api/v1/approvals/{asked.json()['id']}/decide", json={"approve": True}, headers=risk
     )
     assert ok.status_code == 200
+    monkeypatch.setattr(get_settings(), "live_starting_capital", None)
+    refused = await client.put(put, json={"value": "live"}, headers=admin)
+    assert refused.status_code == 409 and "live starting capital" in refused.json()["detail"]
+    monkeypatch.setattr(get_settings(), "live_starting_capital", 500_000.0)
     went = await client.put(put, json={"value": "live"}, headers=admin)
     assert went.status_code == 200 and get_settings().orchestrator_mode == "live"
     async with db_session_factory() as db:

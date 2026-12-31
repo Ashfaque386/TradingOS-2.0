@@ -111,7 +111,7 @@ as really: leave it alone during a live session unless you mean it (Part 6).
 
 ## Part 5: before real money
 
-**System > Go live** has both lists.
+**System > Go live** has all three lists.
 
 **The desk's own record** has to pass, on real prices: 30 closed paper trades, 21 days since the first, a win rate within 20
 points of the latest research study's, and ten clean dry-run days in a row. For a dry run set "Trade on" to **Dry run**: each
@@ -122,6 +122,10 @@ the sign-off and a different one approves it. It is good for seven days.
 both brokers signed in today, a backup from the last day and a copy off this machine, the log archive, the holidays, the kill
 switches, an alert that really arrived, and that live orders wait for your yes. Each line says where to put it
 right.
+
+**Only you can do these**, the third list on that page, is what no program can do for you: register a fixed internet
+address with your broker (Zerodha and Upstox take an app's orders from no other), set the live starting capital (going live is refused
+without it), and sign in to the broker before 09:15 each trading day.
 
 **Practise a restore** on real data; a backup nobody has restored is a hope:
 
@@ -142,11 +146,16 @@ The restore to a moment has [its own drill](pitr-restore.md).
    worst case is an amount you can shrug at.
 3. Set "Trade on" to **Live** before the open. A change during a session takes effect in the next one.
 4. Live trades stocks only, bought and sold the same day. Futures and options stay on paper.
-5. Watch the first entry in the broker's own app as well: the price, the quantity, and that the exit goes out.
-   A stop or an exit never waits for a person.
+5. Watch the first entry in the broker's own app as well: the price, the quantity, and that its stop appears there as
+   an order (SL-M) within seconds. An alert says "Live stop at the broker"; one that says "Live stop not at the broker"
+   means the app is watching the stop itself, and needs to stay running. A stop or an exit never waits for a person.
+   Do not cancel that stop, or close the trade in the broker's app, while the desk is trading it. The desk asks the
+   broker what it holds before it sells, so it will not sell twice, but the stop order stays there until the desk's own
+   exit is due.
 6. **To stop:** set "Trade on" back to Paper for the next session. If orders must stop now, trip the live kill switch by
    hand (Settings > Risk limits > **Practise on live**, with an equity far below the peak) and close what is open in the
-   broker's own app: a tripped switch holds the app's exits as well as its entries.
+   broker's own app, together with each stop order still waiting there: a tripped switch holds the app's exits as well as
+   its entries, and a stop left behind could open a new position.
 
 ## Record
 

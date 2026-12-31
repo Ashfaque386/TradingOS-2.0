@@ -2038,6 +2038,8 @@ class LiveOrderResponse(BaseModel):
     broker_order_id: str | None
     quote_price: float | None
     fill_price: float | None
+    # how many of `quantity` filled, once it has ended (null before, and on older tickets)
+    filled_quantity: int | None
     reason: str | None
 
 

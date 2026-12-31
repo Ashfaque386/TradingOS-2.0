@@ -165,6 +165,10 @@ class Orchestrator:
             if st.state in (DayState.OPEN, DayState.WIND_DOWN) and minute != self._watched_minute:
                 self._watched_minute = minute
                 out += await self._watch_step(now, st)
+            elif st.state in (DayState.OPEN, DayState.WIND_DOWN) and self._trading_today(
+                now.date()
+            ):
+                out += await self.trader.settle(now, st)  # live: the broker's answers, in seconds
             if st.state == DayState.POST and self._summarised != now.date():
                 self._summarised = now.date()
                 if self._trading_today(now.date()):

@@ -5,10 +5,10 @@ import { ErrorNotice } from '@/components/ui/error-notice'
 import { Empty } from '@/components/ui/panel'
 import { type LiveOrder, approveLiveOrder, declineLiveOrder } from '@/lib/api'
 import { messageOf } from '@/lib/errors'
-import { countdown, ordered, outcome, secondsLeft, wordsMatch } from '@/lib/live-orders'
+import { countdown, ordered, outcome, secondsLeft, whatFor, wordsMatch } from '@/lib/live-orders'
 
 // Live mode's orders (Phase 7). A live entry waits here for a yes that names it: its exact words,
-// typed. Its exits go with that yes, at once. Below, what happened to the day's other tickets.
+// typed. Its stop and its exits go with that yes, at once. Below, what happened to the day's other tickets.
 export function LiveOrders({
   orders,
   mayDecide,
@@ -41,7 +41,7 @@ export function LiveOrders({
         <ul className="live-done" aria-label="Today's other live orders">
           {done.map((o) => (
             <li key={o.id} data-status={o.status}>
-              <span className="live-done-what">{o.kind === 'exit' ? 'Exit: ' : ''}{o.side === 'buy' ? 'Buy' : 'Sell'} {o.quantity} {o.symbol}</span>
+              <span className="live-done-what">{whatFor(o)}</span>
               <span className="live-done-how">{outcome(o)}</span>
             </li>
           ))}

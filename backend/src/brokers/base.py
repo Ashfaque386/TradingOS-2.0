@@ -38,6 +38,15 @@ class OrderSide(StrEnum):
 class OrderType(StrEnum):
     MARKET = "market"
     LIMIT = "limit"
+    # Rests at the broker and becomes a market order once the price reaches its trigger: a stop.
+    STOP_MARKET = "stop_market"
+
+
+# How far from the last price a market order may fill ("market protection"): -1 lets the broker
+# choose. Both brokers' order documentation has it on market and stop-market orders (read
+# 2027-01-01). It makes the order a limit order at that distance, so one can stay open or fill in
+# part (src.orchestrator.live settles both).
+MARKET_PROTECTION_AUTOMATIC = -1
 
 
 class BrokerRequestError(Exception):
@@ -194,6 +203,29 @@ class OrderRequest:
     # layer standardizes the *operation set*, not every broker's product
     # taxonomy.
     product: str = "MIS"
+    # A stop order's price: it is sent on once the market trades there.
+    trigger_price: float | None = None
+    # The caller's own mark, shown again in the broker's order book: how an order whose answer was
+    # lost is found. Letters and digits, 20 at most (Kite's limit, the shorter of the two).
+    tag: str | None = None
+
+
+def order_price(order: OrderRequest) -> float | None:
+    """A limit order's price; None for one that has none."""
+    if order.order_type != OrderType.LIMIT:
+        return None
+    if order.price is None:
+        raise ValueError("a limit order requires a price")
+    return order.price
+
+
+def order_trigger(order: OrderRequest) -> float | None:
+    """A stop order's trigger; None for one that has none."""
+    if order.order_type != OrderType.STOP_MARKET:
+        return None
+    if order.trigger_price is None:
+        raise ValueError("a stop order requires a trigger price")
+    return order.trigger_price
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +243,9 @@ class BrokerOrder:
     quantity: int
     status: str
     average_price: float | None
+    filled_quantity: int = 0
+    tag: str | None = None
+    message: str | None = None  # the broker's own words, e.g. why it rejected the order
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,9 +258,10 @@ class MarginInfo:
 @dataclass(frozen=True, slots=True)
 class BrokerPosition:
     symbol: str
-    quantity: int
+    quantity: int  # sold short: below zero; closed today: 0
     average_price: float
     pnl: float
+    product: str | None = None  # "MIS" or "CNC", whatever the broker calls them
 
 
 # Symbols per quote request: well under both brokers' documented caps (500), so URLs stay short.
@@ -600,6 +636,11 @@ class BrokerAdapter(Protocol):
         self, symbol: str, interval: CandleInterval, start: date, end: date
     ) -> list[Candle]: ...
     async def has_instrument(self, symbol: str) -> bool: ...
+    async def price_step(self, symbol: str) -> float:
+        """The smallest step this NSE share's price moves in, in rupees (its tick size), from the
+        broker's own list: an order's price or trigger off the step is rejected."""
+        ...
+
     async def search_symbols(self, query: str, limit: int = 10) -> list[SymbolHit]:
         """Listed cash equities and indices whose name matches `query`, best first."""
         ...

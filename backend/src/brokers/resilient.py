@@ -96,6 +96,9 @@ class ResilientBrokerAdapter:
     async def cancel_order(self, broker_order_id: str) -> BrokerOrderResult:
         return await self._breaker.call(lambda: self._adapter.cancel_order(broker_order_id))
 
+    async def price_step(self, symbol: str) -> float:
+        return await self._breaker.call(lambda: self._adapter.price_step(symbol))
+
     async def get_order_book(self) -> list[BrokerOrder]:
         return await self._breaker.call(self._adapter.get_order_book)
 

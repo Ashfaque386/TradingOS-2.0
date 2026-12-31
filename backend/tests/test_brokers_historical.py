@@ -139,6 +139,17 @@ DAY_CANDLES = [
 ]
 
 
+async def test_a_shares_price_step_is_the_one_kite_lists_for_it():
+    kite = _Kite()
+    adapter = _kite(kite)
+    assert await adapter.price_step("INFY") == 0.05
+    assert await adapter.price_step(" infy ") == 0.05
+    for not_a_share in ("NIFTY 50", "ONLYBE", "NOPE"):  # no step is ever guessed
+        with pytest.raises(InstrumentNotFoundError):
+            await adapter.price_step(not_a_share)
+    assert len(kite.requests) == 1  # one list for all of them
+
+
 async def test_kite_daily_history_is_requested_by_token_and_parsed_oldest_first():
     handler = _Kite({"408065": list(reversed(DAY_CANDLES))})  # even if the API order flipped
 

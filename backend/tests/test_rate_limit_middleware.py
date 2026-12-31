@@ -5,8 +5,11 @@ blanket API rate limiting. Uses the real app + real Redis, with
 for every other test in this suite).
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from src.core import rate_limit
 from src.core.rate_limit import fixed_window_increment
 from src.main import app
 
@@ -19,7 +22,9 @@ async def _clear_ratelimit_keys(redis_client):
 
 
 @pytest.fixture
-def _low_limit():
+def _low_limit(monkeypatch):
+    # The limit is counted by the clock's minute: held still, a slow run cannot cross into the next.
+    monkeypatch.setattr(rate_limit, "time", SimpleNamespace(time=lambda: 1_800_000_000.0))
     app.state.rate_limit_per_minute = 3
     yield 3
     app.state.rate_limit_per_minute = 10**9

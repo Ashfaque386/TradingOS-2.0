@@ -50,8 +50,9 @@ test('Back up now makes a real, checked backup and the page shows it', async ({ 
   await expect(rows.first()).toContainText('Protected')
   await expect(rows.first().getByRole('button')).toHaveCount(0)
 
-  // On disk: the dump and its manifest, and nothing half-written left behind.
-  const files = fs.readdirSync(BACKUPS_DIR).sort()
+  // On disk: the dump and its manifest, and nothing half-written left behind. (The agents' memory has
+  // a folder of its own beside them, when it runs.)
+  const files = fs.readdirSync(BACKUPS_DIR).filter((name) => name !== 'qdrant').sort()
   expect(files).toHaveLength(2)
   expect(files[0]).toMatch(/^postgres-\d{8}T\d{6}Z\.dump$/)
   expect(files[1]).toMatch(/^postgres-\d{8}T\d{6}Z\.manifest\.json$/)

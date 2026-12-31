@@ -36,6 +36,7 @@ from typing import Any, cast
 import httpx
 
 from src.brokers.base import (
+    MARKET_PROTECTION_AUTOMATIC,
     QUOTE_BATCH_SIZE,
     SEARCHABLE_INDICES,
     BrokerCredentials,
@@ -56,6 +57,8 @@ from src.brokers.base import (
     SymbolHit,
     broker_request_error,
     broker_unreachable,
+    order_price,
+    order_trigger,
     parse_candle,
     quote_batch_size,
     quote_from_row,
@@ -71,10 +74,21 @@ from src.engine.paper_trading.market_hours import IST, session_is_complete
 from src.engine.risk.circuit_breaker import BrokerServerError
 
 PRODUCTION_BASE_URL = "https://api.upstox.com/v2"
+# Placing, changing and cancelling have their own address; the order book is read at the one above.
+PRODUCTION_ORDER_BASE_URL = "https://api-hft.upstox.com/v2"
 # Upstox serves 1-minute history a month at a time; the adapter asks one day per call.
 MAX_MINUTE_HISTORY_DAYS = 31
 SANDBOX_BASE_URL = "https://api-sandbox.upstox.com/v2"
 DEFAULT_TIMEOUT_SECONDS = 10.0
+# Our order types -> Upstox's.
+_UPSTOX_ORDER_TYPES = {
+    OrderType.MARKET: "MARKET",
+    OrderType.LIMIT: "LIMIT",
+    OrderType.STOP_MARKET: "SL-M",
+}
+# The app says a product the way Kite does; Upstox knows intraday as I and delivery as D.
+_UPSTOX_PRODUCTS = {"MIS": "I", "CNC": "D"}
+_PRODUCTS_FROM_UPSTOX = {theirs: ours for ours, theirs in _UPSTOX_PRODUCTS.items()}
 
 
 class UpstoxAdapter:
@@ -98,6 +112,7 @@ class UpstoxAdapter:
         self._instruments = instruments or get_instruments()
         self._credentials = credentials
         self._base_url = SANDBOX_BASE_URL if sandbox else PRODUCTION_BASE_URL
+        self._order_base_url = SANDBOX_BASE_URL if sandbox else PRODUCTION_ORDER_BASE_URL
         self.pointed_at_sandbox = sandbox
         self._transport = transport
         self._timeout = timeout
@@ -110,9 +125,10 @@ class UpstoxAdapter:
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         await wait_for_budget("upstox", method, path)
+        base_url = self._base_url if method == "GET" else self._order_base_url
         try:
             async with httpx.AsyncClient(
-                base_url=self._base_url, transport=self._transport, timeout=self._timeout
+                base_url=base_url, transport=self._transport, timeout=self._timeout
             ) as client:
                 resp = await client.request(method, path, headers=self._headers(), **kwargs)
         except httpx.TransportError as exc:
@@ -127,23 +143,23 @@ class UpstoxAdapter:
         return cast(dict[str, Any], resp.json())
 
     def build_order_payload(self, order: OrderRequest) -> dict[str, Any]:
+        price = order_price(order)
         payload: dict[str, Any] = {
             "instrument_token": order.symbol,
             "quantity": order.quantity,
-            "product": order.product,
+            "product": _UPSTOX_PRODUCTS.get(order.product, order.product),
             "validity": "DAY",
-            "order_type": "MARKET" if order.order_type == OrderType.MARKET else "LIMIT",
+            "order_type": _UPSTOX_ORDER_TYPES[order.order_type],
             "transaction_type": "BUY" if order.side == OrderSide.BUY else "SELL",
             "disclosed_quantity": 0,
-            "trigger_price": 0,
+            "trigger_price": order_trigger(order) or 0,
             "is_amo": False,
+            "price": price or 0,
         }
-        if order.order_type == OrderType.LIMIT:
-            if order.price is None:
-                raise ValueError("a limit order requires a price")
-            payload["price"] = order.price
-        else:
-            payload["price"] = 0
+        if price is None:
+            payload["market_protection"] = MARKET_PROTECTION_AUTOMATIC
+        if order.tag:
+            payload["tag"] = order.tag
         return payload
 
     async def prepare_order_payload(self, order: OrderRequest) -> dict[str, Any]:
@@ -187,6 +203,9 @@ class UpstoxAdapter:
                     quantity=int(row.get("quantity", 0)),
                     status=row.get("status", ""),
                     average_price=row.get("average_price"),
+                    filled_quantity=int(row.get("filled_quantity") or 0),
+                    tag=row.get("tag"),
+                    message=row.get("status_message"),
                 )
             )
         return orders
@@ -208,8 +227,9 @@ class UpstoxAdapter:
                 BrokerPosition(
                     symbol=row.get("trading_symbol", ""),
                     quantity=int(row.get("quantity", 0)),
-                    average_price=float(row.get("average_price", 0.0)),
-                    pnl=float(row.get("pnl", 0.0)),
+                    average_price=float(row.get("average_price") or 0.0),
+                    pnl=float(row.get("pnl") or 0.0),
+                    product=_PRODUCTS_FROM_UPSTOX.get(row.get("product"), row.get("product")),
                 )
             )
         return positions
@@ -290,6 +310,9 @@ class UpstoxAdapter:
         except UpstoxInstrumentNotFoundError:
             return False
         return True
+
+    async def price_step(self, symbol: str) -> float:
+        return await self._instruments.price_step(symbol)
 
     async def search_symbols(self, query: str, limit: int = 10) -> list[SymbolHit]:
         equities, indices = await self._instruments.listed_names()

@@ -19,14 +19,16 @@ TICKET_STATUSES = (
     "expired",
     "declined",  # a person said no
     "dry_run",  # a dry run: every check passed; never sent
+    "unknown",  # sent, or being sent, with no answer: looked for in the broker's order book
 )
 
 
 class OrchestratorLiveOrder(Base):
     """One live order the orchestrator wants (src.orchestrator.live, Phase 7): a ticket. An entry
-    waits for a person's yes that names it, unless the live autonomy switch is on; an exit carries
-    the yes its entry was given. Only the order the risk checks passed can be sent: the ticket keeps
-    that order's fingerprint and the words that approve it."""
+    waits for a person's yes that names it, unless the live autonomy switch is on; an exit and a
+    stop (which rests at the broker from the moment the entry fills) carry the yes it was given.
+    Only the order the risk checks passed can be sent: the ticket keeps that order's fingerprint and
+    the words that approve it."""
 
     __tablename__ = "orchestrator_live_orders"
     __table_args__ = (
@@ -34,7 +36,7 @@ class OrchestratorLiveOrder(Base):
             "status IN (" + ",".join(f"'{s}'" for s in TICKET_STATUSES) + ")",
             name="ck_orchestrator_live_orders_status",
         ),
-        CheckConstraint("kind IN ('entry','exit')", name="ck_orchestrator_live_orders_kind"),
+        CheckConstraint("kind IN ('entry','exit','stop')", name="ck_orchestrator_live_orders_kind"),
         CheckConstraint("side IN ('buy','sell')", name="ck_orchestrator_live_orders_side"),
     )
 
@@ -65,5 +67,7 @@ class OrchestratorLiveOrder(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     quote_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # How many of `quantity` filled, once the order has ended (a part when the rest was cancelled).
+    filled_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)

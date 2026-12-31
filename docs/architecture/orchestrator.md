@@ -284,23 +284,58 @@ becomes a ticket (`backend/src/orchestrator/live.py`, table `orchestrator_live_o
   that signs off live trading. A channel's reply does not approve anything.
 - **live autonomy** (`orchestrator_live_autonomy`, off): on, the orchestrator approves its own
   entries and sends them at once.
-- **exits go with their entry's yes**, at once: the stop, the target, the flat-by time, the end of
-  the session. A stop never waits for a person. One not sent is said once and tried again each
-  minute.
+- **the stop goes to the broker as an order**, within seconds of the entry filling, and rests there:
+  it works with the app, the computer or the internet down. It goes with the entry's yes. Its trigger
+  is the plan's stop on the stock's own price step (from the broker's list), rounded toward the
+  entry. If the broker refuses it, or it is cancelled there, an alert says so and the app watches
+  the stop itself each minute, as it does on paper.
+- **exits go with their entry's yes** too, at once: the target, the flat-by time, the end of the
+  session. A stop never waits for a person. One not sent is said once and tried again each minute.
 
 Right before the broker, `submit` checks, in order: the ticket is the order that was approved (its
 fingerprint worked out again), it has not expired, a broker is connected, a fresh quote the exchange
 stamped today, for an entry that the price has not run past its stop or target or more than half
-the stop's distance from the planned entry, and that the account's margin covers it; then the risk
-gate in live mode (the live kill switch first, then compliance with the exchange's own price band).
+the stop's distance from the planned entry, that its stop can be put on the stock's price step, and
+that the account's margin covers it; then the risk gate in live mode (the live kill switch first, then compliance with the exchange's own price band).
 Only then a market order. Any refusal leaves the ticket `failed` with its reason, in the decision
 log, the alerts and the audit log.
 
 A trade opens only when the broker's order book says the entry filled, at the broker's average
 price, and closes when its exit fills, at the broker's price; a rejected or cancelled order opens or
-closes nothing. Each minute the loop expires late tickets, reads the order book, sends an entry a
-person approved if the approval's own request did not, and says each change once. After a restart
-the day's tickets are read back, and an open trade whose exit is at the broker is not exited twice.
+closes nothing. While the broker holds an order, or one waits for a yes, the loop reads the order
+book every five seconds; it expires late tickets, sends an entry a person approved if the approval's
+own request did not, and says each change once.
+
+**Never two exits.** Two orders that close one trade could both fill, and the second would open a
+position. The decisions are in one small file with no broker, database or clock in it
+(`backend/src/engine/risk/live_exit.py`, in the mutation tests), and `submit` asks it before every
+stop and exit, with the trade locked:
+
+- an exit passes all its own checks first (a tripped kill switch refuses it, and the stop stays
+  where it is), then cancels the stop, and reads the order book until the broker says how the stop
+  ended. If the stop had filled, that was the exit. If it filled in part, the exit is for the rest.
+  Not confirmed, the exit waits;
+- when the price reaches the stop, the broker's order goes first. The app cancels it and sells only
+  when it has not filled 45 seconds later;
+- an order that closes a trade is refused at another broker than the one the trade is at;
+- before a stop or an exit the broker is asked what it holds. Fewer shares than the trade has left
+  means they were closed there, by a person or by the broker's own end-of-day closing (Zerodha:
+  3:12 PM for these stocks, two minutes after the app's 3:10): nothing is sent, an alert says so,
+  and the record is closed after the session at the last price seen. A broker that does not say
+  does not hold an exit back.
+
+**An answer that was lost.** Every ticket is written as `unknown` before its order leaves, and every
+order carries a tag made from its ticket. No answer, or the broker's own failure (a 5xx), leaves it
+`unknown`: nothing is sent again, and the order book is searched for the tag. Only when it is not
+there 30 seconds later (an entry: two minutes) did it never arrive; an exit or a stop is then sent
+again. Only the broker's own no (a 4xx) counts as refused.
+
+**Filled in part.** The brokers turn a market order into a limit order at their protection price, so
+one can stay open. An entry or exit still open after 10 seconds has the rest cancelled: the trade is
+the part that filled, with its own stop, and what is left of an exit is sent again.
+
+After a restart the tickets are the record: what the broker holds, what has closed, and an entry
+that filled while the app was down are all read from them.
 
 The first live session stays the operator's to run (`docs/runbooks/first-session.md`).
 

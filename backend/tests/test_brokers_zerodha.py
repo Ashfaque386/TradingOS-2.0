@@ -40,7 +40,47 @@ def test_build_order_payload_is_pure_and_market_by_default():
     assert payload["tradingsymbol"] == "INFY"
     assert payload["transaction_type"] == "BUY"
     assert payload["order_type"] == "MARKET"
+    assert "price" not in payload and "trigger_price" not in payload and "tag" not in payload
+    assert (payload["market_protection"], payload["validity"]) == (-1, "DAY")
+
+
+def test_a_stop_order_rests_at_its_trigger_with_the_callers_tag():
+    adapter = _adapter(lambda request: httpx.Response(200, json={}))
+    stop = OrderRequest(
+        symbol="INFY", side=OrderSide.SELL, quantity=10, order_type=OrderType.STOP_MARKET,
+        trigger_price=1480.5, tag="TO0123456789abcdef01",
+    )  # fmt: skip
+    payload = adapter.build_order_payload(stop)
+    assert (payload["order_type"], payload["trigger_price"]) == ("SL-M", 1480.5)
+    assert (payload["market_protection"], payload["tag"]) == (-1, "TO0123456789abcdef01")
     assert "price" not in payload
+    with pytest.raises(ValueError, match="trigger"):
+        adapter.build_order_payload(
+            OrderRequest("INFY", OrderSide.SELL, 10, order_type=OrderType.STOP_MARKET)
+        )
+
+
+def test_a_limit_order_has_its_price_and_no_market_protection():
+    payload = _adapter(lambda request: httpx.Response(200, json={})).build_order_payload(
+        OrderRequest("INFY", OrderSide.BUY, 5, order_type=OrderType.LIMIT, price=1500.0)
+    )
+    assert (payload["order_type"], payload["price"]) == ("LIMIT", 1500.0)
+    assert "market_protection" not in payload
+
+
+async def test_the_order_book_carries_the_tag_and_how_much_filled():
+    row = {
+        "order_id": "250101", "tradingsymbol": "INFY", "transaction_type": "SELL", "quantity": 10,
+        "filled_quantity": 4, "status": "CANCELLED", "average_price": 1480.4, "tag": "TOab",
+        "status_message": "Order cancelled",
+    }  # fmt: skip
+    bare = {"order_id": "250102", "tradingsymbol": "INFY", "quantity": 1, "status": "OPEN"}
+    adapter = _adapter(lambda request: httpx.Response(200, json={"data": [row, bare]}))
+    first, second = await adapter.get_order_book()
+    assert (first.filled_quantity, first.tag, first.message, first.average_price) == (
+        4, "TOab", "Order cancelled", 1480.4,
+    )  # fmt: skip
+    assert (second.filled_quantity, second.tag, second.message) == (0, None, None)
 
 
 def test_build_order_payload_limit_requires_price():
@@ -149,6 +189,7 @@ async def test_get_positions_parses_net_book():
                             "quantity": 10,
                             "average_price": 1500.0,
                             "pnl": 250.0,
+                            "product": "MIS",
                         }
                     ]
                 }
@@ -157,7 +198,7 @@ async def test_get_positions_parses_net_book():
 
     positions = await _adapter(handler).get_positions()
     assert len(positions) == 1
-    assert positions[0].pnl == 250.0
+    assert (positions[0].pnl, positions[0].product) == (250.0, "MIS")
 
 
 async def test_get_quote_parses_depth():

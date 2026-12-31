@@ -19,8 +19,14 @@ from src.brokers.base import (
     BrokerRequestError,
     OrderRequest,
     OrderSide,
+    OrderType,
 )
-from src.brokers.upstox import PRODUCTION_BASE_URL, SANDBOX_BASE_URL, UpstoxAdapter
+from src.brokers.upstox import (
+    PRODUCTION_BASE_URL,
+    PRODUCTION_ORDER_BASE_URL,
+    SANDBOX_BASE_URL,
+    UpstoxAdapter,
+)
 from src.brokers.upstox_instruments import UpstoxInstrumentNotFoundError
 from src.engine.risk.circuit_breaker import BrokerServerError
 
@@ -79,7 +85,28 @@ async def test_sandbox_flag_selects_the_real_sandbox_base_url():
     await _adapter(handler, sandbox=False).place_order(order)
 
     assert seen_urls[0].startswith(SANDBOX_BASE_URL)
-    assert seen_urls[1].startswith(PRODUCTION_BASE_URL)
+    assert seen_urls[1].startswith(PRODUCTION_ORDER_BASE_URL)
+
+
+async def test_orders_go_to_upstoxs_order_address_and_reads_to_the_other():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url).split("/order/")[0]))
+        body = [] if request.method == "GET" else {"order_id": "OID1"}
+        return httpx.Response(200, json={"data": body})
+
+    for sandbox, orders, reads in (
+        (False, PRODUCTION_ORDER_BASE_URL, PRODUCTION_BASE_URL),
+        (True, SANDBOX_BASE_URL, SANDBOX_BASE_URL),
+    ):
+        seen.clear()
+        adapter = _adapter(handler, sandbox=sandbox)
+        await adapter.place_order(OrderRequest("NSE_EQ|INE1", OrderSide.BUY, 1))
+        await adapter.modify_order("OID1", quantity=2)
+        await adapter.cancel_order("OID1")
+        await adapter.get_order_book()
+        assert seen == [("POST", orders), ("PUT", orders), ("DELETE", orders), ("GET", reads)]
 
 
 async def test_place_order_success():
@@ -161,7 +188,17 @@ async def test_get_positions_parses_rows():
         )
 
     positions = await _adapter(handler).get_positions()
-    assert positions[0].pnl == -50.0
+    assert (positions[0].pnl, positions[0].product) == (-50.0, None)
+
+
+async def test_a_position_closed_today_is_still_listed_with_its_product_in_our_words():
+    row = {"trading_symbol": "SBIN", "quantity": 0, "average_price": None, "pnl": 1.8}
+    rows = [{**row, "product": p} for p in ("I", "D", "CO")]
+    adapter = _adapter(lambda request: httpx.Response(200, json={"data": rows}))
+    positions = await adapter.get_positions()
+    assert [(p.quantity, p.average_price, p.product) for p in positions] == [
+        (0, 0.0, "MIS"), (0, 0.0, "CNC"), (0, 0.0, "CO"),
+    ]  # fmt: skip
 
 
 async def test_get_quote_parses_depth():
@@ -478,6 +515,38 @@ def test_the_offline_order_payload_still_carries_the_symbol_it_was_given():
     )
 
     assert payload["instrument_token"] == "INFY"
+
+
+def test_the_order_values_are_the_ones_upstox_knows():
+    """Its product is I or D (it has no MIS or CNC), and a market order has its protection."""
+    adapter = _adapter(lambda request: httpx.Response(200, json={}))
+
+    def payload(**order):
+        return adapter.build_order_payload(OrderRequest("INFY", OrderSide.SELL, 10, **order))
+
+    market = payload(tag="TO0123456789abcdef01")
+    assert (market["product"], market["order_type"], market["validity"]) == ("I", "MARKET", "DAY")
+    assert (market["market_protection"], market["price"], market["trigger_price"]) == (-1, 0, 0)
+    assert market["tag"] == "TO0123456789abcdef01"
+    assert payload(product="CNC")["product"] == "D" and payload(product="D")["product"] == "D"
+    stop = payload(order_type=OrderType.STOP_MARKET, trigger_price=1480.5)
+    assert (stop["order_type"], stop["trigger_price"], stop["market_protection"]) == (
+        "SL-M", 1480.5, -1,
+    )  # fmt: skip
+    assert "tag" not in stop
+    limit = payload(order_type=OrderType.LIMIT, price=1500.0)
+    assert limit["price"] == 1500.0 and "market_protection" not in limit
+
+
+async def test_the_order_book_carries_the_tag_and_how_much_filled():
+    row = {
+        "order_id": "250101", "trading_symbol": "INFY", "transaction_type": "SELL", "quantity": 10,
+        "filled_quantity": 4, "status": "cancelled", "average_price": 1480.4, "tag": "TOab",
+        "status_message": None,
+    }  # fmt: skip
+    adapter = _adapter(lambda request: httpx.Response(200, json={"data": [row]}))
+    (order,) = await adapter.get_order_book()
+    assert (order.filled_quantity, order.tag, order.message) == (4, "TOab", None)
 
 
 async def test_the_option_endpoints_resolve_an_index_name_to_its_key():

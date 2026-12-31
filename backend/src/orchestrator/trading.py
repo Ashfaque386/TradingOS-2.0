@@ -40,7 +40,7 @@ import asyncio
 import math
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -54,6 +54,7 @@ from src.engine.backtest.friction import compute_leg_costs
 from src.engine.daytrade import budget, exit_plan, risk_budget, timemachine
 from src.engine.daytrade import derivatives as dv
 from src.engine.daytrade.market import NSE, NSE_FLAT_BY, Bar, aggregate, clock12
+from src.engine.risk import live_exit
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.orchestrator import instruments as ins
 from src.orchestrator.house_limit import largest_position_pct, regulatory_provider
@@ -183,7 +184,20 @@ class Open:
     entry_value: float = 0.0  # the instrument's, a unit
     capital: float = 0.0  # cash or margin it ties up
     moved: set[str] = field(default_factory=set)  # the move alerts rung: "up", "down"
-    exiting: uuid.UUID | None = None  # live: the exit ticket at the broker
+    # live: the exit and the stop the broker holds for it (their tickets), what has already been
+    # closed (shares, price), whether a stop still has to be placed and when that was last tried,
+    # and since when the price has been at the stop
+    exiting: uuid.UUID | None = None
+    resting: uuid.UUID | None = None
+    closed: list[tuple[int, float]] = field(default_factory=list)
+    needs_stop: bool = False
+    stop_asked: datetime | None = None
+    stop_reached: datetime | None = None
+
+    @property
+    def held(self) -> int:
+        """The shares still held: all of them but for what a stop or an exit filled in part."""
+        return live_exit.still_held(self.quantity, (q for q, _ in self.closed))
 
     @property
     def sign(self) -> int:
@@ -239,6 +253,11 @@ def ticket_said(ticket: Any) -> tuple[str, str]:
         return "expired", f"Expired, not sent: nobody approved it in time. {words}"
     if status in ("failed", "rejected", "cancelled"):
         return status, f"Not done: {ticket.reason}. {words}"
+    if status == "unknown":
+        return "unknown", (
+            f"No answer yet, so it may be at the broker: {ticket.reason}. Its order book is read "
+            f"until that is known, and nothing is sent again meanwhile. {words}"
+        )
     return status, words
 
 
@@ -495,15 +514,19 @@ class Trader:
         return resumed
 
     async def _resume_tickets(self) -> None:
-        """Live: the day's tickets as already said, their underlyings taken, and an open trade whose
-        exit is at the broker marked so."""
+        """Live: the day's tickets as already said, their underlyings taken, and each open trade
+        with what the broker holds for it. An entry that filled just before the app stopped, with no
+        trade yet, is left unsaid: the next look opens it."""
         from src.orchestrator import live
 
         book = self.book
         assert book is not None
-        by_id = {o.id: o for o in book.open.values()}
-        for t in await live.tickets_for(self.session_factory, book.day):
-            book.tickets[t.id] = t.status
+        tickets = await live.tickets_for(self.session_factory, book.day)
+        for trade in book.open.values():
+            self._at_broker(trade, tickets)
+        for t in tickets:
+            if t.kind != "entry" or t.status != "filled" or t.trade_id is not None:
+                book.tickets[t.id] = t.status
             if t.kind == "entry" and t.symbol not in book.taken:
                 book.taken.add(t.symbol)
                 book.placed.append(
@@ -514,8 +537,6 @@ class Trader:
                         t.plan.get("max_loss"),
                     )  # fmt: skip
                 )
-            if t.kind == "exit" and t.status == "submitted" and t.trade_id in by_id:
-                by_id[t.trade_id].exiting = t.id
 
     def _derivatives_reader(self) -> ins.DerivativesReader | None:
         if self._reader_given:
@@ -1435,6 +1456,8 @@ class Trader:
                     await self._mark(trade, mark, trade.checked_through, now)
                     if mark is not None:
                         out += self._move_alert(trade, mark, now, st)
+                if trade.needs_stop and trade.stop_asked != now:
+                    out += await self._live_stop(trade, now, st)
                 continue
             if self.broker_path:
                 out += await self._live_exit(trade, exit_price, reason, now, st)
@@ -1527,13 +1550,13 @@ class Trader:
         book = self.book
         if book is None:
             return []
-        out = []
+        out = await self._live_sync(now, st) if self.broker_path else []
         for symbol, trade in list(book.open.items()):
             bars = source.minute_bars(book.day, symbol, now)
             price = bars[-1].close if bars else trade.entry
             if self.broker_path:
                 if trade.exiting is None:
-                    out += await self._live_exit(trade, price, "session_end", now, st)
+                    out += await self._live_end(trade, price, now, st)
                 continue
             worth, bid = await self._worth(trade, price, now, now)
             out.append(
@@ -1541,15 +1564,25 @@ class Trader:
             )
         return out
 
-    # ---- live mode (Phase 7): tickets, fills, exits
+    # ---- live mode (Phase 7): tickets, fills, stops, exits
+
+    async def settle(self, now: datetime, st: StateAt) -> list[Decision]:
+        """Live, between the minutes: while the broker holds an order, or one waits for a yes, the
+        order book is read at every tick, so a filled entry has its stop within seconds."""
+        book = self.book
+        waiting = ("waiting", "approved", "submitted", "unknown")
+        if not self.broker_path or book is None:
+            return []
+        if not any(status in waiting for status in book.tickets.values()):
+            return []
+        return await self._live_sync(now, st)
 
     async def _live_sync(self, now: datetime, st: StateAt) -> list[Decision]:
-        """Each minute in live mode: waiting entries past their time expire, the broker's order book
-        settles what was sent, an entry a person approved is sent if it was not yet, and each
-        change is said once. A filled entry opens its trade at the broker's price; a filled exit
-        closes it at the broker's price."""
+        """Live mode's look at the broker: waiting entries past their time expire, the broker's
+        order book settles what was sent, an entry a person approved is sent if it was not yet, and
+        each change is said once. A filled entry opens its trade at the broker's price and puts its
+        stop at the broker; a filled stop or exit closes it at the broker's price."""
         from src.orchestrator import live
-        from src.orchestrator.loop import Decision
 
         book = self.book
         assert book is not None
@@ -1557,46 +1590,181 @@ class Trader:
         await live.expire(self.session_factory, book.day)
         await live.reconcile(self.session_factory, adapter, book.day)
         out: list[Decision] = []
+        tickets = []
         for t in await live.tickets_for(self.session_factory, book.day):
-            if t.status == "approved":
+            if t.status == "approved" and t.kind == "entry":
                 t = await live.submit(
                     self.session_factory, t.id, adapter, dry_run=self.mode == "dry_run"
                 )
-            if book.tickets.get(t.id) == t.status:
+            elif t.status == "approved":  # what it is needed for is worked out again below
+                why = "the app stopped before it was sent"
+                t = await live.drop(self.session_factory, t.id, why)
+            tickets.append(t)
+        changed = [
+            t for t in tickets
+            if book.tickets.get(t.id) != t.status and t.reason != live.SENDING
+        ]  # fmt: skip
+        for t in changed:
+            if t.kind != "entry" or t.status != "filled" or t.trade_id is not None:
+                book.tickets[t.id] = t.status
+        for trade in list(book.open.values()):
+            self._at_broker(trade, tickets)
+            if trade.held <= 0:
+                out.append(await self._broker_closed(trade, tickets, now, st))
                 continue
-            book.tickets[t.id] = t.status
-            playbook = t.plan.get("playbook")
-            if t.kind == "entry":
-                if t.status == "filled":
-                    if t.trade_id is None:
-                        out.append(await self._live_filled(t, now, st))
-                    continue
-                verdict_word, words = ticket_said(t)
-                out.append(
-                    Decision(
-                        now, st.state, "order", verdict_word, words, agent="execution-agent",
-                        symbol=t.symbol, playbook=playbook,
-                        details={"ticket_id": str(t.id), "phrase": t.phrase, "live": True},
-                    )
-                )  # fmt: skip
+            for t in changed:
+                if t.trade_id == trade.id and t.kind != "entry":
+                    out += self._closing_said(trade, t, now, st)
+        for t in changed:
+            if t.kind != "entry":
                 continue
-            trade = next((o for o in book.open.values() if o.id == t.trade_id), None)
-            if trade is None:
-                continue
-            if t.status == "filled" and t.fill_price:
-                out.append(await self._close(trade, t.fill_price, now, t.plan["reason"], st))
-            elif t.status in ("failed", "rejected", "cancelled"):
-                trade.exiting = None  # tried again the next minute
-                out.append(
-                    Decision(
-                        now, st.state, "exit", "held",
-                        f"{t.symbol}'s exit was not done: {t.reason}. It is tried again each "
-                        "minute.",
-                        agent="execution-agent", symbol=t.symbol, playbook=trade.playbook,
-                        details={"ticket_id": str(t.id), "live": True},
-                    )
-                )  # fmt: skip
+            if t.status != "filled":
+                verdict, words = ticket_said(t)
+                out.append(self._live_decision(now, st, "order", verdict, words, t))
+            elif t.trade_id is None:
+                # noted only once its trade is written: until then every look tries again
+                out.append(await self._live_filled(t, now, st))
+                book.tickets[t.id] = t.status
+                out += await self._live_stop(book.open[t.symbol], now, st)
         return out
+
+    @staticmethod
+    def _live_decision(
+        now: datetime, st: StateAt, step: str, verdict: str, words: str, ticket: Any = None,
+        trade: Open | None = None, **details: Any,
+    ) -> Decision:  # fmt: skip
+        from src.orchestrator.loop import Decision
+
+        if ticket is not None:
+            details["ticket_id"] = str(ticket.id)
+            if trade is None:
+                details["phrase"] = ticket.phrase
+        return Decision(
+            now, st.state, step, verdict, words, agent="execution-agent",
+            symbol=trade.symbol if trade else ticket.symbol,
+            playbook=trade.playbook if trade else ticket.plan.get("playbook"),
+            details={**details, "live": True},
+        )  # fmt: skip
+
+    @staticmethod
+    def _at_broker(trade: Open, tickets: Sequence[Any]) -> None:
+        """What the broker holds and has done for this trade, from its tickets: they are the record,
+        so a restart loses nothing."""
+        from src.orchestrator import live
+
+        mine = [t for t in tickets if t.trade_id == trade.id and t.kind != "entry"]
+        stops = [t for t in mine if t.kind == "stop"]
+
+        def held_there(kind: str) -> uuid.UUID | None:
+            there = (t.id for t in mine if t.kind == kind and t.status in live.AT_BROKER)
+            return next(there, None)
+
+        trade.exiting, trade.resting = held_there("exit"), held_there("stop")
+        trade.closed = [
+            (t.filled_quantity, t.fill_price) for t in mine if t.filled_quantity and t.fill_price
+        ]
+        trade.needs_stop = trade.resting is None and live.stop_is_due(stops)
+
+    async def _look_again(self, trade: Open) -> Sequence[Any]:
+        """The trade's tickets read again after one was sent; what changed is said by the caller."""
+        from src.orchestrator import live
+
+        book = self.book
+        assert book is not None
+        tickets = await live.tickets_for(self.session_factory, book.day)
+        self._at_broker(trade, tickets)
+        book.tickets.update({t.id: t.status for t in tickets if t.trade_id == trade.id})
+        return tickets
+
+    async def _broker_closed(
+        self, trade: Open, tickets: Sequence[Any], now: datetime, st: StateAt
+    ) -> Decision:
+        """The broker filled everything that closes this trade: closed, at its average price."""
+        last = [t for t in tickets if t.trade_id == trade.id and t.kind != "entry"
+                and t.filled_quantity][-1]  # fmt: skip
+        price = live_exit.average_price(trade.closed)
+        return await self._close(trade, price, now, last.plan["reason"], st)
+
+    def _closing_said(self, trade: Open, t: Any, now: datetime, st: StateAt) -> list[Decision]:
+        """What became of a stop or an exit that did not close its trade."""
+        part = f" {t.filled_quantity} of {t.quantity} had filled." if t.filled_quantity else ""
+        if t.kind == "exit":
+            if t.status == "submitted":
+                words = f"{t.words} It is at {t.broker_name} after all."
+                return [self._live_decision(now, st, "exit", "sent", words, t, trade)]
+            if t.status not in ("failed", "rejected", "cancelled"):
+                return []
+            words = (
+                f"{t.symbol}'s exit was not done: {t.reason}.{part} It is tried again each minute."
+            )
+            return [self._live_decision(now, st, "exit", "held", words, t, trade)]
+        if t.status == "submitted":
+            return self._stop_placed(trade, t, now, st)
+        if t.status not in ("failed", "rejected", "cancelled"):
+            return []
+        return self._stop_watched(trade, f"{t.reason}.{part}", now, st)
+
+    def _stop_placed(self, trade: Open, t: Any, now: datetime, st: StateAt) -> list[Decision]:
+        assert self.book is not None
+        self.book.held_said.discard(f"stop {trade.symbol}")
+        verb = "sells" if t.side == "sell" else "buys back"
+        words = (
+            f"{trade.symbol}'s stop is at {t.broker_name}: it {verb} {t.quantity} once the price "
+            f"reaches {_rs(t.plan['stop'])}, with or without this app."
+        )
+        return [self._live_decision(now, st, "stop", "placed", words, t, trade)]
+
+    def _stop_watched(self, trade: Open, why: str, now: datetime, st: StateAt) -> list[Decision]:
+        """No stop at the broker: said once, until one is there."""
+        assert self.book is not None
+        if f"stop {trade.symbol}" in self.book.held_said:
+            return []
+        self.book.held_said.add(f"stop {trade.symbol}")
+        words = (
+            f"{trade.symbol} has no stop at the broker: {why.rstrip('.')}. The app watches the "
+            f"stop at {_rs(trade.stop)} itself, each minute, and gets out there; that needs the "
+            "app and the connection to be up."
+        )
+        return [self._live_decision(now, st, "stop", "watched", words, None, trade)]
+
+    async def _live_stop(self, trade: Open, now: datetime, st: StateAt) -> list[Decision]:
+        """The trade's stop as an order that rests at the broker."""
+        from src.orchestrator import live
+
+        trade.stop_asked = now
+        adapter = self.adapter_factory()
+        if adapter is None:
+            return self._stop_watched(trade, "no broker is connected", now, st)
+        try:
+            step = await adapter.price_step(trade.symbol)
+            trigger = live_exit.trigger_for(trade.side, trade.stop, step)
+        except Exception as exc:  # noqa: BLE001 - tried again the next minute
+            why = f"the stock's price step could not be read ({exc})"
+            return self._stop_watched(trade, why, now, st)
+        verb = "Sell" if trade.side == "buy" else "Buy back"
+        words = f"{verb} {trade.held} {trade.symbol} if the price reaches {_rs(trigger)}, live."
+        ticket = await self._closing_ticket(trade, "stop", words, trigger)
+        ticket = await live.submit(self.session_factory, ticket.id, adapter)
+        await self._look_again(trade)
+        if ticket.status == "submitted":
+            return self._stop_placed(trade, ticket, now, st)
+        return self._stop_watched(trade, ticket.reason or ticket.status, now, st)
+
+    async def _closing_ticket(
+        self, trade: Open, reason: str, words: str, trigger: float | None = None
+    ) -> Any:
+        """The ticket of an order for all that is still held of a trade, on its entry's yes."""
+        from src.orchestrator import live
+
+        assert self.book is not None
+        async with self.session_factory() as db:
+            row = await db.get(OrchestratorTrade, trade.id)
+            approved_by = (row.details or {}).get("approved_by") if row is not None else None
+            return await live.open_exit(
+                db, day=self.book.day, run_id=self.run_id, trade_id=trade.id, symbol=trade.symbol,
+                side="sell" if trade.side == "buy" else "buy", quantity=trade.held, reason=reason,
+                words=words, approved_by=approved_by, trigger=trigger,
+            )  # fmt: skip
 
     async def _live_filled(self, t: Any, now: datetime, st: StateAt) -> Decision:
         """An entry the broker filled: the trade, at the broker's average price."""
@@ -1605,8 +1773,10 @@ class Trader:
         book = self.book
         assert book is not None
         plan, price = t.plan, float(t.fill_price)
+        quantity = t.filled_quantity or t.quantity  # a part, when the rest was cancelled
+        max_loss = round(float(plan.get("max_loss") or 0.0) * quantity / t.quantity, 2)
         position = ins.equity(t.symbol)
-        costs = position.costs(price, now, t.quantity, opening=True, side=t.side)
+        costs = position.costs(price, now, quantity, opening=True, side=t.side)
         flat_by = time.fromisoformat(plan.get("flat_by") or f"{NSE_FLAT_BY:%H:%M}")
         row_id = uuid.uuid4()
         async with self.session_factory() as db:
@@ -1614,13 +1784,14 @@ class Trader:
                 OrchestratorTrade(
                     id=row_id, day=book.day, mode="live", run_id=self.run_id,
                     playbook=plan.get("playbook") or "", symbol=t.symbol, side=t.side,
-                    quantity=t.quantity, entry_at=now.replace(tzinfo=IST), entry_price=price,
+                    quantity=quantity, entry_at=now.replace(tzinfo=IST), entry_price=price,
                     stop=plan["stop"], target=plan["target"], flat_by=flat_by.strftime("%H:%M"),
                     status="open", costs=costs, mark_price=price, mark_at=now.replace(tzinfo=IST),
                     odds=plan.get("odds"),
                     details={
                         "signal": plan.get("signal"), "stop_label": plan.get("stop_label"),
-                        "max_loss": plan.get("max_loss"), "capital": round(price * t.quantity, 2),
+                        "max_loss": max_loss, "capital": round(price * quantity, 2),
+                        "ordered": t.quantity,
                         "position": position_state(position), "ticket_id": str(t.id),
                         "planned_entry": plan.get("entry"), "approved_by": t.decided_by,
                         "broker": t.broker_name, "broker_order_id": t.broker_order_id,
@@ -1637,75 +1808,91 @@ class Trader:
                 row.trade_id = row_id
             await db.commit()
         book.open[t.symbol] = Open(
-            row_id, t.symbol, plan.get("playbook") or "", t.side, t.quantity, price, plan["stop"],
-            plan["target"], flat_by, float(plan.get("max_loss") or 0.0), costs,
+            row_id, t.symbol, plan.get("playbook") or "", t.side, quantity, price, plan["stop"],
+            plan["target"], flat_by, max_loss, costs,
             checked_through=now.replace(second=0, microsecond=0), position=position,
-            entry_value=price, capital=price * t.quantity,
+            entry_value=price, capital=price * quantity,
         )  # fmt: skip
         verb = "Bought" if t.side == "buy" else "Sold short"
+        part = "" if quantity == t.quantity else f" of the {t.quantity} ordered"
         return Decision(
             now, st.state, "order", "filled",
-            f"{verb} {t.quantity} {t.symbol} at {_rs(price)} live, the broker's fill (planned "
+            f"{verb} {quantity}{part} {t.symbol} at {_rs(price)} live, the broker's fill (planned "
             f"{_rs(plan.get('entry') or price)}): stop {_rs(plan['stop'])}, target "
             f"{_rs(plan['target'])}, out by {clock12(flat_by)}. Costs so far {_rs(costs)}.",
             agent="execution-agent", symbol=t.symbol, playbook=plan.get("playbook"),
             details={
-                "trade_id": str(row_id), "ticket_id": str(t.id), "quantity": t.quantity,
+                "trade_id": str(row_id), "ticket_id": str(t.id), "quantity": quantity,
                 "price": price, "unit_value": price, "live": True,
             },
         )  # fmt: skip
 
+    async def _live_end(
+        self, trade: Open, price: float, now: datetime, st: StateAt
+    ) -> list[Decision]:
+        """A live trade still open after the session: its exit, or, when the broker has closed it
+        without this app, only the record of it."""
+        from src.orchestrator import live
+
+        adapter = self.adapter_factory()
+        there = await live.shares_at(adapter, trade.symbol) if adapter is not None else None
+        if there is None or not live_exit.closed_elsewhere(trade.side, trade.held, there):
+            return await self._live_exit(trade, price, "session_end", now, st)
+        mean = live_exit.average_price([*trade.closed, (trade.held, price)])
+        said = await self._close(trade, mean, now, "session_end", st)
+        words = (
+            f"{trade.symbol} was closed at the broker outside this app. The record is closed at "
+            f"{_rs(price)}, the last price seen here; the broker's own may differ. {said.reason}"
+        )
+        return [replace(said, reason=words)]
+
     async def _live_exit(
         self, trade: Open, price: float, reason: str, now: datetime, st: StateAt
     ) -> list[Decision]:
-        """A live trade's exit: a ticket sent at once on its entry's yes. Not sent: said once, and
-        tried again the next minute."""
+        """A live trade's exit: a ticket sent at once on its entry's yes, once the broker's stop is
+        out of the way (`live.submit`). At the stop itself the broker's order goes first, and the
+        app sells only when that one has had its time. Not sent: said once, and tried again the next
+        minute."""
         from src.orchestrator import live
-        from src.orchestrator.loop import Decision
 
         book = self.book
         assert book is not None
-        side = "sell" if trade.side == "buy" else "buy"
+        if reason == "stop" and trade.resting is not None:
+            trade.stop_reached = trade.stop_reached or now
+            if not live_exit.stop_had_its_time((now - trade.stop_reached).total_seconds()):
+                return []
         what = {
             "stop": "its stop", "target": "its target",
             "flat_by": f"the flat-by time, {clock12(trade.flat_by)}",
             "session_end": "the end of the session",
         }[reason]  # fmt: skip
-        verb = "Sell" if side == "sell" else "Buy back"
-        words = f"{verb} {trade.quantity} {trade.symbol} at market, live: {what} ({_rs(price)})."
-        async with self.session_factory() as db:
-            row = await db.get(OrchestratorTrade, trade.id)
-            approved_by = (row.details or {}).get("approved_by") if row is not None else None
-            ticket = await live.open_exit(
-                db, day=book.day, run_id=self.run_id, trade_id=trade.id, symbol=trade.symbol,
-                side=side, quantity=trade.quantity, reason=reason, words=words,
-                approved_by=approved_by,
-            )  # fmt: skip
-        ticket = await live.submit(self.session_factory, ticket.id, self.adapter_factory())
-        book.tickets[ticket.id] = ticket.status
-        details = {"ticket_id": str(ticket.id), "live": True, "reason": reason}
-        if ticket.status == "submitted":
-            trade.exiting = ticket.id
+        verb = "Sell" if trade.side == "buy" else "Buy back"
+        for _ in range(2):  # again for the rest, when the stop filled in part meanwhile
+            held = trade.held
+            words = f"{verb} {held} {trade.symbol} at market, live: {what} ({_rs(price)})."
+            ticket = await self._closing_ticket(trade, reason, words)
+            ticket = await live.submit(self.session_factory, ticket.id, self.adapter_factory())
+            tickets = await self._look_again(trade)
+            if trade.held <= 0:  # the stop filled first: that was the exit
+                return [await self._broker_closed(trade, tickets, now, st)]
+            if trade.held == held:
+                break
+        if ticket.status in live.AT_BROKER:
             book.held_said.discard(trade.symbol)
+            sent = ticket.status == "submitted"
+            words = f"{words} Sent to {ticket.broker_name}." if sent else ticket_said(ticket)[1]
+            verdict = "sent" if sent else "unknown"
             return [
-                Decision(
-                    now, st.state, "exit", "sent", f"{words} Sent to {ticket.broker_name}.",
-                    agent="execution-agent", symbol=trade.symbol, playbook=trade.playbook,
-                    details=details,
-                )
-            ]  # fmt: skip
+                self._live_decision(now, st, "exit", verdict, words, ticket, trade, reason=reason)
+            ]
         if trade.symbol in book.held_said:
             return []
         book.held_said.add(trade.symbol)
-        return [
-            Decision(
-                now, st.state, "exit", "held",
-                f"{trade.symbol}'s exit at {what} was not sent: {ticket.reason}. It is tried again "
-                "each minute.",
-                agent="execution-agent", symbol=trade.symbol, playbook=trade.playbook,
-                details=details,
-            )
-        ]  # fmt: skip
+        words = (
+            f"{trade.symbol}'s exit at {what} was not sent: {ticket.reason}. It is tried again "
+            "each minute."
+        )
+        return [self._live_decision(now, st, "exit", "held", words, ticket, trade, reason=reason)]
 
     async def _mark(self, trade: Open, price: float | None, at: datetime, now: datetime) -> None:
         if price is None or self.mode == "replay" or not self.persist:

@@ -176,6 +176,7 @@ critical_files = [
   "src/engine/risk/correlation_constraint.py",
   "src/engine/risk/go_live_gate.py",
   "src/engine/risk/kill_switch.py",
+  "src/engine/risk/live_exit.py",
   "src/engine/options_grounding.py",
   # ... the day-trading risk budget (ported from day-trader-skill, a step of the risk gate) ...
   "src/engine/daytrade/risk_budget.py",
@@ -289,6 +290,13 @@ max_survivors = 0
 path = "src/engine/risk/go_live_gate.py"
 tests = ["tests/test_engine_go_live_gate.py"]
 max_survivors = 2
+
+[[tool.tradingos.mutation.module]]
+path = "src/engine/risk/live_exit.py"
+tests = ["tests/test_engine_live_exit.py"]
+# 9 survivors, none able to change what the module does: the string members of the two type aliases
+# `Kind` and `End`, and each alias to None (used only in annotations, which mypy checks).
+max_survivors = 9
 
 [[tool.tradingos.mutation.module]]
 path = "src/engine/risk/circuit_breaker.py"

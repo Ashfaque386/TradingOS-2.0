@@ -74,6 +74,12 @@ const DECISIONS: Record<string, string> = {
   'risk pass': 'Passed the risk gate',
   'risk blocked': 'Stopped by the risk gate',
   'order filled': 'Order filled',
+  'order unknown': 'No answer from the broker yet',
+  'stop placed': 'Stop placed at the broker',
+  'stop watched': 'No stop at the broker, watched by the app',
+  'exit sent': 'Exit sent to the broker',
+  'exit held': 'Exit not sent, tried again',
+  'exit unknown': 'Exit sent, no answer from the broker yet',
   'exit stop': 'Stopped out',
   'exit target': 'Hit its target',
 }

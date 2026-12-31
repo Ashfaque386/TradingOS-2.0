@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { GoLiveState } from '../lib/api'
-import { goLiveAnswer, goLiveRows } from '../lib/go-live'
+import { goLiveAnswer, goLiveRows, onlyYou } from '../lib/go-live'
 
 // The go-live gate's checks in words (lib/go-live.ts).
 
@@ -8,7 +8,7 @@ const state: GoLiveState = {
   eligible: false, checks: { min_trades: true, min_calendar_days: false, clean_shadow_streak: false, win_rate_divergence: true },
   reasons: [], trades: 31, calendar_days: 12, clean_dry_run_days: 3, win_rate: 0.45, research_win_rate: 0.5,
   excluded_modelled: 4, first_trade_day: '2026-12-03', dry_run_days: 3, dry_run_failed_days: 0, notes: [],
-  sign_off: null, live_allowed: false, second_person: true,
+  sign_off: null, live_allowed: false, capital_set: true, second_person: true,
 }
 
 test('each check says where it stands and against what', () => {
@@ -39,6 +39,18 @@ test('the page opens with the answer: what is missing, who has to agree, or that
   expect(goLiveAnswer({ ...signOff({}), second_person: false })).toBe('Its record is good enough; the sign-off has still to be approved.')
   expect(goLiveAnswer(signOff({ status: 'approved', problem: 'the sign-off is 31 days old' }))).toBe('Its record is good enough, but the sign-off is 31 days old.')
   expect(goLiveAnswer({ ...ready, live_allowed: true })).toBe('Its record is good enough and the sign-off is approved.')
+  expect(goLiveAnswer({ ...signOff({ status: 'approved' }), capital_set: false })).toBe('Its record is good enough, but the live starting capital is not set.')
   // a request that is waiting does not make a poor record good
   expect(goLiveAnswer({ ...signOff({}), checks: state.checks })).toBe('2 of the four things it needs are still missing.')
+})
+
+test('what only the person can do: two are read from the checks, the broker’s side is not known', () => {
+  const check = (key: string, ok: boolean) => ({ key, ok, label: key, detail: '', where: '' })
+  const done = (checks: Parameters<typeof onlyYou>[0]) => onlyYou(checks).map((i) => i.done)
+  expect(onlyYou(null).map((i) => i.key)).toEqual(['static-ip', 'capital', 'sign-in'])
+  expect(done(null)).toEqual([null, null, null])
+  expect(done([])).toEqual([null, false, false])
+  expect(done([check('live_starting_capital', true), check('broker_zerodha', false), check('broker_upstox', false)])).toEqual([null, true, false])
+  // one broker is enough
+  expect(done([check('live_starting_capital', false), check('broker_zerodha', false), check('broker_upstox', true)])).toEqual([null, false, true])
 })

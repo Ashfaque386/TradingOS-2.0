@@ -166,6 +166,18 @@ async def test_a_symbol_resolves_case_insensitively_to_its_key():
     assert await directory.resolve("  Infy ") == "NSE_EQ|INE009A01021"
 
 
+async def test_a_shares_price_step_is_in_rupees_and_never_guessed():
+    """The file gives tick sizes in paise: 10.0 for a share that moves in steps of ten paise."""
+    share = {"segment": "NSE_EQ", "instrument_type": "EQ", "instrument_key": "NSE_EQ|INE1"}
+    rows = [*ROWS, {**share, "trading_symbol": "SBIN", "tick_size": 10.0}]
+    directory = _directory(_Server(httpx.Response(200, content=_file(rows))))
+
+    assert await directory.price_step(" sbin ") == 0.1
+    for unknown in ("RELIANCE", "NIFTY 50", "NOPE"):  # no step in the file, an index, not listed
+        with pytest.raises(UpstoxInstrumentNotFoundError):
+            await directory.price_step(unknown)
+
+
 async def test_an_index_name_resolves_and_an_equity_wins_a_clash():
     rows = ROWS + [
         {

@@ -14,6 +14,7 @@ import { goLiveAnswer, goLiveRows } from '@/lib/go-live'
 import { can } from '@/lib/permissions'
 import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
+import { OnlyYou } from './only-you'
 import { Readiness } from './readiness'
 import { SignOffs } from './sign-offs'
 
@@ -67,10 +68,11 @@ export function GoLiveView() {
                 {data.notes.map((n) => <p key={n} className="note">{plainly(n)}</p>)}
                 {mayAsk && (
                   <div className="panel-actions">
-                    <button type="button" className="btn btn-primary" disabled={!data.eligible || pending || busy} onClick={() => void ask()}>
+                    <button type="button" className="btn btn-primary" disabled={!data.eligible || !data.capital_set || pending || busy} onClick={() => void ask()}>
                       {pending ? 'Sign-off asked for' : 'Ask for the go-live sign-off'}
                     </button>
                     {!data.eligible && <span className="note">It can be asked for once all four are done.</span>}
+                    {data.eligible && !data.capital_set && <span className="note">It can be asked for once the live starting capital is set.</span>}
                   </div>
                 )}
                 {error && <ErrorNotice message={error} />}
@@ -79,7 +81,10 @@ export function GoLiveView() {
           </Panel>
           <SignOffs secondPerson={data?.second_person !== false} onDecided={() => void state.refresh()} />
         </div>
-        <Readiness />
+        <div className="stack">
+          <OnlyYou />
+          <Readiness />
+        </div>
       </div>
     </div>
   )

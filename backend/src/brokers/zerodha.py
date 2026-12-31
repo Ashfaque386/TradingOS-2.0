@@ -59,6 +59,7 @@ from typing import Any, cast
 import httpx
 
 from src.brokers.base import (
+    MARKET_PROTECTION_AUTOMATIC,
     QUOTE_BATCH_SIZE,
     SEARCHABLE_INDICES,
     BrokerCredentials,
@@ -82,6 +83,8 @@ from src.brokers.base import (
     broker_unreachable,
     futures_symbol,
     option_symbol,
+    order_price,
+    order_trigger,
     parse_candle,
     parse_futures_symbol,
     parse_option_symbol,
@@ -139,6 +142,15 @@ _nfo_futures_index: tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]
 _NSE_INSTRUMENTS_CACHE_TTL_SECONDS = 6 * 3600
 _nse_token_cache: dict[str, str] | None = None
 _nse_token_cache_at: float = 0.0
+# Each NSE share's price step (tick size, in rupees) from that dump, refreshed with it.
+_nse_price_steps: dict[str, float] = {}
+
+# Our order types -> Kite's.
+_KITE_ORDER_TYPES = {
+    OrderType.MARKET: "MARKET",
+    OrderType.LIMIT: "LIMIT",
+    OrderType.STOP_MARKET: "SL-M",
+}
 
 # Kite's per-request span limits for historical candles (documented: 2000 days for daily, 60 for
 # minute), kept a little inside so a boundary day is never the one that fails.
@@ -203,13 +215,18 @@ class ZerodhaKiteAdapter:
             "exchange": "NSE",
             "transaction_type": "BUY" if order.side == OrderSide.BUY else "SELL",
             "quantity": order.quantity,
-            "order_type": "MARKET" if order.order_type == OrderType.MARKET else "LIMIT",
+            "order_type": _KITE_ORDER_TYPES[order.order_type],
             "product": order.product,
+            "validity": "DAY",
         }
-        if order.order_type == OrderType.LIMIT:
-            if order.price is None:
-                raise ValueError("a limit order requires a price")
-            payload["price"] = order.price
+        if (price := order_price(order)) is not None:
+            payload["price"] = price
+        else:
+            payload["market_protection"] = MARKET_PROTECTION_AUTOMATIC
+        if (trigger := order_trigger(order)) is not None:
+            payload["trigger_price"] = trigger
+        if order.tag:
+            payload["tag"] = order.tag
         return payload
 
     async def place_order(self, order: OrderRequest) -> BrokerOrderResult:
@@ -245,6 +262,9 @@ class ZerodhaKiteAdapter:
                     quantity=int(row.get("quantity", 0)),
                     status=row.get("status", ""),
                     average_price=row.get("average_price"),
+                    filled_quantity=int(row.get("filled_quantity") or 0),
+                    tag=row.get("tag"),
+                    message=row.get("status_message"),
                 )
             )
         return orders
@@ -266,8 +286,9 @@ class ZerodhaKiteAdapter:
                 BrokerPosition(
                     symbol=row.get("tradingsymbol", ""),
                     quantity=int(row.get("quantity", 0)),
-                    average_price=float(row.get("average_price", 0.0)),
-                    pnl=float(row.get("pnl", 0.0)),
+                    average_price=float(row.get("average_price") or 0.0),
+                    pnl=float(row.get("pnl") or 0.0),
+                    product=row.get("product"),
                 )
             )
         return positions
@@ -424,7 +445,7 @@ class ZerodhaKiteAdapter:
 
     async def _nse_tokens(self) -> dict[str, str]:
         """tradingsymbol -> instrument_token for NSE cash equities and NSE indices."""
-        global _nse_token_cache, _nse_token_cache_at, _nse_equity_symbols
+        global _nse_token_cache, _nse_token_cache_at, _nse_equity_symbols, _nse_price_steps
         now = time.monotonic()
         if (
             _nse_token_cache is not None
@@ -449,6 +470,7 @@ class ZerodhaKiteAdapter:
             )
         tokens: dict[str, str] = {}
         equities: set[str] = set()
+        steps: dict[str, float] = {}
         for row in csv.DictReader(io.StringIO(resp.text)):
             symbol = (row.get("tradingsymbol") or "").upper()
             token = row.get("instrument_token")
@@ -457,8 +479,10 @@ class ZerodhaKiteAdapter:
                 tokens.setdefault(symbol, token)
                 if is_equity:
                     equities.add(symbol)
+                    steps.setdefault(symbol, float(row.get("tick_size") or 0.0))
         _nse_token_cache = tokens
         _nse_equity_symbols = frozenset(equities)
+        _nse_price_steps = steps
         _nse_token_cache_at = now
         return tokens
 
@@ -501,6 +525,13 @@ class ZerodhaKiteAdapter:
         except InstrumentNotFoundError:
             return False
         return True
+
+    async def price_step(self, symbol: str) -> float:
+        await self._nse_tokens()
+        step = _nse_price_steps.get(symbol.strip().upper())
+        if not step:
+            raise InstrumentNotFoundError("zerodha", symbol)
+        return step
 
     async def stream_tokens(self, symbols: Sequence[str]) -> dict[str, int]:
         """Our symbol -> Kite's instrument token, for the market-data WebSocket

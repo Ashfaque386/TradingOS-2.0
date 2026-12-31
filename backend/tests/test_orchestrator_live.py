@@ -12,12 +12,17 @@ from sqlalchemy import select, update
 from src.brokers.base import (
     BrokerOrder,
     BrokerOrderResult,
+    BrokerPosition,
     BrokerQuote,
+    BrokerRequestError,
+    InstrumentNotFoundError,
     MarginInfo,
     OrderSide,
+    OrderType,
 )
 from src.core.config import get_settings
 from src.core.roles import Role
+from src.engine.risk.circuit_breaker import BrokerServerError
 from src.models.audit_log import AuditLog
 from src.models.kill_switch_state import KillSwitchState
 from src.models.orchestrator_live_order import OrchestratorLiveOrder
@@ -39,14 +44,36 @@ from tests.test_orchestrator_trading import (
 
 
 class FakeBroker:
+    """A pretend broker: what it is sent is kept, and a test says what becomes of it. Nothing here
+    reaches a real one."""
+
     broker_name = "zerodha"
 
     def __init__(self, price: float = 1000.5, margin: float = 10_000_000.0) -> None:
-        self.price, self.margin = price, margin
+        self.price, self.margin, self.step = price, margin, 0.05
         self.placed: list = []
-        self.orders: dict[str, tuple[str, float | None]] = {}
+        self.orders: dict[str, tuple] = {}  # number -> (status, average price[, how many filled])
         self.stamp: datetime | None = None
-        self.refuse: str | None = None
+        self.refuse: str | None = None  # every order
+        self.refuse_stops: str | None = None
+        # what happens to the answer: "arrived" (the broker has the order), "vanished" (it has not)
+        self.lose: str | None = None
+        self.cancelled: list[str] = []
+        self.on_cancel: dict[str, tuple] = {}  # what an order turns out to be when cancelled
+        self.book_down = False
+        self.outside: dict[str, int] = {}  # shares bought or sold there without the app
+        self.positions_down = False
+
+    async def get_positions(self) -> list[BrokerPosition]:
+        if self.positions_down:
+            raise BrokerServerError(503, "zerodha GET /portfolio/positions: unreachable")
+        held = dict(self.outside)
+        for (status, _, *filled), order in zip(self.orders.values(), self.placed, strict=True):
+            done = order.quantity if status == "COMPLETE" else (filled[0] if filled else 0)
+            sign = 1 if order.side == OrderSide.BUY else -1
+            if done:
+                held[order.symbol] = held.get(order.symbol, 0) + sign * done
+        return [BrokerPosition(s, q, 0.0, 0.0, "MIS") for s, q in held.items()]
 
     async def get_quote(self, symbol: str) -> BrokerQuote:
         return BrokerQuote(
@@ -57,19 +84,42 @@ class FakeBroker:
     async def get_margin(self) -> MarginInfo:
         return MarginInfo(self.margin, 0.0, {})
 
+    async def price_step(self, symbol: str) -> float:
+        if not self.step:
+            raise InstrumentNotFoundError("zerodha", symbol)
+        return self.step
+
     async def place_order(self, order) -> BrokerOrderResult:
-        if self.refuse:
-            raise RuntimeError(self.refuse)
+        stop = order.order_type == OrderType.STOP_MARKET
+        if self.refuse or (stop and self.refuse_stops):
+            raise BrokerRequestError(400, self.refuse or self.refuse_stops)
+        if self.lose == "vanished":
+            raise BrokerServerError(503, "zerodha POST /orders/regular: unreachable")
         oid = f"OID{len(self.placed) + 1}"
         self.placed.append(order)
-        self.orders[oid] = ("OPEN", None)
+        self.orders[oid] = ("TRIGGER PENDING" if stop else "OPEN", None)
+        if self.lose == "arrived":
+            raise BrokerServerError(503, "zerodha POST /orders/regular: unreachable")
         return BrokerOrderResult(oid, "submitted", {})
 
+    async def cancel_order(self, oid: str) -> BrokerOrderResult:
+        self.cancelled.append(oid)
+        self.orders[oid] = self.on_cancel.get(oid, ("CANCELLED", None))
+        return BrokerOrderResult(oid, "cancelled", {})
+
     async def get_order_book(self) -> list[BrokerOrder]:
-        return [
-            BrokerOrder(oid, "UPCO", OrderSide.BUY, 1, status, price)
-            for oid, (status, price) in self.orders.items()
-        ]
+        if self.book_down:
+            raise BrokerServerError(503, "zerodha GET /orders: unreachable")
+        rows = []
+        for (oid, now), order in zip(self.orders.items(), self.placed, strict=True):
+            status, price, *filled = now
+            rows.append(
+                BrokerOrder(
+                    oid, order.symbol, order.side, order.quantity, status, price,
+                    filled_quantity=filled[0] if filled else 0, tag=order.tag,
+                )
+            )  # fmt: skip
+        return rows
 
     def fill(self, oid: str, price: float) -> None:
         self.orders[oid] = ("COMPLETE", price)
@@ -82,6 +132,8 @@ def live_mode(monkeypatch, lenient):  # noqa: F811 - the fixture above
     monkeypatch.setattr(s, "orchestrator_live_autonomy", "off")
     monkeypatch.setattr(s, "orchestrator_ticket_seconds", 120)
     monkeypatch.setattr(s, "paper_quote_max_exchange_age_seconds", 0)
+    monkeypatch.setattr(s, "live_starting_capital", 500_000.0)
+    monkeypatch.setattr(live, "CONFIRM_PAUSES", (0.0, 0.0))
     return s
 
 
@@ -142,7 +194,9 @@ def test_a_yes_must_name_the_order():
 async def test_a_live_entry_waits_is_approved_filled_and_exits_through_the_broker(
     db_session_factory, live_mode
 ):
+    """The whole way with a broker that refuses the stop: the app watches the stop itself."""
     broker = FakeBroker()
+    broker.refuse_stops = "stops are not taken"
     source = upco_source([1001.0] * 10 + [994.0] * 5)
     trader = live_trader(db_session_factory, broker)
     out = await opened(trader, source, a_signal())
@@ -182,8 +236,12 @@ async def test_a_live_entry_waits_is_approved_filled_and_exits_through_the_broke
 
     broker.fill("OID1", 1000.6)
     said = await trader.manage(source, at(10, 1), st(at(10, 1)))
-    assert [(d.step, d.verdict) for d in said] == [("order", "filled")]
+    assert [(d.step, d.verdict) for d in said] == [("order", "filled"), ("stop", "watched")]
     assert "the broker's fill" in said[0].reason and "₹1,000.60" in said[0].reason
+    assert "stops are not taken" in said[1].reason and "watches the stop at ₹995.00" in (
+        said[1].reason
+    )
+    assert alerts.message(said[1])[1] == "Live stop not at the broker — UPCO"
     async with db_session_factory() as db:
         row = (await db.execute(select(OrchestratorTrade))).scalar_one()
     assert (row.mode, row.status, row.entry_price, row.stop) == ("live", "open", 1000.6, 995.0)
@@ -201,6 +259,9 @@ async def test_a_live_entry_waits_is_approved_filled_and_exits_through_the_broke
         "sell", "submitted", "stop",
     )  # fmt: skip
     assert exit_ticket.decided_by == "orchestrator: the entry's yes (admin@x)"
+    async with db_session_factory() as db:  # a refused stop is not asked for again each minute
+        stops = select(OrchestratorLiveOrder).where(OrchestratorLiveOrder.kind == "stop")
+        assert len((await db.execute(stops)).scalars().all()) == 1
     assert await trader.manage(source, now, st(now)) == []  # not sent twice
     broker.fill("OID2", 994.5)
     closed = await trader.manage(source, now, st(now))
@@ -213,9 +274,14 @@ async def test_a_live_entry_waits_is_approved_filled_and_exits_through_the_broke
     assert [a for a in await actions(db_session_factory) if a.startswith("orchestrator.")] == [
         "orchestrator.live_order_waiting",
         "orchestrator.live_order_approved",
+        "orchestrator.live_order_sending",
         "orchestrator.live_order_submitted",
         "orchestrator.live_order_filled",
+        "orchestrator.live_stop_approved",
+        "orchestrator.live_order_sending",
+        "orchestrator.live_order_failed",
         "orchestrator.live_exit_approved",
+        "orchestrator.live_order_sending",
         "orchestrator.live_order_submitted",
         "orchestrator.live_order_filled",
     ]
@@ -227,9 +293,20 @@ async def test_an_exit_worth_more_than_the_position_cap_is_still_sent(
     """A short's buy-back at its stop is worth more than the short was at entry; the exit leaves
     nothing open, so the position limit does not hold it (found on paper, 2026-12-16)."""
     broker = FakeBroker(price=1010.0)
+    trade_id = uuid.uuid4()
     async with db_session_factory() as db:
+        db.add(
+            OrchestratorTrade(
+                id=trade_id, day=DAY, mode="live", playbook="orb", symbol="UPCO", side="sell",
+                quantity=50, entry_at=datetime.now(UTC), entry_price=1000.0, stop=1010.0,
+                target=980.0, flat_by="15:10", status="open", costs=0.0, details={},
+                instrument="equity", lot_size=1, legs=[], entry_value=1000.0, price_source="t",
+                modelled=False,
+            )
+        )  # fmt: skip
+        await db.commit()
         ticket = await live.open_exit(
-            db, day=DAY, run_id=None, trade_id=uuid.uuid4(), symbol="UPCO", side="buy",
+            db, day=DAY, run_id=None, trade_id=trade_id, symbol="UPCO", side="buy",
             quantity=50, reason="stop", words="Buy back 50 UPCO at market, live: its stop.",
             approved_by="admin@x",
         )  # fmt: skip
@@ -431,6 +508,7 @@ async def test_live_trades_stocks_only(db_session_factory, live_mode, monkeypatc
 
 async def test_a_restart_keeps_the_tickets_and_an_exit_at_the_broker(db_session_factory, live_mode):
     broker = FakeBroker()
+    broker.refuse_stops = "stops are not taken"
     trader = live_trader(db_session_factory, broker)
     source = upco_source([1001.0] * 10 + [994.0] * 5)
     await opened(trader, source, a_signal())

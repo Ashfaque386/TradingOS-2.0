@@ -73,6 +73,8 @@ class InstrumentResolver(Protocol):
 
     async def listed_names(self) -> tuple[list[str], set[str]]: ...
 
+    async def price_step(self, symbol: str) -> float: ...
+
     async def futures_for(self, underlying: str) -> list[FuturesContract]: ...
 
     async def options_for(self, underlying: str) -> list[OptionContract]: ...
@@ -94,6 +96,8 @@ class OptionEntry:
 class SymbolIndex:
     equities: dict[str, str] = field(default_factory=dict)  # TRADING SYMBOL -> instrument_key
     indices: dict[str, str] = field(default_factory=dict)  # NAME or TRADING SYMBOL -> key
+    # TRADING SYMBOL -> the share's price step in rupees (the file gives tick sizes in paise).
+    price_steps: dict[str, float] = field(default_factory=dict)
     # (UNDERLYING, expiry year, expiry month) -> the monthly future. Upstox names a future
     # `NIFTY FUT 27 OCT 26`; this system names it `futures_symbol(...)`, so lookups go by what
     # both share: the underlying and the month it expires in.
@@ -163,6 +167,8 @@ def build_symbol_index(rows: list[dict[str, Any]]) -> SymbolIndex:
             symbol = row.get("trading_symbol")
             if symbol:
                 index.equities.setdefault(str(symbol).upper(), key)
+                step = float(row.get("tick_size") or 0.0) / 100
+                index.price_steps.setdefault(str(symbol).upper(), step)
         elif segment == INDEX_SEGMENT:
             for name in (row.get("name"), row.get("trading_symbol")):
                 if name:
@@ -229,6 +235,12 @@ class UpstoxInstruments:
         if key is None:
             raise UpstoxInstrumentNotFoundError(symbol)
         return key
+
+    async def price_step(self, symbol: str) -> float:
+        step = (await self._current_index()).price_steps.get(symbol.strip().upper())
+        if not step:
+            raise UpstoxInstrumentNotFoundError(symbol)
+        return step
 
     async def listed_names(self) -> tuple[list[str], set[str]]:
         """(cash equity trading symbols, index names) in the current instrument file."""

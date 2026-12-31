@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { LiveOrder } from '../lib/api'
-import { countdown, normalisedWords, ordered, outcome, secondsLeft, wordsMatch } from '../lib/live-orders'
+import { countdown, normalisedWords, ordered, outcome, secondsLeft, whatFor, wordsMatch } from '../lib/live-orders'
 
 // Live mode's orders (lib/live-orders.ts): the approving words are compared as the server compares
 // them, and each ticket's state is said in words.
@@ -10,7 +10,7 @@ function order(over: Partial<LiveOrder> = {}): LiveOrder {
     id: 'a', day: '2026-12-15', kind: 'entry', trade_id: null, symbol: 'SBIN', side: 'buy', quantity: 44,
     product: 'MIS', phrase: 'BUY 44 SBIN K7Q2', status: 'waiting', autonomous: false, words: 'Buy 44 SBIN at market.',
     plan: {}, created_at: '2026-12-15T04:30:00Z', expires_at: '2026-12-15T04:32:00Z', decided_by: null,
-    decided_at: null, broker_name: null, broker_order_id: null, quote_price: null, fill_price: null, reason: null,
+    decided_at: null, broker_name: null, broker_order_id: null, quote_price: null, fill_price: null, filled_quantity: null, reason: null,
     ...over,
   }
 }
@@ -39,6 +39,10 @@ test('each outcome is said, and waiting tickets come first', () => {
   expect(outcome(order({ status: 'failed', reason: 'no broker is connected' }))).toBe('Not sent: no broker is connected')
   expect(outcome(order({ status: 'declined', decided_by: 'risk@x' }))).toBe('Declined, not sent by risk@x')
   expect(outcome(order({ status: 'expired' }))).toBe('Expired, not sent')
+  expect(outcome(order({ status: 'dry_run' }))).toBe('Dry run: every check passed, not sent')
+  expect(outcome(order({ status: 'unknown', reason: 'the line dropped' }))).toBe('No answer from the broker yet: the line dropped')
+  expect(outcome(order({ status: 'filled', fill_price: 1120.4, filled_quantity: 44 }))).toBe('Filled at ₹1,120.40')
+  expect(outcome(order({ status: 'filled', fill_price: 1120.4, filled_quantity: 20 }))).toBe('Filled at ₹1,120.40, 20 of 44')
   const split = ordered([
     order({ id: 'old', status: 'filled', created_at: '2026-12-15T04:00:00Z' }),
     order({ id: 'late', expires_at: '2026-12-15T04:40:00Z' }),
@@ -47,4 +51,10 @@ test('each outcome is said, and waiting tickets come first', () => {
   ])
   expect(split.waiting.map((o) => o.id)).toEqual(['soon', 'late'])
   expect(split.done.map((o) => o.id)).toEqual(['new', 'old'])
+})
+
+test('a ticket says whether it opens a trade, closes one, or is the stop resting at the broker', () => {
+  expect(whatFor(order())).toBe('Buy 44 SBIN')
+  expect(whatFor(order({ kind: 'exit', side: 'sell' }))).toBe('Exit: Sell 44 SBIN')
+  expect(whatFor(order({ kind: 'stop', side: 'sell' }))).toBe('Stop: Sell 44 SBIN')
 })

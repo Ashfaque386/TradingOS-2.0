@@ -159,11 +159,12 @@ export interface OrchestratorReport {
 }
 // ---- Live mode's orders (backend/src/orchestrator/live.py, Phase 7) ----
 
-export type LiveOrderStatus = 'waiting' | 'approved' | 'submitted' | 'filled' | 'rejected' | 'cancelled' | 'failed' | 'expired' | 'declined'
+export type LiveOrderStatus = 'waiting' | 'approved' | 'submitted' | 'filled' | 'rejected' | 'cancelled' | 'failed' | 'expired' | 'declined' | 'dry_run' | 'unknown'
 export interface LiveOrder {
   id: string
   day: string
-  kind: 'entry' | 'exit'
+  /** a stop rests at the broker from the moment its entry filled */
+  kind: 'entry' | 'exit' | 'stop'
   trade_id: string | null
   symbol: string
   side: 'buy' | 'sell'
@@ -183,6 +184,8 @@ export interface LiveOrder {
   broker_order_id: string | null
   quote_price: number | null
   fill_price: number | null
+  /** how many of `quantity` filled, once it has ended */
+  filled_quantity: number | null
   reason: string | null
 }
 export const getLiveOrders = (day?: string) => apiGet<LiveOrder[]>(`/api/v1/orchestrator/live-orders${day ? `?day=${day}` : ''}`)
@@ -232,6 +235,8 @@ export interface GoLiveState {
   notes: string[]
   sign_off: { id: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string | null; decided_at: string | null; problem: string | null } | null
   live_allowed: boolean
+  /** Whether the live starting capital is set; live is refused without it. */
+  capital_set: boolean
   /** Whether the sign-off needs someone other than the person who asked (Settings > Security). */
   second_person: boolean
 }

@@ -64,6 +64,28 @@ test('the page answers whether the desk can trade real money, and shows what is 
   await expect(waiting(page)).toContainText('Nothing is waiting.')
 })
 
+test('what only the person can do stands beside the checks, with where to do it', async ({ page }) => {
+  await login(page, E2E_USERS.admin)
+  await page.goto('/system/go-live')
+
+  const list = page.getByRole('region', { name: 'Only you can do these' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  await expect(list.getByTestId('only-you-static-ip')).toContainText('The app cannot check this.')
+  await expect(list.getByTestId('only-you-capital')).toHaveAttribute('data-light', 'amber')
+  await expect(list.getByRole('link', { name: 'Set it in Trading desk' })).toHaveAttribute('href', '/settings')
+  await expect(list.getByRole('link', { name: 'Sign in under Brokers' })).toHaveAttribute('href', '/settings/brokers')
+  await page.screenshot({ path: 'test-results/go-live.png', fullPage: true })
+})
+
+test('someone who may not read the checks still sees what has to be done', async ({ page }) => {
+  await login(page, E2E_USERS.risk)
+  await page.goto('/system/go-live')
+
+  const list = page.getByRole('region', { name: 'Only you can do these' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  await expect(list.locator('[data-light]')).toHaveCount(0)
+})
+
 test('a second person rejects with a reason, and it moves to what was decided before', async ({ page }) => {
   await login(page, E2E_USERS.risk)
   const sent = await withRequest(page)

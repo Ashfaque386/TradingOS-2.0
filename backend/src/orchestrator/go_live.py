@@ -17,7 +17,8 @@ used (src.engine.risk.go_live_gate, unchanged, its thresholds too):
   failure. The streak is src.orchestration.go_live_evidence.clean_shadow_streak's.
 
 Setting "Trade on" to live (src.api.routes.operator_settings) is refused with the gate's reasons
-until it passes, and then until an administrator or a risk manager other than the person who asked
+until it passes, while the live starting capital is not set (the live kill switch measures losses
+against it), and then until an administrator or a risk manager other than the person who asked
 approves the sign-off (an ApprovalRequest, on System > Go live). With Settings > Security > "Ask a
 second person" off, the person who asked may approve it too; turned on again, such a sign-off stops
 counting at once. A sign-off is good for seven days. Nothing here is cached: every answer is worked
@@ -56,6 +57,7 @@ SYSTEM_FAILURES = (
     "no broker is connected",
     "the broker's quote could not be read",
     "the account's margin could not be read",
+    "the stock's price step could not be read",
     "the ticket is not the order that was approved",
     "the broker refused the order",
     "it was approved after its time ran out",
@@ -199,7 +201,9 @@ async def live_refused(db: AsyncSession, *, now: datetime | None = None) -> list
     """Why "Trade on" may not be set to live now; empty when it may."""
     now = now or datetime.now(UTC)
     _, result = await readiness(db, today=now.astimezone(IST).date())
-    reasons = list(result.reasons)
+    from src.orchestrator.live import capital_problem
+
+    reasons = [*result.reasons, *filter(None, [capital_problem()])]
     problem = sign_off_problem(await latest_sign_off(db), now)
     if problem:
         reasons.append(problem)
@@ -219,6 +223,10 @@ async def request_sign_off(db: AsyncSession, *, requested_by: str) -> ApprovalRe
         raise SignOffRefused(
             409, "The go-live gate does not pass yet: " + "; ".join(result.reasons)
         )
+    from src.orchestrator.live import capital_problem
+
+    if (problem := capital_problem()) is not None:
+        raise SignOffRefused(409, f"Not yet: {problem}.")
     last = await latest_sign_off(db)
     if last is not None and last.status == ApprovalStatus.PENDING:
         raise SignOffRefused(409, "A go-live sign-off is already waiting for a decision.")
