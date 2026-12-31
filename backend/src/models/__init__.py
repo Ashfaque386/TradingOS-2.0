@@ -45,6 +45,7 @@ from src.models.prompt_version import PromptVersion, PromptVersionStatus
 from src.models.refresh_token import RefreshToken
 from src.models.research import ResearchProposal, ResearchStudy
 from src.models.risk_limit import RiskLimit, RiskLimitChangeRequest, RiskLimitChangeStatus
+from src.models.rule_test import RuleTest
 from src.models.scheduled_job_override import ScheduledJobOverride
 from src.models.scheduled_job_run import ScheduledJobRun, ScheduledJobRunStatus
 from src.models.screener_journal import JournalEntry, ScreenerWatch
@@ -100,6 +101,7 @@ __all__ = [
     "RiskLimit",
     "RiskLimitChangeRequest",
     "RiskLimitChangeStatus",
+    "RuleTest",
     "ScheduledJobOverride",
     "ScheduledJobRun",
     "ScheduledJobRunStatus",

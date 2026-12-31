@@ -1959,6 +1959,47 @@ class ResearchStudyResponse(BaseModel):
     proposals: list[ResearchProposalResponse]
 
 
+class RuleTestResponse(BaseModel):
+    """One trading rule tested on years of prices (src.orchestrator.rule_tests)."""
+
+    id: str
+    name: str
+    does: str
+    universe: str
+    traded_on: str
+    settings: dict[str, Any]  # what each setting is, in words, and its value
+    source: str  # standard, or agent: the optimization agent asked for it
+    why: str
+    status: str
+    passed: bool | None
+    results: dict[str, Any]
+    error: str | None
+    tested_at: str | None
+
+
+class PriceHistoryResponse(BaseModel):
+    """How far the years of one-minute prices have come (src.data.minute_history)."""
+
+    wanted: int
+    started: int
+    complete: int
+    years: int
+    days: int
+    last_session: str
+    through: str | None
+    running: bool
+    at: str | None
+    note: str | None
+    failed: dict[str, str]
+
+
+class RuleTestsResponse(BaseModel):
+    history: PriceHistoryResponse
+    testing: dict[str, int] | None
+    note: str | None
+    tests: list[RuleTestResponse]
+
+
 class OrchestratorPnlResponse(BaseModel):
     """Today's money in one of the orchestrator's modes (from its own trades)."""
 

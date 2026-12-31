@@ -79,6 +79,56 @@ test('a portfolio manager reads a proposed money limit but does not decide it', 
   await expect(waiting.getByRole('button')).toHaveCount(0)
 })
 
+const rule = (over: object) => ({
+  id: 'r1', name: 'Opening-range break', does: 'd', universe: 'stocks', traded_on: 'the F&O stocks, bought or sold and closed the same day',
+  settings: { 'minutes the range is taken over': 15, 'target, times the stop\u2019s distance; none: held to 3:10 PM': null }, source: 'standard', why: '', status: 'done', passed: false, error: null, tested_at: `${DAY}T16:00:00Z`,
+  results: {
+    why: 'it loses money after costs', hidden: null, names: 210,
+    shown: { trades: 13744, won: 5000, net: -90000, avg_r: -0.12, gross_r: 0.03, t: -8.8 },
+    years: [-1, -1, 1, -1].map((net) => ({ to: DAY, trades: 3000, won: 1000, net, avg_r: net / 10, gross_r: 0, t: -2 })),
+  },
+  ...over,
+})
+const history = { wanted: 227, started: 227, complete: 227, years: 5, days: 1240, last_session: DAY, through: DAY, running: false, at: null, note: null, failed: {} }
+
+test('every new rule tested is listed with what it came to, a pass first', async ({ page }) => {
+  await page.route('**/api/v1/research/rules', (route) =>
+    route.fulfill({
+      json: {
+        history, testing: null, note: null,
+        tests: [
+          rule({}),
+          rule({
+            id: 'r2', name: 'Dip in a rising trend', traded_on: 'the F&O stocks, bought and kept for days', source: 'agent', why: 'Few, larger trades.', passed: true,
+            results: { ...rule({}).results, why: 'it made money after costs in 5 of 5 years, the hidden one among them', shown: { trades: 900, won: 520, net: 41000, avg_r: 0.14, gross_r: 0.2, t: 3.4 } },
+          }),
+          rule({ id: 'r3', status: 'waiting', results: {}, passed: null }),
+        ],
+      },
+      headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*', 'access-control-allow-credentials': 'true' },
+    }),
+  )
+  await login(page, E2E_USERS.pm)
+  await openPage(page, '/strategy/research')
+  const rules = page.getByRole('region', { name: 'New rules: 1 of 2 passes' })
+  await expect(rules).toContainText('Prices of 227 names are here, up to 24 Dec 2026. 1 test still to run.')
+  const rows = rules.locator('tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Dip in a rising trend')
+  await expect(rows.first()).toContainText('Passed: it made money after costs in 5 of 5 years, the hidden one among them.')
+  await expect(rows.first()).toContainText('The AI asked for it: Few, larger trades.')
+  await expect(rows.last()).toContainText('−0.12R')
+  await expect(rows.last()).toContainText('13,744 trades')
+  await expect(rows.last()).toContainText('1 of 4')
+  await expect(rows.last()).toContainText('none')
+})
+
+test('with no prices yet, the page says when the rules are tested', async ({ page }) => {
+  await login(page, E2E_USERS.pm)
+  await openPage(page, '/strategy/research')
+  await expect(page.getByRole('region', { name: 'New rules' })).toContainText('No rule is tested yet.')
+})
+
 test('an administrator sets how far the research may go; others read it', async ({ page }) => {
   await login(page, E2E_USERS.admin)
   await openPage(page, '/strategy/research')

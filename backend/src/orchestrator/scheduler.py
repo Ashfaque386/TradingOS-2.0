@@ -16,7 +16,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import get_settings
-from src.orchestrator import alerts, news, reports, research
+from src.orchestrator import alerts, news, reports, research, rule_tests
 from src.orchestrator.loop import Orchestrator
 from src.orchestrator.sources import IST, LiveScreenerSource
 
@@ -28,6 +28,7 @@ NEWS_JOB_ID = "orchestrator_news"
 DAILY_REPORT_JOB_ID = "orchestrator_daily_report"
 WEEKLY_REPORT_JOB_ID = "orchestrator_weekly_report"
 RESEARCH_JOB_ID = "orchestrator_research"
+RULE_TESTS_JOB_ID = "orchestrator_rule_tests"
 
 _orchestrator: Orchestrator | None = None
 
@@ -119,6 +120,15 @@ def start_orchestrator_scheduler(
         IntervalTrigger(minutes=30),
         args=[session_factory],
         id=RESEARCH_JOB_ID,
+        max_instances=1,
+        coalesce=True,
+    )
+    # New rules on years of prices (rule_tests.py): after the study, once the prices are there.
+    scheduler.add_job(
+        rule_tests.run_rule_tests_job,
+        IntervalTrigger(minutes=30),
+        args=[session_factory],
+        id=RULE_TESTS_JOB_ID,
         max_instances=1,
         coalesce=True,
     )

@@ -234,6 +234,36 @@ limit, so the approval asks for the change as Settings > Risk limits does and a 
 agrees to it (unless that is off). All of it is in the audit log. A newer proposal for the same value
 supersedes a pending one. A study takes about a minute a day studied.
 
+### New rules, on years of prices
+
+A study changes the settings of the rules the desk has, over the last weeks. Whether any rule is worth
+trading is a larger question, asked of five years of one-minute prices (January 2027: over them the
+opening-range breakout is no better than chance on NIFTY, and loses on large stocks once costs count).
+
+- **The prices**: `backend/src/data/minute_history.py`, `<data lake>/minute_history/`: the F&O stocks,
+  NIFTY, BANKNIFTY and India VIX, from the broker, "Years of past prices for testing new rules"
+  (`minute_history_years`, 5; 0 is off). `minute_history_job.py` looks every 20 minutes and works only
+  after the day's study, never between 8 AM and 7 PM on a trading day. It goes on where it stopped. A
+  split or a bonus changes the broker's past prices, so a name whose last kept day no longer agrees is
+  fetched again. The nightly backup leaves them out: they can be fetched again.
+- **The rules**: `backend/src/engine/rules/`. Same-day ones on the stocks (as shares) and on NIFTY and
+  BANKNIFTY (as one bought option, priced by a model from the VIX of the day before): opening range,
+  break of yesterday's high or low, opening gap, return to the day's average price, late-day momentum.
+  Rules that buy shares and hold them 1 to 10 days: new high, dip in a rising trend, strongest stocks.
+  Trades are sized to the desk's limits and pay the desk's costs, and 0.03% for the bid-ask gap.
+- **The verdict** (`judge.py`): the last of the five years is hidden. A rule passes when it made money
+  after costs in at least three of the four shown years and over them all, its average is three standard
+  errors or more above zero (the trades of a day count as one), and then, looked at once, the hidden
+  year made money too. A rule that holds for days must also beat holding the whole list over the same
+  days, because today's list has only the stocks that did well enough to stay on it.
+- **What is tested**: a list of 20 first, then up to `orchestrator_research_ideas` a night the
+  optimization agent picks from the same rules inside fixed ranges (`rule_ideas.py`). It sees the shown
+  years only, writes no code and decides nothing. `rule_tests.py` runs them under the study's lock and
+  keeps every result (`rule_tests`), the failures too. The same test never runs twice.
+
+Strategy > Research lists them all. A rule that passes is told once (a `report` alert) and changes
+nothing: adding it to paper trading is a person's decision and separate work.
+
 ## Live mode (Phase 7)
 
 "Trade on" (`orchestrator_mode`) is paper or live, read when a session starts: a change during one

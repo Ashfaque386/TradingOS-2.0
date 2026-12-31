@@ -29,6 +29,7 @@ from pathlib import Path
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import get_settings
@@ -75,6 +76,8 @@ from src.orchestration.fundamentals_jobs import (
 )
 from src.orchestration.holiday_reminder import HOLIDAY_REMINDER_JOB_ID, run_holiday_reminder_job
 from src.orchestration.job_schedule import RUN_LATE_IF_MISSED
+from src.orchestration.minute_history_job import EVERY_MINUTES as MINUTE_HISTORY_EVERY
+from src.orchestration.minute_history_job import MINUTE_HISTORY_JOB_ID, run_minute_history_job
 from src.security.secrets_store import SecretsStoreError, get_secrets_store
 
 logger = structlog.get_logger(__name__)
@@ -504,6 +507,18 @@ def start_market_data_scheduler(
             **soon,
             **RUN_LATE_IF_MISSED,
         )
+
+    # Years of one-minute prices for the rule tests (src/orchestration/minute_history_job.py): it
+    # looks often and works only in the evening, after the day's study.
+    scheduler.add_job(
+        with_job_correlation_id(MINUTE_HISTORY_JOB_ID, run_minute_history_job),
+        IntervalTrigger(minutes=MINUTE_HISTORY_EVERY),
+        args=[session_factory],
+        id=MINUTE_HISTORY_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
 
     for hour, minute in BROKER_RECORDING_TIMES_IST:
         job_id = f"{BROKER_RECORDING_JOB_ID}_{hour:02d}{minute:02d}"

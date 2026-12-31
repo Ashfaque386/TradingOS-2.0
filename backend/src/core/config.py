@@ -274,6 +274,8 @@ class Settings(BaseSettings):
     # How many changes the optimization agent may ask a study to try (0: none). Its ideas are played
     # by the same code as the fixed ones and judged only on days it was not shown.
     orchestrator_research_ideas: int = 4
+    # Years of one-minute prices kept for testing new rules (src.data.minute_history); 0: none.
+    minute_history_years: int = 5
     # What a study may try, and how far (src.core.research_ranges): only what differs from the
     # ranges the code starts with. Saved from Strategy > Research, not from the environment.
     research_ranges: dict[str, dict[str, Any]] = Field(default_factory=dict)

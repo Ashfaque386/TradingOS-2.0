@@ -691,22 +691,29 @@ def busy() -> bool:
     return _lock.locked()
 
 
-async def run_research_job(session_factory: async_sessionmaker[AsyncSession]) -> None:
-    """Off-day research on its own: on a day without a session, or after 19:00 IST on one, once a
-    day, while `orchestrator_research` is on."""
+async def due(session_factory: async_sessionmaker[AsyncSession], now: datetime) -> bool:
+    """Whether the day's study is still to come and could start at `now` (IST): on a day without a
+    session, or after 19:00 on one, once a day, while `orchestrator_research` is on."""
     from src.data.nse_calendar import is_nse_trading_day
     from src.engine.paper_trading.market_hours import IST
 
-    if get_settings().orchestrator_research != "on" or busy():
-        return
-    now = datetime.now(IST)
+    if get_settings().orchestrator_research != "on":
+        return False
     if is_nse_trading_day(now.date()) and now.time() < time(19, 0):
-        return
+        return False
     async with session_factory() as db:
         since = datetime.combine(now.date(), time(0, 0), tzinfo=IST)
         done_today = (
             await db.execute(select(ResearchStudy.id).where(ResearchStudy.started_at >= since))
         ).first()
-    if done_today:
+    return done_today is None
+
+
+async def run_research_job(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Off-day research on its own, when it is `due`."""
+    from src.engine.paper_trading.market_hours import IST
+
+    now = datetime.now(IST)
+    if busy() or not await due(session_factory, now):
         return
     await run_study(session_factory, requested_by="research-schedule", today=now.date())

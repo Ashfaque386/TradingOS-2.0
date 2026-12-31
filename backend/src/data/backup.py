@@ -26,6 +26,7 @@ from pathlib import Path
 from shutil import copy2
 
 from src.data import lake
+from src.data.minute_history import SUBDIR as HISTORY
 
 MANIFEST_FILENAME = "manifest.json"
 
@@ -64,7 +65,10 @@ SCREENER_SESSIONS_GLOB = "screener/sessions/*.json"
 
 
 def _backed_up_files(root: Path) -> list[Path]:
-    return lake.all_parquet_files(root) + sorted(root.glob(SCREENER_SESSIONS_GLOB))
+    """Everything that could not be had again: the years of minute prices kept for the rule tests
+    (src.data.minute_history) are the broker's, some gigabytes, and are fetched again instead."""
+    kept = [p for p in lake.all_parquet_files(root) if p.relative_to(root).parts[0] != HISTORY]
+    return kept + sorted(root.glob(SCREENER_SESSIONS_GLOB))
 
 
 def _row_count(path: Path) -> int:

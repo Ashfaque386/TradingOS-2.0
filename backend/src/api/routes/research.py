@@ -29,10 +29,13 @@ from src.api.schemas import (
     FitsResponse,
     PlaybookBacktestRequest,
     PlaybookBacktestResponse,
+    PriceHistoryResponse,
     ResearchProposalResponse,
     ResearchRangeResponse,
     ResearchStudyRequest,
     ResearchStudyResponse,
+    RuleTestResponse,
+    RuleTestsResponse,
     SetResearchRangesRequest,
     StageRiskLimitChangeRequest,
 )
@@ -41,11 +44,14 @@ from src.core import operator_settings as ops
 from src.core.config import get_settings
 from src.core.db import get_db, get_session_factory
 from src.core.rbac import Role, register_policy, require_role
+from src.engine.rules import catalog
 from src.models.playbook_backtest import PlaybookBacktest
 from src.models.research import ResearchProposal, ResearchStudy
+from src.models.rule_test import RuleTest
 from src.models.user import User
+from src.orchestration import minute_history_job
 from src.orchestration.risk_limit_catalog import limit_spec
-from src.orchestrator import backtest, fit, research, research_ranges
+from src.orchestrator import backtest, fit, research, research_ranges, rule_tests
 from src.orchestrator.sources import IST
 from src.orchestrator.trading import Limits
 
@@ -63,6 +69,7 @@ register_policy("POST", "/api/v1/research/proposals/{proposal_id}/reject", roles
 register_policy("GET", "/api/v1/research/ranges", roles=list(Role))
 register_policy("PUT", "/api/v1/research/ranges", roles=[Role.SYSTEM_ADMINISTRATOR])
 register_policy("GET", "/api/v1/research/fits", roles=list(Role))
+register_policy("GET", "/api/v1/research/rules", roles=list(Role))
 register_policy("GET", "/api/v1/research/backtests", roles=list(Role))
 register_policy("GET", "/api/v1/research/backtests/{backtest_id}", roles=list(Role))
 register_policy(
@@ -319,6 +326,36 @@ async def get_fits(_user: User = Depends(require_role)) -> FitsResponse:
         day=day.isoformat() if day else None, max_loss=lim.max_loss_per_trade,
         position=lim.money.position, counts=fit.counts(rows),
         rows=[FitRow.model_validate(asdict(r)) for r in rows],
+    )  # fmt: skip
+
+
+# ---- new rules, tested on years of prices
+
+
+def _rule_test(row: RuleTest) -> RuleTestResponse:
+    rule = catalog.RULES.get(row.rule)
+    known = rule.settings if rule else {}
+    return RuleTestResponse(
+        id=str(row.id), name=rule.name if rule else row.rule, does=rule.does if rule else "",
+        universe=row.universe, traded_on=catalog.UNIVERSE_WORDS.get(row.universe, row.universe),
+        settings={(known[k].words if k in known else k): v for k, v in row.params.items()},
+        source=row.source, why=row.why, status=row.status, passed=row.passed,
+        results=row.results, error=row.error, tested_at=_iso(row.tested_at),
+    )  # fmt: skip
+
+
+@router.get("/rules")
+async def list_rule_tests(
+    db: AsyncSession = Depends(get_db),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+    _current_user: User = Depends(require_role),
+) -> RuleTestsResponse:
+    """Every trading rule tested, the failures too, and how far the prices they need have come."""
+    now = rule_tests.status()
+    return RuleTestsResponse(
+        history=PriceHistoryResponse(**await minute_history_job.status(session_factory)),
+        testing=now["testing"], note=now["note"],
+        tests=[_rule_test(r) for r in await rule_tests.every(db)],
     )  # fmt: skip
 
 

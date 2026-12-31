@@ -26,6 +26,7 @@ import { settingsHref } from '@/lib/settings-view'
 import { usePolling } from '@/lib/use-polling'
 import { Ideas } from './research-ideas'
 import { Ranges } from './research-ranges'
+import { RuleTests } from './rule-tests'
 
 // The off-day research: what each study came to, everything it tried, how that held up on days it never
 // saw, and the changes it proposes. A proposal changes nothing until a person approves it.
@@ -96,6 +97,8 @@ export function ResearchView() {
       ) : (
         <Study key={shown.id} study={shown} latest={shown.id === latest?.id} onLatest={() => setPicked(null)} />
       )}
+
+      <RuleTests />
 
       <Ranges mayChange={can(role, 'PUT /api/v1/research/ranges')} />
 

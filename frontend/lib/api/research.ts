@@ -105,6 +105,62 @@ export const startResearchStudy = () => apiPost<ResearchStudy>('/api/v1/research
 export const approveResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/approve`, {})
 export const rejectResearchProposal = (id: string) => apiPost<ResearchProposal>(`/api/v1/research/proposals/${id}/reject`, {})
 
+/** One new trading rule tested on years of prices (backend/src/orchestrator/rule_tests.py). */
+export interface RuleScore {
+  trades: number
+  won: number
+  net: number
+  avg_r: number | null
+  gross_r: number | null
+  /** Standard errors above zero. */
+  t: number | null
+  /** What it made more than simply holding the same stocks, in rupees: rules that hold for days. */
+  over_holding?: number
+}
+export interface RuleTest {
+  id: string
+  name: string
+  does: string
+  universe: string
+  traded_on: string
+  settings: Record<string, number | string | null>
+  source: 'standard' | 'agent'
+  why: string
+  status: 'waiting' | 'done' | 'failed'
+  passed: boolean | null
+  results: {
+    why?: string
+    shown?: RuleScore
+    years?: (RuleScore & { to: string })[]
+    /** Null while its hidden year was not looked at. */
+    hidden?: RuleScore | null
+    names?: number
+    first_day?: string
+    last_day?: string
+  }
+  error: string | null
+  tested_at: string | null
+}
+export interface RuleTests {
+  history: {
+    wanted: number
+    started: number
+    complete: number
+    years: number
+    days: number
+    last_session: string
+    through: string | null
+    running: boolean
+    at: string | null
+    note: string | null
+    failed: Record<string, string>
+  }
+  testing: { done: number; of: number; tests: number } | null
+  note: string | null
+  tests: RuleTest[]
+}
+export const getRuleTests = () => apiGet<RuleTests>('/api/v1/research/rules')
+
 /** What the research may do with one setting (backend/src/orchestrator/research_ranges.py). */
 export interface ResearchRange {
   key: string

@@ -155,6 +155,19 @@ OPERATING_VALUES: tuple[OperatingValue, ...] = (
         advanced=True,
     ),
     OperatingValue(
+        "minute_history_years",
+        "trading-desk",
+        "The trading day",
+        "Years of past prices for testing new rules",
+        "One-minute prices of the F&O stocks, NIFTY and BANKNIFTY, fetched from the broker in the "
+        "evening. Five years take about 2 GB. 0: none.",
+        "integer",
+        unit="years",
+        minimum=0,
+        maximum=5,
+        advanced=True,
+    ),
+    OperatingValue(
         "orchestrator_mode",
         "trading-desk",
         "Paper or live",

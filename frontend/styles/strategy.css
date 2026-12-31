@@ -257,6 +257,26 @@
   .goes b {
     text-align: right;
   }
+  .rule-table [data-passed] > :first-child {
+    box-shadow: inset 3px 0 0 var(--up);
+    padding-left: 0.75rem;
+  }
+  .rule-state {
+    margin-bottom: 1rem;
+  }
+  .rule-table th[scope='row'] {
+    width: 100%;
+    min-width: 9rem;
+    white-space: normal;
+  }
+  .rule-table th > b {
+    display: block;
+    color: var(--ink-2);
+    font-weight: 500;
+  }
+  .rule-table th > b.up {
+    color: var(--up);
+  }
   .study-table th button {
     font-weight: 650;
     white-space: nowrap;
