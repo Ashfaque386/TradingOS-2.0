@@ -5,14 +5,16 @@ the env-backed fields on `Settings`, the same order `src.agents.llm_router`
 resolves a chat provider's credentials in -- so memory adds no second place to
 paste a key.
 
-There is deliberately no built-in fallback embedder. A hash, a bag-of-words
-vector or anything else that needs no model would "work" and make similarity
-search return confident-looking nonsense, which is worse than reporting that
-memory is unavailable. `build_embedding_provider` therefore returns a reason
-instead of a provider whenever it cannot build a real one, and the memory
-service surfaces that reason verbatim.
+Nothing here ever stands in for a model: a hash or a bag-of-words vector would "work" and make
+similarity search return confident-looking nonsense, which is worse than reporting that memory is
+unavailable. `build_embedding_provider` therefore returns a reason instead of a provider whenever it
+cannot build a real one, and the memory service surfaces that reason verbatim. The backup for a
+provider that does not answer is a real model too: `built-in`, bge-small-en-v1.5 run inside this
+process (src/memory/builtin_model.py), whose vectors are kept apart from the chosen model's.
 
-Providers: Ollama (a locally pulled embedding model, e.g. `nomic-embed-text`),
+DeepSeek is not here because its API has no embedding model (checked 1 January 2027).
+
+Providers: built-in, Ollama (a locally pulled embedding model, e.g. `nomic-embed-text`),
 OpenAI, Gemini, Custom (any OpenAI-compatible `/v1/embeddings` server) and
 sentence-transformers (a model run inside the backend process itself: no server, no
 API key, nothing leaves the machine -- but it needs the optional `local-embeddings`
@@ -34,11 +36,14 @@ import httpx
 import structlog
 
 from src.core.config import Settings
+from src.memory import builtin_model
 from src.security.llm_provider_store import LlmProviderCredentials, get_llm_provider_store
 
 logger = structlog.get_logger(__name__)
 
-SUPPORTED_PROVIDERS = ("ollama", "openai", "gemini", "custom", "sentence-transformers")
+BUILT_IN = "built-in"
+BUILT_IN_MODEL = "bge-small-en-v1.5"
+SUPPORTED_PROVIDERS = (BUILT_IN, "ollama", "openai", "gemini", "custom", "sentence-transformers")
 SENTENCE_TRANSFORMERS_MODULE = "sentence_transformers"
 _TIMEOUT_SECONDS = 60.0
 
@@ -222,6 +227,40 @@ class SentenceTransformersEmbeddings:
         return _validate(self.name, texts, vectors)
 
 
+@dataclass
+class BuiltInEmbeddings:
+    """The model in the app's own image: no server, no key and no internet. Encoding runs in a
+    worker thread, so it never blocks the event loop."""
+
+    folder: str
+    model: str = BUILT_IN_MODEL
+    name: str = BUILT_IN
+
+    def _encode(self, texts: list[str]) -> list[list[float]]:
+        model = builtin_model.load(self.folder)
+        return [model.encode(text) for text in texts]
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        try:
+            vectors = await asyncio.to_thread(self._encode, texts)
+        except Exception as exc:  # noqa: BLE001 - a missing package or a damaged file
+            raise EmbeddingError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
+        return _validate(self.name, texts, vectors)
+
+
+def built_in_provider(settings: Settings) -> tuple[EmbeddingProvider | None, str | None]:
+    """The built-in model, or (None, why not)."""
+    folder = settings.memory_builtin_model_dir.strip()
+    if not builtin_model.is_installed(folder):
+        return None, (
+            "the built-in memory model is not in this installation (the app's image has it; "
+            "elsewhere, scripts/fetch_memory_model.py downloads it)"
+        )
+    if importlib.util.find_spec("onnxruntime") is None:
+        return None, "the built-in memory model needs the onnxruntime package"
+    return BuiltInEmbeddings(folder=folder), None
+
+
 def _stored_credentials(provider: str) -> LlmProviderCredentials | None:
     try:
         return get_llm_provider_store().get_credentials(provider)
@@ -236,6 +275,8 @@ def build_embedding_provider(
     written for an operator to act on: it names the exact setting to fix."""
     provider = settings.memory_embedding_provider.strip().lower()
     model = settings.memory_embedding_model.strip()
+    if provider == BUILT_IN:
+        return built_in_provider(settings)
     if not provider:
         return None, "MEMORY_EMBEDDING_PROVIDER is not set (one of: " + ", ".join(
             SUPPORTED_PROVIDERS

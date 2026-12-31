@@ -44,7 +44,7 @@ described the per-strategy switch and order path that were retired with the olde
 | Frontend | Next.js, TypeScript, Tailwind, in `frontend/` |
 | Database | PostgreSQL 16 |
 | Data lake | DuckDB and Parquet |
-| Agent memory | Qdrant |
+| Agent memory | Qdrant, with an embedding model built into the image as the backup for the chosen one |
 | Pub/sub | Redis 7 |
 | Secrets | An encrypted store on the machine (one key, `SECRETS_ENCRYPTION_KEY`) |
 | Deployment | One container (the root `Dockerfile`, under supervisord), run by Docker Compose, self-hosted |

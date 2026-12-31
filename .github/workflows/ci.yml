@@ -155,6 +155,17 @@ jobs:
           done
           exit 1
 
+      # The agents' memory: its built-in model, as the image build fetches it, so
+      # tests/test_memory_builtin.py runs the real one.
+      - uses: actions/cache@v6
+        with:
+          path: ~/memory-model
+          key: memory-model-${{ hashFiles('backend/scripts/fetch_memory_model.py') }}
+      - name: Fetch the memory's built-in model
+        run: |
+          python backend/scripts/fetch_memory_model.py "$HOME/memory-model"
+          echo "MEMORY_BUILTIN_MODEL_DIR=$HOME/memory-model" >> "$GITHUB_ENV"
+
       # config/tradingos.config.json and config/nse_holidays.json live at
       # the repo root and reach the backend container at runtime via
       # docker-compose.yml's bind mount (./config:/app/config onto

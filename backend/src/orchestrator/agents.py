@@ -23,11 +23,16 @@ have added to never waits on them.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from src.agents.llm_router import LlmCompletionResult
 
 logger = structlog.get_logger(__name__)
 
@@ -36,6 +41,25 @@ logger = structlog.get_logger(__name__)
 ANSWER_SECONDS = 45.0
 TIMEOUT_SECONDS = 75.0
 MAX_WORDS_CHARS = 700
+PROVIDER_NAMES = {
+    "anthropic": "Claude", "openai": "OpenAI", "gemini": "Gemini", "deepseek": "DeepSeek",
+    "ollama": "Ollama", "custom": "your own server",
+}  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class Written:
+    """An agent's words, and which AI wrote them: "DeepSeek (deepseek-v4-pro)". `instead_of` names
+    the ones asked first that did not answer, so a backup's words are never taken for theirs."""
+
+    text: str
+    by: str
+    instead_of: str | None = None
+
+    def signature(self) -> str:
+        if self.instead_of is None:
+            return f"written by {self.by}"
+        return f"written by {self.by}, because {self.instead_of} did not answer"
 
 
 def agent_enabled(agent_id: str) -> bool:
@@ -45,10 +69,29 @@ def agent_enabled(agent_id: str) -> bool:
     return effective is None or effective.enabled
 
 
-async def ask(
+def ai_name(provider: str, model: str | None = None) -> str:
+    """An AI in words: "DeepSeek (deepseek-v4-pro)"."""
+    name = PROVIDER_NAMES.get(provider, provider)
+    return f"{name} ({model})" if model else name
+
+
+def _asked_first(result: LlmCompletionResult) -> str | None:
+    """The providers that are set up, come before the one that answered, and did not. One that was
+    never set up is not named: it was never expected to answer."""
+    if not result.failed_providers:
+        return None
+    from src.agents.llm_router import configured_llm_providers
+
+    set_up = set(configured_llm_providers())
+    missed = [ai_name(p.value) for p in result.failed_providers if p in set_up]
+    return " and ".join(missed) or None
+
+
+async def answer(
     agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS, each: float = ANSWER_SECONDS
-) -> str | None:
-    """The agent's answer as it came, or None (switched off, no model, too slow, or empty)."""
+) -> Written | None:
+    """The agent's answer as it came and who wrote it, or None (switched off, no model, too slow,
+    or empty)."""
     if not agent_enabled(agent_id):
         return None
     from src.agents.llm_router import get_llm_router
@@ -61,13 +104,32 @@ async def ask(
     except Exception as exc:  # noqa: BLE001 - no words is an answer: nothing waits on them
         logger.info("orchestrator.agent_silent", agent=agent_id, reason=type(exc).__name__)
         return None
-    return (result.text or "").strip() or None
+    text = (result.text or "").strip()
+    if not text:
+        return None
+    return Written(text, ai_name(result.provider.value, result.model), _asked_first(result))
+
+
+async def ask(
+    agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS, each: float = ANSWER_SECONDS
+) -> str | None:
+    """The agent's answer as it came, or None."""
+    said = await answer(agent_id, task, timeout=timeout, each=each)
+    return said.text if said else None
+
+
+async def sign(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> Written | None:
+    """The agent's words on `task`, on one line and short, with who wrote them, or None."""
+    said = await answer(agent_id, task, timeout=timeout)
+    if said is None:
+        return None
+    return Written(" ".join(said.text.split())[:MAX_WORDS_CHARS], said.by, said.instead_of)
 
 
 async def write(agent_id: str, task: str, *, timeout: float = TIMEOUT_SECONDS) -> str | None:
-    """The agent's words on `task`, on one line and short, or None."""
-    text = " ".join((await ask(agent_id, task, timeout=timeout) or "").split())
-    return text[:MAX_WORDS_CHARS] or None
+    """The same words, unsigned."""
+    said = await sign(agent_id, task, timeout=timeout)
+    return said.text if said else None
 
 
 RULES = (
@@ -91,7 +153,10 @@ def plan_task(plan: str) -> str:
 
 
 def review_task(
-    report: str, mistakes: dict[str, int] | None = None, lessons: list[str] | None = None
+    report: str,
+    mistakes: dict[str, int] | None = None,
+    lessons: list[str] | None = None,
+    alike: list[str] | None = None,
 ) -> str:
     tagged = ""
     if lessons:
@@ -100,6 +165,8 @@ def review_task(
             + " ".join(lessons)
             + "\nSay whether today repeats one of them."
         )
+    if alike:
+        tagged += "\nEarlier days the memory agent found most like today: " + " ".join(alike)
     if mistakes:
         counts = ", ".join(f"{k} {n}" for k, n in mistakes.items())
         tagged += (
@@ -113,9 +180,12 @@ def review_task(
     )
 
 
-async def desk_context(db: AsyncSession, *, now: datetime | None = None) -> str:
+async def desk_context(
+    db: AsyncSession, *, now: datetime | None = None, about: str | None = None
+) -> str:
     """What the CEO chat knows of the desk: today's mode, trades, latest decisions, the latest
-    report and research study, in a few lines."""
+    report and research study, in a few lines; and the earlier days closest to the question
+    (`about`), from the memory."""
     from src.core.config import get_settings
     from src.models.orchestrator_decision import OrchestratorDecision
     from src.models.orchestrator_report import OrchestratorReport
@@ -170,10 +240,12 @@ async def desk_context(db: AsyncSession, *, now: datetime | None = None) -> str:
     ).scalar_one_or_none()
     if report is not None:
         lines.append(f"Latest report, {report.title}: {report.body[:400]}")
-    from src.orchestrator.reports import recent_lessons
+    from src.orchestrator.lessons import alike, recent, recent_days
 
-    if lessons := await recent_lessons(db, day + timedelta(days=1)):
+    if lessons := await recent(db, day + timedelta(days=1)):
         lines.append("Lessons from recent days (the memory agent's): " + " ".join(lessons))
+    if about and (found := await alike(about, await recent_days(db, day + timedelta(days=1)))):
+        lines.append("Earlier days closest to the question (the memory): " + " ".join(found))
     study = (
         await db.execute(
             select(ResearchStudy)

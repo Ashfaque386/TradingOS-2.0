@@ -22,6 +22,8 @@ from src.data.nse_holiday_store import load_at_startup as load_settings_holidays
 from src.data.nse_special_session_store import load_at_startup as load_special_sessions
 from src.gateway.apply import apply_config_from_file
 from src.gateway.watcher import ConfigWatcher
+from src.memory.service import get_memory_service
+from src.memory.settings_store import source_from_factory
 from src.models.agent_config_version import ConfigVersionStatus
 from src.observability.audit_middleware import AuditLoggingMiddleware
 from src.observability.correlation import CorrelationIdMiddleware
@@ -53,6 +55,7 @@ from src.orchestration.market_data_scheduler import start_market_data_scheduler
 from src.orchestration.notification_scheduler import start_notification_scheduler
 from src.orchestration.risk_monitor_scheduler import start_risk_monitor_scheduler
 from src.orchestration.screener_minute_scheduler import start_screener_minute_scheduler
+from src.orchestrator.lessons import catch_up as lessons_catch_up
 from src.orchestrator.scheduler import start_orchestrator_scheduler
 
 configure_logging()
@@ -111,6 +114,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await load_special_sessions(AsyncSessionLocal)
     except Exception:  # noqa: BLE001 - the Screener then knows the regular session only
         logger.exception("nse_special_sessions.not_loaded")
+
+    # The memory's saved model, for the jobs that write to it without a request (the daily report's
+    # lesson): until 1 Jan 2027 only opening the Memory page connected it, and no lesson was kept.
+    get_memory_service().bind_override_source(source_from_factory(AsyncSessionLocal))
 
     # A stored signing key anyone could know (the public placeholder) is replaced here, before the
     # first request: every session ends once, and the audit log and the log say so. If that fails,
@@ -190,6 +197,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # A Monday the machine was off made no report; once started, the missed weeks are written.
     investor_report_catch_up_task = investor_report_catch_up(AsyncSessionLocal)
 
+    # A lesson the memory could not take on its evening is stored now.
+    lessons_catch_up_task = lessons_catch_up(AsyncSessionLocal)
+
     # Phase 19 (docs/phase19-audit.md Part 1.2): registers every real
     # APScheduler instance so GET /api/v1/system/scheduled-jobs can read
     # their live next_run_time -- the audit's own finding was that no
@@ -232,6 +242,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     scheduler_wake_task.cancel()
     backup_catch_up_task.cancel()
     investor_report_catch_up_task.cancel()
+    lessons_catch_up_task.cancel()
     market_data_scheduler.shutdown(wait=False)
     audit_scheduler.shutdown(wait=False)
     backup_scheduler.shutdown(wait=False)

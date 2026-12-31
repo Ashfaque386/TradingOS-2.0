@@ -122,6 +122,17 @@ export const getOrchestratorTrades = (opts: { day?: string; runId?: string } = {
 export const setOrchestrator = (on: boolean) =>
   apiPut<OrchestratorStatus>('/api/v1/orchestrator/control', { orchestrator: on ? 'on' : 'off' })
 export const getRecordedDays = () => apiGet<{ day: string; source: string }[]>('/api/v1/orchestrator/replays/days')
+/** What a period's refused setups would have made (backend/src/orchestrator/refused.py). */
+export interface RefusedSetups {
+  setups: number
+  followed: number
+  won: number
+  net: number
+  avg_r: number | null
+  not_followed: Record<string, number>
+  /** one by one, the best first: a day's report only */
+  rows?: { symbol: string; playbook: string; side: 'buy' | 'sell'; at: string; why: string; net: number; r: number; exit: string }[]
+}
 /** A daily or weekly report of the playbooks' paper trades (backend/src/orchestrator/reports.py). */
 export interface OrchestratorReport {
   id: string
@@ -141,6 +152,8 @@ export interface OrchestratorReport {
     avg_r: number | null
     weighed: number
     skipped: Record<string, number>
+    /** missing on reports written before 1 January 2027, and when nothing was refused */
+    refused?: RefusedSetups
   }
   created_at: string
 }

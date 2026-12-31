@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+import pandas as pd
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -129,6 +130,34 @@ async def test_intraday_ingestion_is_idempotent(
     )  # re-writing the identical batch adds nothing at the storage layer
 
 
+async def test_a_run_where_every_symbol_fails_is_still_recorded(
+    db_session_factory: async_sessionmaker[AsyncSession], lake_root: Path
+):
+    """31 Dec 2026, 1:08 PM: the internet dropped, 22 stocks failed with a long message each, and
+    the run crashed on "value too long for character varying(1024)" instead of being recorded."""
+
+    class Unreachable(FakeMarketDataProvider):
+        def intraday_minute_bars(self, symbol: str, day: date) -> pd.DataFrame:
+            raise ConnectionError(f"{symbol}: " + "the broker could not be reached " * 4)
+
+    symbols = [f"STOCK{i}" for i in range(22)]
+    async with db_session_factory() as db:
+        run = await md.run_intraday_ingestion(
+            db, provider=Unreachable(), root=lake_root, symbols=symbols, day=TRADING_DAY
+        )
+    assert run.status == "failed" and run.error_message is not None
+    assert len(run.error_message) <= 1024 and "STOCK0" in run.error_message
+    assert run.error_message.endswith("more")
+
+
+def test_error_words_fit_their_column():
+    assert md._error_words(None) is None and md._error_words("short") == "short"
+    long = "e" * 300
+    assert md._error_words("; ".join([long] * 5)) == "; ".join([long] * 3) + "; and 2 more"
+    one = md._error_words("x" * 3000)
+    assert len(one) == 1024 and one.endswith("…")
+
+
 async def test_corporate_actions_ingestion_upsert_is_idempotent(
     db_session_factory: async_sessionmaker[AsyncSession], provider: FakeMarketDataProvider
 ):
@@ -240,3 +269,7 @@ async def test_catalog_refresh_and_backup_pipelines_run(
         )
     assert backup_result.status == "success"
     assert backup_result.symbols_processed == 1  # one parquet file backed up
+
+
+def test_the_error_length_is_the_columns():
+    assert md._ERROR_CHARS == MarketDataProvenance.__table__.c.error_message.type.length

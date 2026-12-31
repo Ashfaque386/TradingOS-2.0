@@ -6,6 +6,7 @@ import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import { Segments } from '@/components/ui/segments'
 import { type TradeMode, getOrchestratorReports } from '@/lib/api'
 import { usePolling } from '@/lib/use-polling'
+import { RefusedList } from './refused-setups'
 
 const MODES = [{ id: 'paper', label: 'Paper' }, { id: 'live', label: 'Live' }] as const
 
@@ -35,6 +36,7 @@ export function DeskNotes() {
                 <details open={i === 0}>
                   <summary>{n.title}</summary>
                   {n.body.split('\n').filter((line) => line.trim()).map((line, j) => <p key={j}>{line}</p>)}
+                  {n.numbers.refused && <RefusedList refused={n.numbers.refused} />}
                 </details>
               </li>
             ))}

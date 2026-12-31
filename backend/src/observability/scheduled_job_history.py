@@ -11,7 +11,7 @@ reads back.
 
 import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -23,9 +23,12 @@ from src.models.scheduled_job_run import ScheduledJobRun, ScheduledJobRunStatus
 
 logger = structlog.get_logger(__name__)
 
-# Only the most recent N firings per (scheduler, job_id) are kept -- see
-# ScheduledJobRun's docstring for why unbounded retention isn't needed here.
+# The most recent N firings per (scheduler, job_id) are kept, and a failed one for two weeks: a job
+# that runs every five minutes fills N in four hours, and on 31 December 2026 a crash at 1:08 PM was
+# gone from System > Health the same evening. MAX_FAILURES bounds a job that fails every time.
 _MAX_RUNS_PER_JOB = 50
+FAILURES_KEPT_FOR = timedelta(days=14)
+MAX_FAILURES = 100
 
 
 async def _record_run(
@@ -44,21 +47,28 @@ async def _record_run(
                 error=error,
             )
         )
-        stale_ids = (
-            (
-                await db.execute(
-                    select(ScheduledJobRun.id)
-                    .where(
-                        ScheduledJobRun.scheduler == scheduler_name,
-                        ScheduledJobRun.job_id == event.job_id,
-                    )
-                    .order_by(ScheduledJobRun.scheduled_run_time.desc())
-                    .offset(_MAX_RUNS_PER_JOB)
+        await db.flush()  # this run counts among the newest
+        past_the_newest = (
+            await db.execute(
+                select(
+                    ScheduledJobRun.id, ScheduledJobRun.status, ScheduledJobRun.scheduled_run_time
                 )
+                .where(
+                    ScheduledJobRun.scheduler == scheduler_name,
+                    ScheduledJobRun.job_id == event.job_id,
+                )
+                .order_by(ScheduledJobRun.scheduled_run_time.desc())
+                .offset(_MAX_RUNS_PER_JOB)
             )
-            .scalars()
-            .all()
-        )
+        ).all()
+        since = datetime.now(UTC) - FAILURES_KEPT_FOR
+        failures = [
+            row.id
+            for row in past_the_newest
+            if row.status == ScheduledJobRunStatus.FAILED and row.scheduled_run_time >= since
+        ]
+        kept = set(failures[:MAX_FAILURES])
+        stale_ids = [row.id for row in past_the_newest if row.id not in kept]
         if stale_ids:
             await db.execute(delete(ScheduledJobRun).where(ScheduledJobRun.id.in_(stale_ids)))
         await db.commit()

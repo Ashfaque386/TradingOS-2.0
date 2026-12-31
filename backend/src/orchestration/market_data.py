@@ -72,6 +72,23 @@ def _tagged(bars: pd.DataFrame) -> pd.DataFrame:
     return bars.assign(**{lake.SOURCE_COLUMN: lake.SYNTHETIC_SOURCE})
 
 
+_ERROR_CHARS = 1024  # market_data_provenance.error_message
+
+
+def _error_words(message: str | None) -> str | None:
+    """A run's errors, short enough for their column: when the broker cannot be reached every symbol
+    fails with its own message (22 of them on 31 December 2026), and the run must still be
+    recorded. Whole messages are kept from the front, then how many more there were."""
+    if message is None or len(message) <= _ERROR_CHARS:
+        return message
+    errors = message.split("; ")
+    for kept in range(len(errors) - 1, 0, -1):
+        words = f"{'; '.join(errors[:kept])}; and {len(errors) - kept} more"
+        if len(words) <= _ERROR_CHARS:
+            return words
+    return message[: _ERROR_CHARS - 1] + "…"
+
+
 async def _record_provenance(
     db: AsyncSession,
     *,
@@ -91,7 +108,7 @@ async def _record_provenance(
         status=status,
         symbols_processed=symbols_processed,
         rows_ingested=rows_ingested,
-        error_message=error_message,
+        error_message=_error_words(error_message),
         details=details,
         started_at=started_at,
     )
@@ -541,7 +558,7 @@ async def run_symbol_history_backfill(
         symbols_processed=0 if error else 1,
         rows_ingested=rows,
         started_at=started,
-        error_message=error[:1000] if error else None,
+        error_message=error,
         details=details,
     )
     await db.commit()

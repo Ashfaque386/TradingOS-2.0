@@ -18,13 +18,12 @@ flows named in that pass and has grown since:
   check failing with no response at all or answering 429/503 (no sign-out), an
   unreachable server showing a retry screen that recovers without a new login,
   and a genuinely rejected session still going to the login screen.
-- `agent-memory.spec.ts` -- the Agent memory panel. With no Qdrant server or
-  embedding provider (CI's situation) it reports itself unavailable with the
-  backend's own reason; an admin can save, reload and reset the embedding
-  choice, which is stored in the database; only an admin sees that form. Two
-  further tests -- add/search/delete a memory and the role limits -- run only when
-  memory is actually online and are skipped otherwise (see "Memory-online tests"
-  below).
+- `agent-memory.spec.ts` -- the agents' memory (Agents > Memory): which AI writes and which one finds
+  notes, the built-in model standing in for one that does not answer, a note added, found and
+  deleted, and the role limits. An admin can save, reload and reset the choice of model, which is
+  stored in the database; only an admin sees that form. Without a Qdrant server the page reports
+  the memory off with the backend's own reason, and three of the tests skip (see "Memory-online
+  tests" below).
 - `broker-quotes-logic.spec.ts` -- the wording of a broker's refused-quote line. No browser or backend.
 - `paged-lists.spec.ts` -- the instrument master read a page at a time with the total (130 equities and 120 option contracts
   written by `scripts/seed_e2e_instruments.py`).
@@ -168,24 +167,23 @@ all of it again after the file. Fixture data, never market data.
 
 ## Memory-online tests
 
-Two tests in `agent-memory.spec.ts` -- add/search/delete a memory and the role
-limits -- run only when memory is actually online, and skip otherwise. CI's
-stack has no Qdrant server and no embedding provider, so CI never runs them;
-run them by hand. Start a Qdrant server, make an embedding provider reachable,
-and add these to the backend's environment (step 3 above):
+Three tests in `agent-memory.spec.ts` (add/search/delete a memory, the role limits, and the built-in
+model standing in for one that does not answer) run only when memory is online, and skip otherwise.
+The test image and CI have what they need: a Qdrant server and the app's built-in model. For a
+backend started by hand:
+
+```
+docker run -d -p 6333:6333 qdrant/qdrant:v1.20.4
+python backend/scripts/fetch_memory_model.py .local/memory-model     # once, 67 MB
+```
+
+and in the backend's environment (step 3 above):
 
 ```
 QDRANT_URL=http://localhost:6333
-MEMORY_EMBEDDING_PROVIDER=ollama
-MEMORY_EMBEDDING_MODEL=nomic-embed-text      # ollama pull nomic-embed-text first
-OLLAMA_BASE_URL=http://localhost:11434       # wherever that Ollama is reachable from the backend
+MEMORY_BUILTIN_MODEL_DIR=<the checkout>/.local/memory-model
 ```
 
-e.g. `docker run -d -p 6333:6333 qdrant/qdrant:v1.19.2`. Use a **throwaway**
-Qdrant: `agent-memory.spec.ts` writes (and deletes) test memories in whatever
-Qdrant the backend points at. With memory online the pipeline specs also read
-from it (they recall lessons) but a normal run records nothing -- only generated
-code that fails validation is ever remembered -- so they leave it as they found it.
-(An embedding choice saved from the panel overrides these two variables --
-`agent-memory.spec.ts` saves and resets one -- so run against a database that
-has none saved if you want the environment values to be what's tested.)
+Use a **throwaway** Qdrant: the specs write (and delete) test memories in whatever Qdrant the backend
+points at. A choice of model saved from the page wins over the environment, and `agent-memory.spec.ts`
+saves and resets one.

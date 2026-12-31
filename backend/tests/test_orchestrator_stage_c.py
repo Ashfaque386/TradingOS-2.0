@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.core.roles import Role
+from src.gateway.schema import LlmProvider
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.models.playbook_backtest import PlaybookBacktest
@@ -19,8 +20,9 @@ from tests.test_orchestrator_trading import DAY, PASSWORD
 
 
 class _Result:
-    def __init__(self, text: str):
-        self.text = text
+    def __init__(self, text: str, provider=LlmProvider.DEEPSEEK, failed=()):
+        self.text, self.provider, self.model = text, provider, "a-model"
+        self.failed_providers = failed
 
 
 class _Router:
@@ -50,6 +52,29 @@ async def test_an_agent_writes_when_a_model_answers_and_is_silent_otherwise(monk
     assert await agents.write("news-agent", "task") is None
     _router(monkeypatch, _Router("x" * 2_000))
     assert len(await agents.write("news-agent", "task")) == agents.MAX_WORDS_CHARS
+
+
+async def test_words_say_which_ai_wrote_them_and_whose_place_it_took(monkeypatch):
+    """1 Jan 2027: a review by the small backup model looked just like DeepSeek's."""
+
+    class Backup:
+        async def complete(self, *, agent_id, prompt, timeout=None):
+            return _Result(
+                "  Two   stops. ", LlmProvider.OLLAMA, (LlmProvider.DEEPSEEK, LlmProvider.OPENAI)
+            )
+
+    monkeypatch.setattr("src.agents.llm_router.get_llm_router", lambda: Backup())
+    monkeypatch.setattr(
+        "src.agents.llm_router.configured_llm_providers",
+        lambda: [LlmProvider.DEEPSEEK, LlmProvider.OLLAMA],  # OpenAI was never set up
+    )
+    said = await agents.sign("evaluator", "task")
+    assert said == agents.Written("Two stops.", "Ollama (a-model)", "DeepSeek")
+    assert said.signature() == "written by Ollama (a-model), because DeepSeek did not answer"
+
+    _router(monkeypatch, _Router("Fine."))
+    said = await agents.sign("evaluator", "task")
+    assert said.signature() == "written by DeepSeek (a-model)"
 
 
 async def test_a_switched_off_agent_is_never_asked(monkeypatch):
@@ -97,7 +122,10 @@ async def test_the_evaluator_reviews_a_report_only_when_asked_and_only_with_some
         plain = await reports.build(db, "daily", DAY, DAY)
         assert "Review" not in plain.body and router.asked == []
         reviewed = await reports.build(db, "daily", DAY, DAY, review=True)
-    assert reviewed.body.endswith("Review (Evaluator): Two stops in a row on retests.")
+    assert reviewed.body.endswith(
+        "Review (Evaluator, written by DeepSeek (a-model)): Two stops in a row on retests."
+    )
+    assert reviewed.numbers["review_by"] == "written by DeepSeek (a-model)"
     assert reviewed.numbers["review"] == "Two stops in a row on retests."
     assert router.asked[0][0] == "evaluator"
 
@@ -150,6 +178,24 @@ async def test_the_desk_context_tells_the_chat_about_the_day(db_session_factory)
     assert text.startswith("Desk on Monday 14 December 2026:")
     assert "Trade (paper): buy 1 UPCO at ₹100.00, orb, closed, net ₹120." in text
     assert "odds/skipped" in text
+
+
+async def test_a_question_brings_the_earlier_days_like_it_into_the_chat(
+    db_session_factory, monkeypatch
+):
+    asked = []
+
+    async def alike(about, leave_out=()):
+        asked.append((about, list(leave_out)))
+        return ["23 Dec: 1 trade(s), net ₹-754."]
+
+    monkeypatch.setattr("src.orchestrator.lessons.alike", alike)
+    now = datetime.combine(DAY, datetime.min.time())
+    async with db_session_factory() as db:
+        text = await agents.desk_context(db, now=now, about="Why do stops hit so fast?")
+        assert "closest to the question (the memory): 23 Dec: 1 trade(s)" in text
+        assert asked == [("Why do stops hit so fast?", [])]
+        assert "the memory" not in await agents.desk_context(db, now=now)  # no question, no search
 
 
 # ---------------------------------------------------------------- each agent's work

@@ -123,25 +123,18 @@ class Settings(BaseSettings):
     huggingface_api_key: str | None = None
     ollama_base_url: str = "http://localhost:11434"
 
-    # Agent long-term vector memory (src/memory/). Both halves are required
-    # and either one missing leaves memory honestly "unavailable" -- never a
-    # fake: there is no built-in fallback embedder, because a hash or random
-    # vector would make similarity search return confident-looking nonsense.
-    # `qdrant_url`: the Qdrant server (docker-compose.yml's `qdrant` service
-    # sets http://qdrant:6333); empty disables memory. The embedding
-    # provider is one of ollama|openai|gemini|custom and reuses that
-    # provider's credentials from Settings (the encrypted LLM provider
-    # store, then these env-backed fields above), so there is no second
-    # place to enter a key. These two are only the fallback: an operator's
-    # choice saved in the UI (the `memory_settings` table) wins over them.
-    # `memory_embedding_model` has no default on
-    # purpose: an embedding model is a real choice (Ollama needs one pulled,
-    # e.g. nomic-embed-text), and a dimension mismatch if it later changes is
-    # reported, not papered over.
+    # Agent long-term vector memory (src/memory/). It needs a Qdrant server (`qdrant_url`,
+    # docker-compose.yml sets it; empty disables memory) and a model that turns a note into
+    # numbers. That model is the operator's choice saved in the UI (the `memory_settings`
+    # table), else these two, else the built-in one. A chosen provider
+    # (ollama|openai|gemini|custom) reuses its credentials from Settings, so there is no
+    # second place to enter a key; when it does not answer, the built-in model takes over.
     qdrant_url: str = ""
     qdrant_api_key: str | None = None
     memory_embedding_provider: str = ""
     memory_embedding_model: str = ""
+    # Where the image build puts the built-in model (scripts/fetch_memory_model.py).
+    memory_builtin_model_dir: str = "/app/models/bge-small-en-v1.5"
     # How many prior lessons a pipeline run recalls into its prompts.
     memory_recall_limit: int = 3
     # The least cosine similarity a lesson needs to be recalled into a prompt at all. Without
@@ -152,6 +145,9 @@ class Settings(BaseSettings):
     # the last. Other embedding models score on different scales (OpenAI's are lower across
     # the board): re-tune this when MEMORY_EMBEDDING_MODEL changes. -1 disables the floor.
     memory_recall_min_score: float = Field(default=0.5, ge=-1.0, le=1.0)
+    # The same floor for the built-in model, whose scores sit higher. Measured on the desk's first
+    # 11 daily lessons: questions about trading reach 0.61-0.76 (one 0.52), others 0.37-0.54.
+    memory_builtin_recall_min_score: float = Field(default=0.55, ge=-1.0, le=1.0)
 
     # Strategy sandbox (src/engine/sandbox/, Build Spec §9) AND, as of
     # Phase 10, the real DuckDB + Parquet data lake root (src/data/lake.py)

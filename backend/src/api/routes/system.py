@@ -359,7 +359,7 @@ async def scheduled_job_history_endpoint(
                     ScheduledJobRun.job_id == job_id,
                 )
                 .order_by(ScheduledJobRun.scheduled_run_time.desc())
-                .limit(50)
+                .limit(200)  # the writer keeps at most 150: the newest, and two weeks of failures
             )
         )
         .scalars()

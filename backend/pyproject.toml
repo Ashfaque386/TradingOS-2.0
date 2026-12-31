@@ -80,6 +80,9 @@ dependencies = [
     # search against, so no Qdrant server is needed in CI. Checked against
     # the existing pins before adding (numpy/httpx/pydantic unchanged).
     "qdrant-client>=1.12,<2",
+    # The memory's built-in model (src/memory/builtin_model.py): runs a 67 MB ONNX file on the
+    # processor. Its only dependency not already here is flatbuffers.
+    "onnxruntime>=1.27,<2",
     # Two calendars are published only as PDFs: NSE's holiday circular for the next year and MOSPI's
     # release calendar (src/data/official_calendars.py). Pure Python, no dependencies of its own.
     "pypdf>=7.4,<8",
@@ -407,5 +410,6 @@ exclude = ["alembic/versions"]
 # other untyped-import case in this codebase's original 428-error backlog
 # (pandas, passlib, psutil) was closed instead with a real stub
 # package in the `dev` extra above, which this one genuinely has none for.
-module = ["apscheduler.*"]
+# `onnxruntime` is the same (no types, no stubs); src/memory/builtin_model.py is its only user.
+module = ["apscheduler.*", "onnxruntime.*"]
 ignore_missing_imports = true

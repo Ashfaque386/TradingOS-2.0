@@ -427,6 +427,7 @@ class LlmCompletionResult:
     failed_providers: tuple[LlmProvider, ...]
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    model: str | None = None  # the model that answered
 
 
 @dataclass(frozen=True, slots=True)
@@ -604,6 +605,7 @@ class LlmRouter:
                 failed_providers=tuple(p for p, _ in errors),
                 prompt_tokens=payload.prompt_tokens,
                 completion_tokens=payload.completion_tokens,
+                model=resolved,
             )
 
         raise LlmRouterExhaustedError(agent_id, errors)
@@ -816,6 +818,15 @@ def configured_llm_providers(
             continue
         found.append(provider)
     return found
+
+
+def first_choice() -> tuple[str, str] | None:
+    """The provider an "auto" call asks first and the model it is asked for, or None when no
+    provider is set up."""
+    configured = configured_llm_providers()
+    if not configured:
+        return None
+    return configured[0].value, resolve_model(configured[0], AUTO_MODEL, stored_default_models())
 
 
 def _iso_or_none(epoch_seconds: float | None) -> str | None:

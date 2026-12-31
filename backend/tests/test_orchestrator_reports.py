@@ -14,7 +14,7 @@ from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_report import OrchestratorReport
 from src.models.orchestrator_trade import OrchestratorTrade
 from src.notifications.types import AlertLevel
-from src.orchestrator import agents, alerts, news, reports
+from src.orchestrator import agents, alerts, lessons, news, reports
 from src.orchestrator import scheduler as scheduler_module
 from src.orchestrator.loop import Decision, Orchestrator, regular_session
 from src.orchestrator.states import DayState, state_at
@@ -420,9 +420,9 @@ async def test_the_days_report_is_credited_to_its_agents_and_kept_as_a_lesson(
     await traded_day(db_session_factory, lenient)
 
     async def review(agent_id, task, **_):
-        return "Two stops in a row on breakouts."
+        return agents.Written("Two stops in a row on breakouts.", "Ollama (tiny)", "DeepSeek")
 
-    monkeypatch.setattr(agents, "write", review)
+    monkeypatch.setattr(agents, "sign", review)
     report = await reports.run_daily_report_job(db_session_factory, today=DAY)
     assert report is not None
     async with db_session_factory() as db:
@@ -441,22 +441,92 @@ async def test_the_days_report_is_credited_to_its_agents_and_kept_as_a_lesson(
     assert set(lines) == {"post-trade-review-agent", "evaluator", "memory-agent"}
     assert lines["post-trade-review-agent"].step == "review"
     assert "Two stops in a row" in lines["evaluator"].reason
-    assert "memory store is not set up" in lines["memory-agent"].reason  # none in the tests
+    who = "written by Ollama (tiny), because DeepSeek did not answer"
+    assert who in lines["evaluator"].reason and f"Review (Evaluator, {who}):" in report.body
+    assert "the memory is not available now" in lines["memory-agent"].reason  # none in the tests
+    assert lines["memory-agent"].details["in_memory"] is False
     assert lines["memory-agent"].symbol is None  # never counted as a setup
 
-    asked: list[str] = []
+    async with db_session_factory() as db:
+        before = await lessons.recent(db, DAY + timedelta(days=1))
+        assert len(before) == 1 and before[0].startswith("14 Dec: 2 trade(s)")
+        assert "review: Two stops in a row" in before[0]
+    task = agents.review_task("A report.", None, before)
+    assert "kept by the memory agent" in task and "14 Dec: 2 trade(s)" in task
 
-    async def remembering(agent_id, task, **_):
-        asked.append(task)
+
+class Memory:
+    """The memory service, as far as the lessons use it."""
+
+    def __init__(self) -> None:
+        self.on, self.notes = True, {}
+
+    async def remember(self, kind, text, metadata=None, *, key=None):
+        if not self.on:
+            raise RuntimeError("vector store unreachable")
+        self.notes[key] = (kind, text, metadata)
+        return key
+
+
+def _daily(day: date, **numbers) -> OrchestratorReport:
+    return OrchestratorReport(
+        kind="daily", mode="paper", period_start=day, period_end=day, title="t", body="b",
+        numbers={"trades": 0, "net": 0.0, **numbers},
+    )  # fmt: skip
+
+
+async def test_every_days_lesson_reaches_the_memory_once_even_after_an_evening_it_was_down(
+    db_session_factory,
+):
+    """No lesson was ever stored until 1 Jan 2027: the 11 reports already written catch up too."""
+    memory = Memory()
+    async with db_session_factory() as db:
+        db.add_all([_daily(DAY, weighed=34), _daily(DAY + timedelta(days=1), review="Quiet.")])
+        db.add(_daily(DAY + timedelta(days=2)))
+        live = _daily(DAY)
+        live.mode = "live"
+        db.add(live)
+        await db.commit()
+
+    memory.on = False
+    kept, why = await lessons.keep(db_session_factory, memory)
+    assert kept == 0 and "unreachable" in why and memory.notes == {}
+
+    memory.on = True
+    assert await lessons.keep(db_session_factory, memory) == (3, None)
+    assert list(memory.notes) == [f"daily-report/paper/{DAY + timedelta(days=i)}" for i in range(3)]
+    kind, text, about = memory.notes[f"daily-report/paper/{DAY}"]
+    assert kind == "organization" and "34 setups weighed" in text
+    assert about == {"source": "daily-report", "day": DAY.isoformat(), "mode": "paper"}
+
+    memory.notes.clear()  # a person deleted them: they stay deleted
+    assert await lessons.keep(db_session_factory, memory) == (0, None) and memory.notes == {}
+
+
+async def test_the_review_is_given_the_earlier_days_most_like_today(
+    db_session_factory, lenient, sent, monkeypatch
+):
+    await traded_day(db_session_factory, lenient)
+    async with db_session_factory() as db:
+        db.add(_daily(DAY - timedelta(days=3), weighed=5))
+        await db.commit()
+    asked: dict[str, object] = {}
+
+    async def alike(about, leave_out=()):
+        asked["about"], asked["leave_out"] = about, list(leave_out)
+        return ["2 Dec: 4 trade(s), net ₹-900."]
+
+    async def sign(agent_id, task, **_):
+        asked["task"] = task
         return None
 
-    monkeypatch.setattr(agents, "write", remembering)
-    async with db_session_factory() as db:
-        lessons = await reports.recent_lessons(db, DAY + timedelta(days=1))
-        assert len(lessons) == 1 and lessons[0].startswith("14 Dec: 2 trade(s)")
-        assert "review: Two stops in a row" in lessons[0]
-    task = agents.review_task("A report.", None, lessons)
-    assert "kept by the memory agent" in task and "14 Dec: 2 trade(s)" in task
+    monkeypatch.setattr(lessons, "alike", alike)
+    monkeypatch.setattr(agents, "sign", sign)
+    report = await reports.run_daily_report_job(db_session_factory, today=DAY)
+    assert report is not None and "review" not in report.numbers
+    assert str(asked["about"]).startswith("14 Dec: 2 trade(s)")
+    assert asked["leave_out"] == [DAY.isoformat(), (DAY - timedelta(days=3)).isoformat()]
+    assert "most like today: 2 Dec: 4 trade(s)" in str(asked["task"])
 
 
 async def test_a_failing_report_job_is_logged_not_raised(monkeypatch):

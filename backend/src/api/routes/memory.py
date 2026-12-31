@@ -15,9 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.agents.llm_router import first_choice
 from src.core.db import get_db
 from src.core.rbac import Role, register_policy, require_role
-from src.memory.embeddings import SUPPORTED_PROVIDERS
+from src.memory.embeddings import BUILT_IN, BUILT_IN_MODEL, SUPPORTED_PROVIDERS
 from src.memory.service import (
     MAX_QUERY_LIMIT,
     MAX_TEXT_CHARS,
@@ -30,6 +31,7 @@ from src.memory.settings_store import clear_choice, save_choice, source_from_fac
 from src.memory.store import MEMORY_KINDS, MemoryStoreError
 from src.models.user import User
 from src.observability.audit_middleware import skip_audit_entry
+from src.orchestrator.agents import ai_name
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -73,6 +75,12 @@ class MemoryStatusResponse(BaseModel):
     qdrant_reachable: bool
     embedding_provider: str | None
     embedding_model: str | None
+    # The model chosen, and why the one in use is not it (null when it is).
+    chosen_provider: str | None
+    chosen_model: str | None
+    backup_reason: str | None
+    # The AI that thinks and writes, for the page to say it is another one: "DeepSeek (...)".
+    writes_with: str | None
     kinds: list[str]
     collections: list[CollectionStatusResponse]
 
@@ -125,6 +133,7 @@ async def memory_status(
     service: MemoryDep, _current_user: User = Depends(require_role)
 ) -> MemoryStatusResponse:
     s = await service.status()
+    writer = first_choice()
     return MemoryStatusResponse(
         available=s.available,
         reason=s.reason,
@@ -132,6 +141,10 @@ async def memory_status(
         qdrant_reachable=s.qdrant_reachable,
         embedding_provider=s.embedding_provider,
         embedding_model=s.embedding_model,
+        chosen_provider=s.chosen_provider,
+        chosen_model=s.chosen_model,
+        backup_reason=s.backup_reason,
+        writes_with=ai_name(*writer) if writer else None,
         kinds=list(MEMORY_KINDS),
         collections=[
             CollectionStatusResponse(
@@ -172,7 +185,7 @@ async def put_memory_settings(
     restarts without `.env`. Credentials are not stored here -- the provider's
     key/base URL still come from Settings > AI models."""
     provider = body.provider.strip().lower()
-    model = body.model.strip()
+    model = BUILT_IN_MODEL if provider == BUILT_IN else body.model.strip()
     if provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

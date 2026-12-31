@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import { useAuth } from '@/components/shell/auth-provider'
 import { ErrorNotice } from '@/components/ui/error-notice'
-import { Stat, Stats } from '@/components/ui/figures'
+import { Pair, Pairs, Stat, Stats } from '@/components/ui/figures'
 import { PageHeader } from '@/components/ui/page-header'
 import { Empty, Panel, ScrollBox } from '@/components/ui/panel'
 import {
@@ -35,6 +35,16 @@ const KINDS: { id: MemoryKind; label: string }[] = [
 ]
 const kindWords = (kind: MemoryKind) => KINDS.find((k) => k.id === kind)?.label ?? kind
 
+const BUILT_IN = 'built-in'
+const BUILT_IN_MODEL = 'bge-small-en-v1.5'
+const FINDER_LABELS: Record<string, string> = {
+  [BUILT_IN]: 'Built in',
+  ollama: 'Ollama',
+  custom: 'Your own server',
+  'sentence-transformers': 'Inside the app, with an extra package',
+}
+const finderName = (provider: string) => FINDER_LABELS[provider] ?? LLM_PROVIDER_LABELS[provider as LlmProviderName] ?? provider
+
 const MODEL_HINTS: Record<string, string> = {
   ollama: 'nomic-embed-text',
   openai: 'text-embedding-3-small',
@@ -57,6 +67,7 @@ export function MemoryView() {
       {status.error && <ErrorNotice message={`Could not read the memory’s state: ${status.error}`} onRetry={() => void status.refresh()} />}
       <div className={canConfigure ? 'cols' : 'stack'}>
         <div className="stack">
+          {status.data && <WhoDoesWhat status={status.data} />}
           {!status.data && !status.error && <Empty role="status">Loading…</Empty>}
           {status.data && (on ? <Remembered status={status.data} onChanged={() => void status.refresh()} /> : <Off reason={status.data.reason} />)}
         </div>
@@ -65,6 +76,29 @@ export function MemoryView() {
         )}
       </div>
     </div>
+  )
+}
+
+/** Two jobs, two kinds of AI model: the one that writes, and the one that finds similar notes. */
+function WhoDoesWhat({ status }: { status: MemoryStatus }) {
+  const finder = status.embedding_provider
+  return (
+    <Panel title="Which AI does what">
+      <Pairs label="Which AI does what">
+        <Pair name="Thinks and writes">{status.writes_with ?? 'None set up'}</Pair>
+        <Pair name="Finds similar notes" tone={status.backup_reason ? 'warn' : ''}>
+          {!finder ? 'None' : status.backup_reason ? `Built-in backup (${status.embedding_model})` : `${finderName(finder)} (${status.embedding_model})`}
+        </Pair>
+      </Pairs>
+      {status.backup_reason && (
+        <p className="notice-warn" role="status">
+          {finderName(status.chosen_provider ?? '')} is not answering, so the built-in model is doing its job. Nothing is lost: it goes back to {finderName(status.chosen_provider ?? '')} when that answers again. <small>{status.backup_reason}</small>
+        </p>
+      )}
+      <p className="note">
+        These are two different kinds of model. The first is the first one in <Link href={settingsHref('ai-models')}>AI models</Link>. The second only turns a note into numbers, so notes about the same thing can be found; DeepSeek and Claude do not offer that kind.
+      </p>
+    </Panel>
   )
 }
 
@@ -163,7 +197,7 @@ function Remembered({ status, onChanged }: { status: MemoryStatus; onChanged: ()
 }
 
 function Embedding({ settings, onSaved }: { settings: MemorySettings; onSaved: () => Promise<void> }) {
-  const [provider, setProvider] = useState(settings.provider || settings.supported_providers[0] || '')
+  const [provider, setProvider] = useState(settings.provider || BUILT_IN)
   const [model, setModel] = useState(settings.model)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -182,29 +216,29 @@ function Embedding({ settings, onSaved }: { settings: MemorySettings; onSaved: (
   }
 
   return (
-    <Panel title="The model that makes it searchable" note="It turns a note into numbers, so notes about the same thing can be found.">
-      <form className="bits" aria-label="Memory settings" onSubmit={(e) => { e.preventDefault(); void attempt(() => saveMemorySettings(provider, model.trim()), 'That was not saved. Try again.') }}>
+    <Panel title="The model that finds similar notes" note="When the one chosen here does not answer, the built-in one takes over by itself.">
+      <form className="bits" aria-label="Memory settings" onSubmit={(e) => { e.preventDefault(); void attempt(() => saveMemorySettings(provider, provider === BUILT_IN ? BUILT_IN_MODEL : model.trim()), 'That was not saved. Try again.') }}>
         <div className="field-pair">
           <label>Provider
-            <select className="field-box" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              {settings.supported_providers.map((p) => <option key={p} value={p}>{LLM_PROVIDER_LABELS[p as LlmProviderName] ?? p}</option>)}
+            <select className="field-box" value={provider} onChange={(e) => { setProvider(e.target.value); if (model === BUILT_IN_MODEL) setModel('') }}>
+              {settings.supported_providers.map((p) => <option key={p} value={p}>{finderName(p)}</option>)}
             </select>
           </label>
           <label>Model
-            <input className="field-box" value={model} onChange={(e) => setModel(e.target.value)} placeholder={MODEL_HINTS[provider] ?? ''} />
+            <input className="field-box" value={provider === BUILT_IN ? BUILT_IN_MODEL : model} readOnly={provider === BUILT_IN} onChange={(e) => setModel(e.target.value)} placeholder={MODEL_HINTS[provider] ?? ''} />
           </label>
         </div>
         <p className="note">
-          {provider === 'sentence-transformers'
+          {provider === BUILT_IN ? 'It is part of the app: no other program, no key and no internet.' : provider === 'sentence-transformers'
             ? 'It runs inside the app itself: the image needs the local-embeddings extra, and the first use downloads the model.'
             : <>Its key or address is the one in <Link href={settingsHref('ai-models')}>AI models</Link>.</>}
         </p>
         {error && <ErrorNotice message={error} />}
         <div className="panel-actions">
-          <button type="submit" className="btn" disabled={busy || !provider || !model.trim()}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="submit" className="btn" disabled={busy || (provider !== BUILT_IN && !model.trim())}>{busy ? 'Saving…' : 'Save'}</button>
           {settings.source === 'database' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void attempt(resetMemorySettings, 'That was not reset. Try again.')}>Go back to the default</button>}
         </div>
-        <p className="note">{settings.source === 'database' ? `Saved by ${settings.updated_by ?? 'an administrator'}.` : settings.source === 'environment' ? 'This is the default the app was started with.' : 'Nothing is chosen yet.'}</p>
+        <p className="note">{settings.source === 'database' ? `Saved by ${settings.updated_by ?? 'an administrator'}.` : settings.source === 'environment' ? 'This is the default the app was started with.' : 'Nothing is chosen, so the built-in one is used.'}</p>
       </form>
     </Panel>
   )

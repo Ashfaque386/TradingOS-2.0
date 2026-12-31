@@ -53,6 +53,16 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # ---- Qdrant: only its server binary is taken ----
 FROM qdrant/qdrant:v1.20.4 AS qdrant
 
+# ---- The agents' memory: its built-in model, at a fixed version whose checksum is verified ----
+FROM python:3.12-slim AS memory-model
+COPY backend/scripts/fetch_memory_model.py /fetch.py
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && export SSL_CERT_FILE=/tmp/ca.pem; \
+    fi \
+    && python /fetch.py /model
+
 # ---- The image ----
 FROM python:3.12-slim
 
@@ -114,6 +124,8 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # Agent Gateway config + NSE holiday calendar (AGENT_GATEWAY_CONFIG_PATH/NSE_HOLIDAYS_PATH default to
 # config/... relative to /app). docker-compose.yml mounts the repo's config/ over it.
 COPY config ./config
+
+COPY --from=memory-model /model ./models/bge-small-en-v1.5
 
 # ---- Web app ----
 WORKDIR /app/frontend

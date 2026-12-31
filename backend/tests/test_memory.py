@@ -7,8 +7,8 @@ HTTP routes.
 The only fake is `_WordEmbedder` below -- a test-only embedder that hashes
 words into a fixed-size bag-of-words vector so texts sharing words are near
 each other. It exists purely so these tests can control similarity; the
-production code has no such fallback (a missing embedding provider is reported
-as "unavailable", asserted below).
+production code has no such stand-in: its backup is a real model
+(tests/test_memory_builtin.py), which these tests switch off (`_settings`).
 """
 
 import hashlib
@@ -34,10 +34,10 @@ from src.memory.embeddings import (
 )
 from src.memory.service import (
     MAX_TEXT_CHARS,
+    AgentMemory,
     MemoryService,
     MemoryUnavailableError,
     MemoryValidationError,
-    PipelineMemory,
     get_memory_service,
 )
 from src.memory.store import DimensionMismatchError, QdrantMemoryStore, memory_id_for
@@ -77,6 +77,7 @@ class _BrokenEmbedder:
 
 
 def _settings(**overrides: Any) -> Settings:
+    overrides.setdefault("memory_builtin_model_dir", "")  # no backup, unless a test asks for one
     return Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
 
 
@@ -224,7 +225,7 @@ def test_unconfigured_embedding_provider_reports_exactly_what_is_missing(
     assert reason is not None and needle in reason
 
 
-def test_there_is_no_fallback_embedder(monkeypatch: pytest.MonkeyPatch):
+def test_nothing_stands_in_for_a_missing_model(monkeypatch: pytest.MonkeyPatch):
     _no_stored_credentials(monkeypatch)
     provider, _ = build_embedding_provider(_settings())
     assert provider is None
@@ -462,45 +463,39 @@ async def test_unreachable_qdrant_is_reported_in_status(monkeypatch: pytest.Monk
     await svc.aclose()
 
 
-# ---- PipelineMemory + graph wiring -------------------------------------------
+# ---- what an agent looks up ---------------------------------------------------
 
 
-async def test_pipeline_memory_recalls_only_pipeline_lessons_up_to_the_limit():
+async def test_an_agent_recalls_only_the_desks_lessons_up_to_the_limit():
     svc = _service()
     for i in range(4):
-        await svc.remember("strategy", f"momentum lesson number {i}")
+        await svc.remember("organization", f"momentum lesson number {i}")
     await svc.remember("news", "momentum headline that is not a lesson")
 
-    recalled = await PipelineMemory(svc, recall_limit=3).recall("momentum")
+    recalled = await AgentMemory(svc, limit=3).recall("momentum")
 
     assert len(recalled) == 3
-    assert all(text.startswith("momentum lesson") for text in recalled)
-    assert await PipelineMemory(svc, recall_limit=0).recall("momentum") == []
+    assert all(hit.text.startswith("momentum lesson") for hit in recalled)
+    assert await AgentMemory(svc, limit=0).recall("momentum") == []
+    assert await AgentMemory(svc, limit=3).recall("  ") == []
 
 
-async def test_pipeline_memory_swallows_every_failure(monkeypatch: pytest.MonkeyPatch):
+async def test_days_already_in_front_of_the_reader_are_left_out_of_a_recall():
+    svc = _service()
+    for day in ("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"):
+        await svc.remember("organization", f"momentum lesson of {day}", {"day": day})
+
+    recalled = await AgentMemory(svc, limit=2).recall(
+        "momentum lesson", leave_out=["2026-12-30", "2026-12-31"]
+    )
+
+    assert {hit.payload["day"] for hit in recalled} == {"2026-12-28", "2026-12-29"}
+
+
+async def test_a_recall_swallows_every_failure(monkeypatch: pytest.MonkeyPatch):
     _no_stored_credentials(monkeypatch)
-    memory = PipelineMemory(MemoryService(_settings()), recall_limit=3)  # nothing configured
+    memory = AgentMemory(MemoryService(_settings()), limit=3)  # nothing configured
     assert await memory.recall("anything") == []
-    await memory.remember("a lesson", {})  # must not raise
-
-
-class _RecordingMemory:
-    def __init__(self, lessons: list[str] | None = None) -> None:
-        self.lessons = lessons or []
-        self.recalled: list[str] = []
-        self.remembered: list[tuple[str, dict[str, Any]]] = []
-
-    async def recall(self, objective: str) -> list[str]:
-        self.recalled.append(objective)
-        return self.lessons
-
-    async def remember(self, text: str, metadata: dict[str, Any]) -> None:
-        self.remembered.append((text, metadata))
-
-    # What a run may *record* is a separate question with its own rule (only
-    # facts the system can vouch for -- never a stand-in node's result); it is
-    # pinned in tests/test_memory_lessons.py.
 
 
 # ---- HTTP routes -------------------------------------------------------------
@@ -650,7 +645,7 @@ async def test_saved_choice_beats_env_defaults_and_env_applies_when_nothing_is_s
     provider, model, source, saved = await svc.effective_choice()
     assert (provider, model, source) == ("ollama", "saved-model", "database")
     assert saved is not None and saved.updated_by == "op@example.com"
-    embedder = await svc._resolve_embedder()
+    embedder = (await svc._models()).chosen
     assert isinstance(embedder, OllamaEmbeddings) and embedder.model == "saved-model"
 
 
@@ -674,6 +669,7 @@ async def test_settings_unset_when_nothing_is_configured(client, make_user, memo
     body = (await client.get("/api/v1/memory/settings", headers=admin)).json()
     assert body["source"] == "unset" and body["provider"] == "" and body["model"] == ""
     assert body["supported_providers"] == [
+        "built-in",
         "ollama",
         "openai",
         "gemini",
@@ -815,21 +811,21 @@ async def test_a_floor_applies_to_every_kind_when_searching_all():
     assert [k for k, _ in hits] == ["strategy"]
 
 
-async def test_pipeline_memory_recalls_only_lessons_that_clear_the_floor():
+async def test_a_recall_brings_back_only_lessons_that_clear_the_floor():
     svc = _service()
-    await svc.remember("strategy", "momentum crossover strategy failed static validation")
-    await svc.remember("strategy", "weather forecast monsoon rainfall service subprocess")
+    await svc.remember("organization", "momentum crossover strategy failed static validation")
+    await svc.remember("organization", "weather forecast monsoon rainfall service subprocess")
 
-    with_floor = await PipelineMemory(svc, recall_limit=3, min_score=0.5).recall(
+    with_floor = await AgentMemory(svc, limit=3, min_score=0.5).recall(
         "momentum crossover strategy"
     )
-    without = await PipelineMemory(svc, recall_limit=3).recall("momentum crossover strategy")
+    without = await AgentMemory(svc, limit=3).recall("momentum crossover strategy")
 
-    assert with_floor == ["momentum crossover strategy failed static validation"]
+    assert [h.text for h in with_floor] == ["momentum crossover strategy failed static validation"]
     assert len(without) == 2  # unchanged when no floor is given
 
 
-async def test_pipeline_memory_says_so_when_nothing_clears_the_floor(monkeypatch):
+async def test_a_recall_says_so_when_nothing_clears_the_floor(monkeypatch):
     from src.memory import service as service_module
 
     events = []
@@ -840,25 +836,31 @@ async def test_pipeline_memory_says_so_when_nothing_clears_the_floor(monkeypatch
 
     monkeypatch.setattr(service_module, "logger", _Log())
     svc = _service()
-    await svc.remember("strategy", "momentum crossover strategy failed static validation")
+    await svc.remember("organization", "momentum crossover strategy failed static validation")
 
-    recalled = await PipelineMemory(svc, recall_limit=3, min_score=0.99).recall("unrelated words")
+    recalled = await AgentMemory(svc, limit=3, min_score=0.99).recall("unrelated words")
 
     assert recalled == []
     assert ("memory.recall_none_above_floor", {"min_score": 0.99}) in events
 
 
-def test_the_configured_floor_reaches_the_pipeline_and_minus_one_disables_it(monkeypatch):
+def test_each_models_floor_reaches_the_agents_and_minus_one_disables_it(monkeypatch):
     from src.memory import service as service_module
 
-    def build(value: float):
+    def build(chosen: float, built_in: float):
         monkeypatch.setattr(
-            service_module, "get_settings", lambda: _settings(memory_recall_min_score=value)
+            service_module,
+            "get_settings",
+            lambda: _settings(
+                memory_recall_min_score=chosen, memory_builtin_recall_min_score=built_in
+            ),
         )
-        return service_module.get_pipeline_memory(_service())
+        return service_module.get_agent_memory()
 
-    assert build(0.62)._min_score == 0.62
-    assert build(-1.0)._min_score is None  # documented "no floor"
+    memory = build(0.62, 0.71)
+    assert (memory._min_score, memory._built_in_min_score) == (0.62, 0.71)
+    memory = build(-1.0, -1.0)  # documented "no floor"
+    assert (memory._min_score, memory._built_in_min_score) == (None, None)
     assert _settings().memory_recall_min_score == 0.5  # the measured default
 
 

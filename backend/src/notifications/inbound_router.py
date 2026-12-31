@@ -68,7 +68,7 @@ async def route_inbound_message(
 
     try:
         async with session_factory() as db:
-            context = await desk_context(db)
+            context = await desk_context(db, about=text)
     except Exception:  # noqa: BLE001 - the answer goes without the desk, never not at all
         logger.warning("notifications.inbound_desk_context_failed", channel=channel.value)
         context = ""

@@ -13,7 +13,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.core.roles import Role
 from src.models.audit_log import AuditLog
@@ -387,3 +387,56 @@ async def test_execution_listener_writes_a_failed_row_when_the_job_raises(
     assert row is not None
     assert row.status == ScheduledJobRunStatus.FAILED
     assert "deliberate failure" in row.error
+
+
+async def test_failed_runs_are_kept_for_two_weeks_past_the_newest_fifty(db_session_factory):
+    """31 Dec 2026: a five-minute job's crash at 1:08 PM was gone from Health by the evening."""
+    from src.observability import scheduled_job_history as history
+
+    now = datetime.now(UTC)
+    failed, done = ScheduledJobRunStatus.FAILED, ScheduledJobRunStatus.SUCCEEDED
+
+    def row(minutes_ago: float, status, error=None) -> ScheduledJobRun:
+        at = now - timedelta(minutes=minutes_ago)
+        return ScheduledJobRun(
+            scheduler="s", job_id="five_minutes", scheduled_run_time=at, finished_at=at,
+            status=status, error=error,
+        )  # fmt: skip
+
+    async with db_session_factory() as db:
+        db.add_all(row(5 * i, done) for i in range(1, 80))
+        db.add(row(60 * 24, failed, "yesterday"))
+        db.add(row(60 * 24 * 15, failed, "too long ago"))
+        await db.commit()
+
+    class Event:
+        job_id, scheduled_run_time, exception = "five_minutes", now, None
+
+    await history._record_run(db_session_factory, "s", Event())
+    async with db_session_factory() as db:
+        rows = (await db.execute(select(ScheduledJobRun))).scalars().all()
+    assert sum(r.status == done for r in rows) == 50
+    assert [r.error for r in rows if r.status == failed] == ["yesterday"]
+
+
+async def test_a_job_that_always_fails_does_not_fill_the_table(db_session_factory, monkeypatch):
+    from src.observability import scheduled_job_history as history
+
+    monkeypatch.setattr(history, "MAX_FAILURES", 10)
+    now = datetime.now(UTC)
+    async with db_session_factory() as db:
+        db.add_all(
+            ScheduledJobRun(
+                scheduler="s", job_id="broken", finished_at=now, error="x",
+                scheduled_run_time=now - timedelta(minutes=i), status=ScheduledJobRunStatus.FAILED,
+            )
+            for i in range(1, 90)
+        )  # fmt: skip
+        await db.commit()
+
+    class Event:
+        job_id, scheduled_run_time, exception = "broken", now, ValueError("again")
+
+    await history._record_run(db_session_factory, "s", Event())
+    async with db_session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(ScheduledJobRun)) == 60

@@ -11,6 +11,19 @@
 # On a machine whose antivirus re-signs https (its root certificate in .local/extra-ca.pem), build with
 #   EXTRA_CA_PEM="$(cat .local/extra-ca.pem)" docker build --secret id=extra_ca,env=EXTRA_CA_PEM ...
 # Commands: backend [pytest args] | lint | mutation <module> | web | e2e [playwright args] | shell.
+
+# ---- The agents' memory: its built-in model, at a fixed version whose checksum is verified ----
+FROM python:3.12-slim AS memory-model
+COPY backend/scripts/fetch_memory_model.py /fetch.py
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
+        && export SSL_CERT_FILE=/tmp/ca.pem; \
+    fi \
+    && python /fetch.py /model
+
+FROM qdrant/qdrant:v1.20.4 AS qdrant
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -23,7 +36,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN --mount=type=secret,id=extra_ca,required=false \
     apt-get update \
     && apt-get install -y --no-install-recommends \
-        curl ca-certificates gnupg lsb-release redis-server rsync procps \
+        curl ca-certificates gnupg lsb-release redis-server rsync procps libunwind8 \
     && if [ -s /run/secrets/extra_ca ]; then \
         cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem \
         && echo 'Acquire::https::CAInfo "/tmp/ca.pem";' > /etc/apt/apt.conf.d/99extra-ca \
@@ -53,6 +66,10 @@ RUN --mount=type=secret,id=extra_ca,required=false \
         > /tmp/deps.txt \
     && /opt/venv/bin/pip install -q -c /opt/backend/requirements.txt -r /tmp/deps.txt \
     && rm -f /tmp/ca-bundle.pem
+
+# ---- The agents' memory, as in the app's image: its built-in model and Qdrant (for e2e) ----
+COPY --from=memory-model /model /app/models/bge-small-en-v1.5
+COPY --from=qdrant /qdrant/qdrant /usr/local/bin/qdrant
 
 # ---- Web app: node_modules where the copied checkout will be, and Chromium ----
 WORKDIR /work/frontend

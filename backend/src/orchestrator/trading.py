@@ -246,6 +246,24 @@ def levels_of(plan: exit_plan.ExitPlan, at: datetime) -> ins.Levels:
     return ins.Levels(plan.entry, plan.stop, plan.target, at, NSE_FLAT_BY)
 
 
+def bar_exit(
+    bar: Bar, side: str, stop: float, target: float, flat_at: datetime
+) -> tuple[float, str] | None:
+    """(the price, the reason) a trade ends on in this minute, or None while it goes on. A minute
+    that touches both the stop and the target counts as the stop, and one that opens past either
+    ends at its open: the price a real order would have got."""
+    long = side == "buy"
+    if (bar.low <= stop) if long else (bar.high >= stop):
+        gap = bar.open < stop if long else bar.open > stop
+        return (bar.open if gap else stop), "stop"
+    if (bar.high >= target) if long else (bar.low <= target):
+        gap = bar.open > target if long else bar.open < target
+        return (bar.open if gap else target), "target"
+    if bar.start + timedelta(minutes=1) >= flat_at:
+        return bar.close, "flat_by"
+    return None
+
+
 def _tick(value: float) -> float:
     return round(round(value / TICK) * TICK, 2)
 
@@ -715,6 +733,9 @@ class Trader:
                 unit_value=round(value0, 2),
                 modelled=position.modelled,
                 price_source=position.price_source,
+                position=position_state(
+                    position
+                ),  # what a refused one would have made (refused.py)
             )
 
         # 4. the odds (the underlying's); R after costs, an option's as a share of what it loses at
@@ -723,11 +744,9 @@ class Trader:
         # cheaper than at a position cap's few shares
         committed = sum(o.capital for o in book.open.values())
         cash = lim.capital + book.realized_net - committed
-        q0 = max(1, int(lim.max_loss_per_trade // max(plan.risk, TICK)))
-        cost_per_unit = self._unit_costs(signal, plan, position, now, q0)
-        preview = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
-        if not isinstance(preview, str) and preview[0] > 0:
-            cost_per_unit = self._unit_costs(signal, plan, position, now, preview[0])
+        cost_per_unit = self._costs_at_size(
+            signal, plan, position, value0, lim, cash, now, broker_path=self.broker_path
+        )
         tm_plan = timemachine.TradePlan(
             signal.symbol,
             signal.side,
@@ -802,7 +821,10 @@ class Trader:
         say("odds", "pass", words, "backtesting-agent", **odds)
 
         # 5. the size
-        sized = self._size(signal, plan, position, value0, lim, cash, cost_per_unit, now)
+        sized = self._size(
+            signal, plan, position, value0, lim, cash, cost_per_unit, now,
+            broker_path=self.broker_path,
+        )  # fmt: skip
         if isinstance(sized, str):
             say("size", "skipped", f"Not sized: {sized}", "portfolio-manager-agent")
             return out
@@ -1067,8 +1089,46 @@ class Trader:
             costs += position.costs(plan.entry, now, quantity, opening=opening, side=signal.side)
         return costs / (max(move, TICK) * quantity) * plan.risk
 
+    @classmethod
+    def _costs_at_size(
+        cls,
+        signal: Signal,
+        plan: exit_plan.ExitPlan,
+        position: ins.Position,
+        value0: float,
+        lim: Limits,
+        cash: float,
+        now: datetime,
+        *,
+        broker_path: bool = False,
+    ) -> float:
+        """The round trip's costs a unit at the size the trade will take."""
+        q0 = max(1, int(lim.max_loss_per_trade // max(plan.risk, TICK)))
+        costs = cls._unit_costs(signal, plan, position, now, q0)
+        preview = cls._size(
+            signal, plan, position, value0, lim, cash, costs, now, broker_path=broker_path
+        )
+        if not isinstance(preview, str) and preview[0] > 0:
+            costs = cls._unit_costs(signal, plan, position, now, preview[0])
+        return costs
+
+    @classmethod
+    def sized_alone(
+        cls,
+        signal: Signal,
+        plan: exit_plan.ExitPlan,
+        position: ins.Position,
+        now: datetime,
+        lim: Limits,
+    ) -> tuple[int, float] | str:
+        """(quantity, the most it can lose with costs) with all the capital free, or why none."""
+        value0 = ins.entry_value(position, plan.entry, now)
+        costs = cls._costs_at_size(signal, plan, position, value0, lim, lim.capital, now)
+        sized = cls._size(signal, plan, position, value0, lim, lim.capital, costs, now)
+        return sized if isinstance(sized, str) else (sized[0], sized[1])
+
+    @staticmethod
     def _size(
-        self,
         signal: Signal,
         plan: exit_plan.ExitPlan,
         position: ins.Position,
@@ -1077,6 +1137,8 @@ class Trader:
         cash: float,
         cost_per_unit: float,
         now: datetime,
+        *,
+        broker_path: bool = False,
     ) -> tuple[int, float, float, str, str] | str:
         """(quantity, the most it can lose with costs, capital a unit, words, what bound it), or
         why it cannot be sized."""
@@ -1088,7 +1150,7 @@ class Trader:
             # stop's distance past the plan, src.orchestrator.live), where the risk gate's house
             # limit judges it
             pct = lim.max_position_pct
-            if self.broker_path and plan.entry > 0:
+            if broker_path and plan.entry > 0:
                 pct *= plan.entry / (plan.entry + abs(plan.entry - plan.stop) / 2)
             limits = budget.BudgetLimits(
                 budget=lim.capital,
@@ -1361,19 +1423,11 @@ class Trader:
             reason = ""
             mark = None
             for bar in bars:
-                end = bar.start + timedelta(minutes=1)
                 mark = bar.close
-                long = trade.side == "buy"
-                if (bar.low <= trade.stop) if long else (bar.high >= trade.stop):
-                    gap = bar.open < trade.stop if long else bar.open > trade.stop
-                    exit_price, reason = (bar.open if gap else trade.stop), "stop"
-                elif (bar.high >= trade.target) if long else (bar.low <= trade.target):
-                    gap = bar.open > trade.target if long else bar.open < trade.target
-                    exit_price, reason = (bar.open if gap else trade.target), "target"
-                elif end >= flat_at:
-                    exit_price, reason = bar.close, "flat_by"
-                if exit_price is not None:
-                    exit_at = end
+                ended = bar_exit(bar, trade.side, trade.stop, trade.target, flat_at)
+                if ended is not None:
+                    exit_price, reason = ended
+                    exit_at = bar.start + timedelta(minutes=1)
                     break
             if exit_price is None:
                 if bars:

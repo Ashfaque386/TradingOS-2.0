@@ -4,7 +4,8 @@ From the period's paper trades (`orchestrator_trades`) and decisions (`orchestra
 the P&L after costs, the trades won, the average R (each trade's net over what it could lose at
 its stop), the best and the worst, each playbook and instrument, and what was weighed and why it
 was not traded (no odds, odds under the minimum, not sized, blocked by the risk budget or the risk
-gate). Kept in `orchestrator_reports`, sent at the `report` level, shown on the Trades screen.
+gate), and what those setups would have made had they been traded (refused.py). Kept in
+`orchestrator_reports`, sent at the `report` level, shown on the Trades screen.
 
 Each closed trade is also checked for the day's mistakes, by rule, never by a model: stopped
 within 15 minutes, costs over half of what it risked, taken on odds whose average R after costs was
@@ -31,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.models.orchestrator_decision import OrchestratorDecision
 from src.models.orchestrator_report import OrchestratorReport
 from src.models.orchestrator_trade import OrchestratorTrade
+from src.orchestrator import refused
 from src.orchestrator.playbooks import LABELS
 
 logger = structlog.get_logger(__name__)
@@ -127,15 +129,10 @@ def summarise(
     # each setup (a stock's playbook on a day) once: weighed when its signal was seen (in time or
     # too late), and skipped for the last reason it was not traded, so the reasons never add up to
     # more setups than were weighed (a restart weighs a stock again: it counts once)
-    setups: dict[tuple[Any, Any, Any], list[OrchestratorDecision]] = defaultdict(list)
-    for d in sorted(decisions, key=lambda x: x.at):
-        setups[(d.day, d.symbol, d.playbook)].append(d)
-    weighed = 0
+    setups = refused.by_setup(decisions)
+    weighed = len(setups)
     skipped: Counter[tuple[str, str]] = Counter()
     for ds in setups.values():
-        if not any(d.step == "signal" and d.verdict in ("seen", "stale") for d in ds):
-            continue
-        weighed += 1
         if any(d.step == "order" for d in ds):
             continue
         last = [(d.step, d.verdict) for d in ds if (d.step, d.verdict) in SKIP_WORDS]
@@ -233,6 +230,8 @@ def words(
             f"{n['weighed']} setup{'s' if n['weighed'] != 1 else ''} weighed"
             + (f"; {', '.join(parts)}." if parts else ".")
         )
+    if said := refused.words(n.get("refused")):
+        lines.append(said)
     lines.append(
         "Paper trades. A simulation is not a prediction."
         if mode == "paper"
@@ -275,17 +274,25 @@ async def build(
         ).scalars()
     )
     numbers = summarise(trades, decisions)
+    if (missed := await refused.outcomes(decisions, rows=kind == "daily")) is not None:
+        numbers["refused"] = missed
     title, body = words(kind, start, end, numbers, mode)
     if review and (numbers["trades"] or numbers["open"] or numbers["weighed"]):
-        from src.orchestrator import agents
+        from src.orchestrator import agents, lessons
 
-        lessons = await recent_lessons(db, start, mode) if kind == "daily" else []
-        said = await agents.write(
-            "evaluator", agents.review_task(body, numbers.get("mistakes"), lessons)
+        before: list[str] = []
+        alike: list[str] = []
+        if kind == "daily":
+            before = await lessons.recent(db, start, mode)
+            known = [start.isoformat(), *await lessons.recent_days(db, start, mode)]
+            alike = await lessons.alike(lessons.words(start, numbers), known)
+        said = await agents.sign(
+            "evaluator", agents.review_task(body, numbers.get("mistakes"), before, alike)
         )
         if said:
-            numbers["review"] = said
-            body = f"{body}\n\nReview (Evaluator): {said}"
+            numbers["review"] = said.text
+            numbers["review_by"] = said.signature()
+            body = f"{body}\n\nReview (Evaluator, {said.signature()}): {said.text}"
     stmt = pg_insert(OrchestratorReport).values(
         kind=kind, mode=mode, period_start=start, period_end=end, title=title, body=body,
         numbers=numbers,
@@ -312,49 +319,12 @@ async def build(
     return row
 
 
-LESSON_DAYS = 3
-
-
-def lesson(report: OrchestratorReport) -> str:
-    """A day's report as one remembered line: what happened, the mistakes, the review."""
-    n = report.numbers or {}
-    head = f"{report.period_start:%d %b}: {n.get('trades', 0)} trade(s)"
-    parts = [f"{head}, net ₹{n.get('net', 0):,.0f}"]
-    if m := n.get("mistakes"):
-        parts.append("mistakes " + ", ".join(f"{MISTAKES[k][0]} ×{c}" for k, c in m.items()
-                                             if k in MISTAKES))  # fmt: skip
-    if n.get("weighed"):
-        parts.append(f"{n['weighed']} setups weighed")
-    if review := n.get("review"):
-        parts.append(f"review: {str(review)[:240]}")
-    return "; ".join(parts) + "."
-
-
-async def recent_lessons(
-    db: AsyncSession, before: date, mode: str = "paper", days: int = LESSON_DAYS
-) -> list[str]:
-    """The last `days` daily reports before `before`, as lessons (the memory agent's)."""
-    rows = (
-        await db.execute(
-            select(OrchestratorReport)
-            .where(
-                OrchestratorReport.kind == "daily",
-                OrchestratorReport.mode == mode,
-                OrchestratorReport.period_start < before,
-            )
-            .order_by(OrchestratorReport.period_start.desc())
-            .limit(days)
-        )
-    ).scalars()
-    return [lesson(r) for r in reversed(list(rows))]
-
-
 async def credit_daily(
     session_factory: async_sessionmaker[AsyncSession], report: OrchestratorReport
 ) -> None:
     """The day's report, credited to the agents who did its parts (src.orchestrator.agent_work):
     the mistakes, the Evaluator's review, and the lesson kept. Never raises."""
-    from src.orchestrator import agent_work
+    from src.orchestrator import agent_work, lessons
 
     n = report.numbers or {}
     m = n.get("mistakes") or {}
@@ -369,34 +339,22 @@ async def credit_daily(
     if review := n.get("review"):
         await agent_work.record(
             session_factory, "evaluator", "review", "written",
-            f"Wrote the day's review: {str(review)[:300]}",
+            f"Wrote the day's review ({n.get('review_by') or 'writer not recorded'}): "
+            f"{str(review)[:300]}",
         )  # fmt: skip
-    text = lesson(report)
-    where = await keep_lesson(text, report)
+    kept, why_not = await lessons.keep(session_factory)
+    earlier = f" (with {kept - 1} from earlier days)" if kept > 1 else ""
+    where = (
+        f" and in the memory{earlier}"
+        if why_not is None
+        else " (with the reports only: the memory is not available now, and gets it later)"
+    )
+    text = lessons.words(report.period_start, n)
     await agent_work.record(
         session_factory, "memory-agent", "memory", "kept",
         f"Kept the day's lesson for the next reviews and the CEO chat{where}: {text[:300]}",
+        details={"in_memory": why_not is None, "stored": kept},
     )  # fmt: skip
-
-
-async def keep_lesson(text: str, report: OrchestratorReport) -> str:
-    """The lesson in the memory store too, when one is set up; words saying where it went."""
-    from src.core.config import get_settings
-
-    if not get_settings().qdrant_url:  # no store configured: nothing to ask it
-        return " (the memory store is not set up, so with the reports only)"
-    try:
-        from src.memory.service import get_memory_service
-
-        await get_memory_service().remember(
-            "organization",
-            f"Trading desk lesson, {text}",
-            {"source": "daily-report", "day": report.period_start.isoformat(), "mode": report.mode},
-        )
-    except Exception as exc:  # noqa: BLE001 - kept with the reports either way
-        logger.info("orchestrator.lesson_not_in_memory", reason=str(exc)[:200])
-        return " (the memory store is not set up, so with the reports only)"
-    return " and in the memory store"
 
 
 async def modes_in(db: AsyncSession, start: date, end: date) -> list[str]:

@@ -236,7 +236,7 @@ async def stream_assistant_reply(
     try:  # what the desk is doing today, so the CEO chat answers about the orchestrator's day
         from src.orchestrator.agents import desk_context
 
-        prompt = f"{await desk_context(db)}\n\n{prompt}"
+        prompt = f"{await desk_context(db, about=user_message)}\n\n{prompt}"
     except Exception:  # noqa: BLE001 - the chat still answers without it
         logger.warning("chat.desk_context_unavailable")
     preferred_provider = _provider_or_none(session.model)

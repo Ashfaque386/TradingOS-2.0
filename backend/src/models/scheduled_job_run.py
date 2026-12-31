@@ -25,11 +25,10 @@ class ScheduledJobRun(Base):
     APScheduler's own in-memory job store never remembers a firing once it
     completes, so `GET /system/scheduled-jobs/.../history` would otherwise
     have nothing real to read -- these rows are that missing durable
-    record, not a UI-only cache. Bounded per (scheduler, job_id) to the
-    most recent 50 rows at write time (see
-    `scheduled_job_history._prune_old_runs`) rather than kept forever,
-    since nothing in this codebase reads further back than that and these
-    jobs fire at most a few times a minute.
+    record, not a UI-only cache. Bounded per (scheduler, job_id) at write
+    time to the most recent 50 rows, plus the failed ones of the last two
+    weeks (see `scheduled_job_history._record_run`), rather than kept
+    forever: these jobs fire at most a few times a minute.
     """
 
     __tablename__ = "scheduled_job_runs"

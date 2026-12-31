@@ -1,6 +1,8 @@
 """Qdrant-backed vector store for agent memory: one collection per memory kind
 (`strategy`, `news`, `organization`, the split the old app used), cosine
 distance, created lazily on first write once the embedding dimension is known.
+Each model has its own set of collections (`for_model`): the vectors of two
+models cannot be compared, even when they happen to be the same length.
 
 The store never embeds anything -- it is handed vectors -- so it has no opinion
 about providers, and tests can drive it with `AsyncQdrantClient(":memory:")`.
@@ -8,7 +10,9 @@ about providers, and tests can drive it with `AsyncQdrantClient(":memory:")`.
 
 from __future__ import annotations
 
+import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +21,7 @@ from qdrant_client.http import models as qm
 
 MEMORY_KINDS = ("strategy", "news", "organization")
 _COLLECTION_PREFIX = "tradingos_memory_"
+_PAGE = 256
 
 
 class MemoryStoreError(Exception):
@@ -39,6 +44,13 @@ class MemoryHit:
 
 
 @dataclass(frozen=True)
+class MemoryNote:
+    id: str
+    text: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class CollectionStats:
     kind: str
     exists: bool
@@ -46,8 +58,9 @@ class CollectionStats:
     dimension: int | None
 
 
-def collection_name(kind: str) -> str:
-    return f"{_COLLECTION_PREFIX}{kind}"
+def model_tag(provider: str, model: str) -> str:
+    """A model as part of a collection's name: `ollama-nomic-embed-text`."""
+    return re.sub(r"[^a-z0-9.]+", "-", f"{provider}-{model}".lower()).strip("-")
 
 
 # Fixed and arbitrary: it only has to never change, or every stored memory's id
@@ -66,8 +79,16 @@ def memory_id_for(kind: str, text: str) -> str:
 
 
 class QdrantMemoryStore:
-    def __init__(self, client: AsyncQdrantClient) -> None:
+    def __init__(self, client: AsyncQdrantClient, tag: str = "") -> None:
         self._client = client
+        self._tag = tag
+
+    def for_model(self, provider: str, model: str) -> QdrantMemoryStore:
+        """The same server, with the collections that hold this model's vectors."""
+        return QdrantMemoryStore(self._client, model_tag(provider, model))
+
+    def _name(self, kind: str) -> str:
+        return f"{_COLLECTION_PREFIX}{self._tag}_{kind}" if self._tag else _COLLECTION_PREFIX + kind
 
     @classmethod
     def from_url(cls, url: str, api_key: str | None = None) -> QdrantMemoryStore:
@@ -87,7 +108,7 @@ class QdrantMemoryStore:
         raise MemoryStoreError(f"{name}: unexpected named-vector collection layout")
 
     async def ensure_collection(self, kind: str, dimension: int) -> None:
-        name = collection_name(kind)
+        name = self._name(kind)
         existing = await self._dimension(name)
         if existing is None:
             await self._client.create_collection(
@@ -113,7 +134,7 @@ class QdrantMemoryStore:
     ) -> None:
         await self.ensure_collection(kind, len(vector))
         await self._client.upsert(
-            collection_name(kind),
+            self._name(kind),
             points=[qm.PointStruct(id=memory_id, vector=vector, payload={**payload, "text": text})],
         )
 
@@ -122,7 +143,7 @@ class QdrantMemoryStore:
     ) -> list[MemoryHit]:
         """The `limit` nearest memories, best first. With `min_score`, only those at least
         that similar (cosine, so -1..1): fewer than `limit` -- or none -- is a normal answer."""
-        name = collection_name(kind)
+        name = self._name(kind)
         existing = await self._dimension(name)
         if existing is None:
             return []  # nothing written yet is an empty result, not an error
@@ -143,21 +164,54 @@ class QdrantMemoryStore:
             )
         return hits
 
-    async def delete(self, kind: str, memory_id: str) -> bool:
-        """Delete one memory; False if it (or the collection) did not exist."""
-        name = collection_name(kind)
+    async def ids(self, kind: str) -> set[str]:
+        """Every memory's id, or none when the collection does not exist."""
+        name = self._name(kind)
+        found: set[str] = set()
         if await self._dimension(name) is None:
-            return False
-        found = await self._client.retrieve(name, ids=[memory_id], with_payload=False)
-        if not found:
-            return False
-        await self._client.delete(name, points_selector=qm.PointIdsList(points=[memory_id]))
-        return True
+            return found
+        offset: Any = None
+        while True:
+            points, offset = await self._client.scroll(
+                name, limit=_PAGE, offset=offset, with_payload=False, with_vectors=False
+            )
+            found.update(str(p.id) for p in points)
+            if offset is None:
+                return found
+
+    async def notes(self, kind: str, ids: Sequence[str]) -> list[MemoryNote]:
+        """What these memories say, without their vectors."""
+        points = await self._client.retrieve(self._name(kind), ids=list(ids), with_payload=True)
+        out = []
+        for point in points:
+            payload = dict(point.payload or {})
+            out.append(MemoryNote(str(point.id), str(payload.pop("text", "")), payload))
+        return out
+
+    async def count(self, kind: str) -> int:
+        name = self._name(kind)
+        if await self._dimension(name) is None:
+            return 0
+        return (await self._client.count(name, exact=True)).count
+
+    async def delete(self, kind: str, memory_id: str) -> bool:
+        """Delete one memory from every model's collection, so no other copy brings it back;
+        False if there was none."""
+        deleted = False
+        for found in (await self._client.get_collections()).collections:
+            if not (found.name.startswith(_COLLECTION_PREFIX) and found.name.endswith(kind)):
+                continue
+            if await self._client.retrieve(found.name, ids=[memory_id], with_payload=False):
+                await self._client.delete(
+                    found.name, points_selector=qm.PointIdsList(points=[memory_id])
+                )
+                deleted = True
+        return deleted
 
     async def stats(self) -> list[CollectionStats]:
         result: list[CollectionStats] = []
         for kind in MEMORY_KINDS:
-            name = collection_name(kind)
+            name = self._name(kind)
             dimension = await self._dimension(name)
             if dimension is None:
                 result.append(CollectionStats(kind=kind, exists=False, count=0, dimension=None))

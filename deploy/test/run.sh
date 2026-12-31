@@ -70,6 +70,9 @@ case "$cmd" in
         python -m alembic upgrade head
         TRADINGOS_E2E_SEED=1 JWT_SECRET_KEY=dev-only-secret-do-not-use-in-production python scripts/seed_e2e_users.py
         mkdir -p secrets
+        # The agents' memory, so its own specs run: Qdrant here, the built-in model in the image.
+        mkdir -p /tmp/qdrant && (cd /tmp/qdrant && QDRANT__TELEMETRY_DISABLED=true nohup qdrant > /tmp/qdrant.log 2>&1 &)
+        export QDRANT_URL=http://localhost:6333
         SECRETS_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
         JWT_SECRET_KEY=dev-only-secret-do-not-use-in-production CORS_ORIGINS=http://localhost:3010 \
         SECRETS_STORE_PATH=secrets/e2e_broker_credentials.enc API_RATE_LIMIT_PER_MINUTE=100000 \

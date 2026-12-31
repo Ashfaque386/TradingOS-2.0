@@ -144,6 +144,7 @@ function Job({ job, now, onChanged, onClose }: { job: ScheduledJob; now: Date; o
         )}
         <section aria-label="Past runs">
           <h3>Past runs</h3>
+          <p className="note">The newest 50, and every failed one from the last 14 days.</p>
           {history.error && <ErrorNotice message={`Could not load the past runs: ${history.error}`} onRetry={() => void history.refresh()} />}
           {history.data?.runs.length === 0 && <Empty>None recorded. The jobs that run around the clock keep no list.</Empty>}
           {(history.data?.runs.length ?? 0) > 0 && (

@@ -208,3 +208,32 @@ test('a report that cannot be opened says so, with a way to try again', async ({
   await expect(notice).toBeVisible()
   await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
+
+test('the day’s note says what the refused setups would have made, and lists them', async ({ page }) => {
+  const line = 'Had the refused setups been traded: 1 of 2 would have won, -₹1,000 after costs in all (-0.20R each on average), so refusing them saved ₹1,000.'
+  await page.route('**/api/v1/orchestrator/reports?*', (route) => respond(route, [{
+    id: 'r1', kind: 'daily', mode: 'paper', period_start: '2026-12-31', period_end: '2026-12-31',
+    title: 'Daily report, Thursday 31 December 2026', body: `No paper trade was taken.\n${line}`, created_at: '2026-12-31T10:15:00Z',
+    numbers: {
+      trades: 0, open: 0, won: 0, net: 0, gross: 0, costs: 0, avg_r: null, weighed: 3, skipped: {},
+      refused: {
+        setups: 3, followed: 2, won: 1, net: -1000, avg_r: -0.2, not_followed: { no_plan: 1 },
+        rows: [
+          { symbol: 'UPCO', playbook: 'orb', side: 'buy', at: '09:35', why: 'odds/skipped', net: 900, r: 0.6, exit: 'target' },
+          { symbol: 'DOWNCO', playbook: 'ob_retest', side: 'sell', at: '10:12', why: 'odds/skipped', net: -1900, r: -1, exit: 'stop' },
+        ],
+      },
+    },
+  }]))
+  await login(page, E2E_USERS.auditor)
+  await page.goto('/trades/reports')
+  const notes = page.getByRole('region', { name: 'The desk’s own notes' })
+  await expect(notes.getByText(line)).toBeVisible()
+  await notes.getByText('The refused setups, one by one').click()
+  const rows = notes.getByRole('region', { name: 'What the refused setups would have made' }).getByRole('row')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toContainText('UPCO')
+  await expect(rows.nth(1)).toContainText('+₹900')
+  await expect(rows.nth(2)).toContainText('At its stop')
+  await expect(rows.nth(2)).toContainText('−1.00R')
+})

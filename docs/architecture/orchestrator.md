@@ -181,6 +181,12 @@ on Saturday at 09:00. Each says the paper trades closed and won, the P&L after c
 setups were weighed and why the rest were not traded. Trades > Journal shows them: totals for a period, the P&L calendar, the equity curve, each playbook and
 instrument, and each trade with its chart, its odds and the decisions behind it.
 
+Each report also says what the refused setups would have made (`refused.py`): each one followed on
+the day's recorded prices from the minute it was seen, with its own exit plan, the exit rule a paper
+trade is watched by, the app's size as if it were the only trade, and the app's costs. An index
+setup is followed in the option picked for it. Those without a workable stop, a contract, a size or
+prices are counted apart. Trades > Reports lists a day's one by one. It changes no setting.
+
 Each closed trade is checked for the day's mistakes, by rule (`reports.mistakes`): stopped within 15
 minutes, costs over half an R, taken on odds with a negative average R after costs, held to the
 session's end. The daily report counts them and lists the trades; the Evaluator's review is given the
@@ -312,7 +318,15 @@ The first live session stays the operator's to run (`docs/runbooks/first-session
   order set in Settings has 45 s for these; DeepSeek has 90 s for a chat answer, and any model
   10 minutes for a study's question, because models that think first are slow
   (`backend/src/agents/llm_router.py`). A model that fails is logged with the reason and how long
-  it took (`llm_router.provider_failed`), and the next one is asked.
+  it took (`llm_router.provider_failed`), and the next one is asked. A review says which AI wrote it,
+  and whose place it took.
+- **The memory** (Agents > Memory, `backend/src/memory/`, Qdrant): every paper day's lesson
+  (`lessons.py`) and what people add. A review is given the last three days' lessons and the earlier
+  ones most like today's; the CEO chat gets those closest to the question. The model that finds them
+  is the one chosen on the page; when it does not answer within 10 s, one built into the image
+  (`builtin_model.py`: bge-small-en-v1.5, no network) does its job until it answers again. Each
+  model has a copy of the notes of its own, the built-in one always, and a copy that missed some is
+  brought up to date before it is used. A lesson the memory could not take is stored later.
 - **Investor reports and the portfolio** read the orchestrator's own trades: paper and live apart,
   after costs, by playbook. The allocation advice between strategies is gone from the page.
 - **Backtests** replay the playbooks on recorded sessions (`backend/src/orchestrator/backtest.py`,
