@@ -232,7 +232,9 @@ until a person approves it there: an administrator or a portfolio manager for a 
 exactly as Settings does; an administrator or a risk manager for the largest position, which is a risk
 limit, so the approval asks for the change as Settings > Risk limits does and a second person still
 agrees to it (unless that is off). All of it is in the audit log. A newer proposal for the same value
-supersedes a pending one. A study takes about a minute a day studied.
+supersedes a pending one. A study takes about a minute a day studied. One that a stop of the app
+cut off is closed as failed when the app starts again, as a backtest is, and the evening's is run
+once more that day.
 
 ### New rules, on years of prices
 

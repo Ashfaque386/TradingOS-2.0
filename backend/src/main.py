@@ -115,6 +115,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception:  # noqa: BLE001 - the Screener then knows the regular session only
         logger.exception("nse_special_sessions.not_loaded")
 
+    try:  # a study or a backtest the last stop cut off, before a job could start a new one
+        from src.orchestrator.research import close_cut_off
+
+        await close_cut_off(AsyncSessionLocal)
+    except Exception:  # noqa: BLE001 - it then still says "running"; the next start tries again
+        logger.exception("orchestrator.cut_off_not_closed")
+
     # The memory's saved model, for the jobs that write to it without a request (the daily report's
     # lesson): until 1 Jan 2027 only opening the Memory page connected it, and no lesson was kept.
     get_memory_service().bind_override_source(source_from_factory(AsyncSessionLocal))

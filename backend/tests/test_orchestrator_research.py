@@ -10,7 +10,10 @@ from sqlalchemy import select
 from src.core import operator_settings as ops
 from src.core.config import get_settings
 from src.core.roles import Role
+from src.engine.paper_trading.market_hours import IST
 from src.models.audit_log import AuditLog
+from src.models.orchestrator_decision import OrchestratorDecision
+from src.models.playbook_backtest import PlaybookBacktest
 from src.models.research import ResearchProposal, ResearchStudy
 from src.orchestrator import research, research_ranges
 from src.orchestrator.playbooks import Signal, with_buffer
@@ -403,6 +406,64 @@ async def test_the_research_job_runs_once_a_day_off_hours(db_session_factory, mo
         await db.commit()
     await research.run_research_job(db_session_factory)  # one already today
     assert len(ran) == 2
+
+
+def a_study(status: str, error: str | None = None, hour: int = 0) -> ResearchStudy:
+    return ResearchStudy(
+        requested_by="t", status=status, days=0, report="", error=error,
+        started_at=datetime(2026, 12, 13, hour, 7, tzinfo=IST),
+    )  # fmt: skip
+
+
+async def test_what_the_apps_stop_cut_off_is_closed_when_it_starts(db_session_factory):
+    async with db_session_factory() as db:
+        db.add_all([a_study("running"), a_study("done"), a_study("failed", "only 1 recorded days")])
+        for status in ("running", "done"):
+            db.add(PlaybookBacktest(requested_by="t", status=status, params={}))
+        await db.commit()
+    assert await research.close_cut_off(db_session_factory) == 2
+    async with db_session_factory() as db:
+        studies = (await db.execute(select(ResearchStudy.status, ResearchStudy.error))).all()
+        tests = (await db.execute(select(PlaybookBacktest.status, PlaybookBacktest.error))).all()
+        said = (await db.scalars(select(OrchestratorDecision.reason))).all()
+    assert sorted(studies, key=str) == [
+        ("done", None),
+        ("failed", "only 1 recorded days"),
+        ("failed", "the app stopped while it was running"),
+    ]
+    assert sorted(tests, key=str) == [
+        ("done", None),
+        ("failed", "the app stopped while it was running"),
+    ]
+    assert said == [
+        "The research study could not finish: the app stopped while it was running."
+    ]  # the agents' page says it too, once
+    assert await research.close_cut_off(db_session_factory) == 0
+
+
+async def test_a_study_cut_off_is_run_once_more_that_day(db_session_factory, monkeypatch):
+    monkeypatch.setattr(get_settings(), "orchestrator_research", "on")
+    sunday = datetime(2026, 12, 13, 10, 0, tzinfo=IST)
+
+    async def add(row: ResearchStudy) -> bool:
+        async with db_session_factory() as db:
+            db.add(row)
+            await db.commit()
+        return await research.due(db_session_factory, sunday)
+
+    assert await add(a_study("failed", research.CUT_OFF, hour=1))
+    assert not await add(a_study("failed", research.CUT_OFF, hour=2))  # twice: it may be the cause
+
+
+@pytest.mark.parametrize("status, error", [("done", None), ("failed", "only 1 recorded days")])
+async def test_a_study_that_ended_by_itself_is_the_days_only_one(
+    db_session_factory, monkeypatch, status, error
+):
+    monkeypatch.setattr(get_settings(), "orchestrator_research", "on")
+    async with db_session_factory() as db:
+        db.add(a_study(status, error))
+        await db.commit()
+    assert not await research.due(db_session_factory, datetime(2026, 12, 13, 10, 0, tzinfo=IST))
 
 
 # ---------------------------------------------------------------- the API

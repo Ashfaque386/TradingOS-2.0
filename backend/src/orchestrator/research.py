@@ -46,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.core.config import get_settings
 from src.engine.daytrade.market import Bar
 from src.models.fo_underlying import FoUnderlying
+from src.models.playbook_backtest import PlaybookBacktest
 from src.models.research import ResearchProposal, ResearchStudy
 from src.orchestrator import ideas as ideas_mod
 from src.orchestrator import research_ranges as ranges
@@ -64,6 +65,8 @@ MIN_TRADES_TO_PICK = 8
 MIN_OOS_TRADES = 20
 MIN_EDGE_R = 0.05
 MIN_IDEA_EDGE_R = 0.10
+CUT_OFF = "the app stopped while it was running"
+TRIES_A_DAY = 2  # a study cut off is run again that day, but not for ever: it may be what stops it
 # Changes that put more money into a trade, so they must earn it (see `_worth_more_money`).
 SIZE_KEYS = frozenset({"max_position_pct", "instrument", "index_instrument"})
 SETTING_OF = {lever.key: lever.setting for lever in ranges.LEVERS}
@@ -691,9 +694,41 @@ def busy() -> bool:
     return _lock.locked()
 
 
+async def close_cut_off(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    """How many studies and backtests the app's last stop cut off, now closed as failed. For the
+    start of the app, before its first job: nothing works on a row that still says "running" then,
+    and one left so would say it for good and keep "Run a study now" switched off."""
+    async with session_factory() as db:
+        closed = [
+            list(
+                await db.scalars(
+                    update(kind)
+                    .where(kind.status == "running")
+                    .values(status="failed", error=CUT_OFF)
+                    .returning(kind.id)
+                )
+            )
+            for kind in (ResearchStudy, PlaybookBacktest)
+        ]
+        await db.commit()
+    studies, backtests = closed
+    if studies or backtests:
+        logger.warning("orchestrator.cut_off", studies=len(studies), backtests=len(backtests))
+    if studies:
+        from src.orchestrator import agent_work
+
+        await agent_work.record(
+            session_factory, "optimization-agent", "research", "failed",
+            f"The research study could not finish: {CUT_OFF}.",
+            details={"study": str(studies[0])},
+        )  # fmt: skip
+    return len(studies) + len(backtests)
+
+
 async def due(session_factory: async_sessionmaker[AsyncSession], now: datetime) -> bool:
     """Whether the day's study is still to come and could start at `now` (IST): on a day without a
-    session, or after 19:00 on one, once a day, while `orchestrator_research` is on."""
+    session, or after 19:00 on one, once a day, while `orchestrator_research` is on. One that the
+    app's stop cut off is run once more."""
     from src.data.nse_calendar import is_nse_trading_day
     from src.engine.paper_trading.market_hours import IST
 
@@ -703,10 +738,10 @@ async def due(session_factory: async_sessionmaker[AsyncSession], now: datetime) 
         return False
     async with session_factory() as db:
         since = datetime.combine(now.date(), time(0, 0), tzinfo=IST)
-        done_today = (
-            await db.execute(select(ResearchStudy.id).where(ResearchStudy.started_at >= since))
-        ).first()
-    return done_today is None
+        errors = list(
+            await db.scalars(select(ResearchStudy.error).where(ResearchStudy.started_at >= since))
+        )
+    return len(errors) < TRIES_A_DAY and all(error == CUT_OFF for error in errors)
 
 
 async def run_research_job(session_factory: async_sessionmaker[AsyncSession]) -> None:
