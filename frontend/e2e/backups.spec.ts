@@ -20,6 +20,10 @@ test.afterAll(() => {
   fs.rmSync(BACKUPS_DIR, { recursive: true, force: true })
 })
 
+/** The database's files in the backup folder. The agents' memory has a folder of its own beside them, when
+ *  it holds notes: another spec may have added some. */
+const databaseFiles = () => fs.readdirSync(BACKUPS_DIR).filter((name) => name !== 'qdrant').sort()
+
 const section = (page: import('@playwright/test').Page) => page.getByTestId('backups-section')
 
 test('with nothing backed up, the page says there is nothing to restore from', async ({ page }) => {
@@ -50,9 +54,8 @@ test('Back up now makes a real, checked backup and the page shows it', async ({ 
   await expect(rows.first()).toContainText('Protected')
   await expect(rows.first().getByRole('button')).toHaveCount(0)
 
-  // On disk: the dump and its manifest, and nothing half-written left behind. (The agents' memory has
-  // a folder of its own beside them, when it runs.)
-  const files = fs.readdirSync(BACKUPS_DIR).filter((name) => name !== 'qdrant').sort()
+  // On disk: the dump and its manifest, and nothing half-written left behind.
+  const files = databaseFiles()
   expect(files).toHaveLength(2)
   expect(files[0]).toMatch(/^postgres-\d{8}T\d{6}Z\.dump$/)
   expect(files[1]).toMatch(/^postgres-\d{8}T\d{6}Z\.manifest\.json$/)
@@ -85,7 +88,7 @@ test('a dump that never finished is listed as unfinished, and the page says the 
 
 /** Copies the one real backup under earlier dates: usable ones, as older nights would have left them. */
 function olderBackups(days: number[]) {
-  const [dump, manifest] = fs.readdirSync(BACKUPS_DIR).sort()
+  const [dump, manifest] = databaseFiles()
   const read = JSON.parse(fs.readFileSync(path.join(BACKUPS_DIR, manifest), 'utf-8')) as Record<string, unknown>
   const id = dump.replace(/^postgres-|\.dump$/g, '')
   for (const ago of days) {
@@ -118,7 +121,7 @@ test('an old backup can be deleted, one or all but the newest, and the newest th
   await one.getByRole('button', { name: 'Delete it' }).click()
   await expect(section(page).getByTestId('backup-deleted-postgres')).toContainText('Deleted 1 backup')
   await expect(rows).toHaveCount(5)
-  expect(fs.readdirSync(BACKUPS_DIR)).toHaveLength(10)
+  expect(databaseFiles()).toHaveLength(10)
 
   // All but the newest three.
   await database.getByRole('button', { name: 'Delete the rest' }).click()
@@ -131,7 +134,7 @@ test('an old backup can be deleted, one or all but the newest, and the newest th
   const { body } = await api<{ postgres: { backups: { backup_id: string }[] } }>(token, '/api/v1/system/backups')
   expect((await api(token, `/api/v1/system/backups/postgres/${body.postgres.backups[0].backup_id}`, { method: 'DELETE' })).status).toBe(409)
   expect((await api(token, '/api/v1/system/backups/postgres/prune', { method: 'POST', body: { keep: 2 } })).status).toBe(422)
-  expect(fs.readdirSync(BACKUPS_DIR)).toHaveLength(6)
+  expect(databaseFiles()).toHaveLength(6)
 })
 
 test('the market data has its own list, judged on its own', async ({ page }) => {

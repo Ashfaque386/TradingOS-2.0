@@ -173,7 +173,7 @@ The test image and CI have what they need: a Qdrant server and the app's built-i
 backend started by hand:
 
 ```
-docker run -d -p 6333:6333 qdrant/qdrant:v1.20.4
+docker run -d -p 6333:6333 qdrant/qdrant:v1.21.0
 python backend/scripts/fetch_memory_model.py .local/memory-model     # once, 67 MB
 ```
 

@@ -22,7 +22,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     fi \
     && python /fetch.py /model
 
-FROM qdrant/qdrant:v1.20.4 AS qdrant
+FROM qdrant/qdrant:v1.21.0 AS qdrant
 
 FROM python:3.12-slim
 

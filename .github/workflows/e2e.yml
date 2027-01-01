@@ -53,7 +53,7 @@ jobs:
           --health-retries 5
       # The agents' memory (agent-memory.spec.ts), at the version the app's image runs.
       qdrant:
-        image: qdrant/qdrant:v1.20.4
+        image: qdrant/qdrant:v1.21.0
         ports:
           - 6333:6333
 
