@@ -7,7 +7,10 @@ scripts/fetch_memory_model.py puts them anywhere else); the rest uses stand-ins 
 
 import asyncio
 import hashlib
+import os
 import socket
+import subprocess
+import sys
 
 import pytest
 from qdrant_client import AsyncQdrantClient
@@ -326,6 +329,23 @@ async def test_its_vectors_are_the_same_every_time_and_of_length_one():
     (one,), (two,) = await model.embed(["the same note"]), await model.embed(["the same note"])
     assert one == two and len(one) == 384
     assert sum(x * x for x in one) == pytest.approx(1.0)
+
+
+def test_the_library_is_told_to_send_nothing_before_it_is_loaded(tmp_path):
+    # onnxruntime reports its use to Microsoft unless this is set as it is imported, which happens
+    # once in a process: so a new process, with a stand-in that says what it saw.
+    (tmp_path / "onnxruntime.py").write_text(
+        "import os\nprint('seen:', os.environ.get('ORT_DISABLE_TELEMETRY'))\n", encoding="utf-8"
+    )
+    code = (
+        "import pathlib; from src.memory.builtin_model import BuiltInModel\n"
+        "try: BuiltInModel(pathlib.Path('.'))\n"
+        "except AttributeError: pass\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != builtin_model.NO_TELEMETRY}
+    env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), os.getcwd()])
+    ran = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert ran.stdout.strip() == "seen: 1", ran.stderr
 
 
 async def test_damaged_files_are_an_embedding_error_not_a_crash(monkeypatch, tmp_path):

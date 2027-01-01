@@ -4,7 +4,8 @@ It is the backup for the model chosen on the Memory page (src/memory/service.py)
 separate program and can be closed, a hosted model needs the internet, and this one needs neither.
 The weights (67 MB, the quantised ONNX file Qdrant publishes) are put into the image when it is
 built, by scripts/fetch_memory_model.py, at a fixed version whose checksums are verified there.
-Nothing is ever downloaded while the app runs.
+Nothing is ever downloaded while the app runs, and nothing is sent: onnxruntime reports its use to
+Microsoft unless `NO_TELEMETRY` is set before it is imported.
 
 The words are split the way BERT's uncased models are (`Vocabulary`): a small, fixed algorithm, so
 it is written out here rather than taken from the `tokenizers` package, which would bring in eight
@@ -14,6 +15,7 @@ reports and decisions and 15 awkward strings: the same ids for every one (1 Janu
 
 from __future__ import annotations
 
+import os
 import threading
 import unicodedata
 from pathlib import Path
@@ -21,6 +23,7 @@ from pathlib import Path
 MODEL_FILE, VOCAB_FILE = "model_optimized.onnx", "vocab.txt"
 MAX_TOKENS = 512  # the model's own limit; what is past it is not read
 MAX_WORD_CHARS = 100
+NO_TELEMETRY = "ORT_DISABLE_TELEMETRY"  # read by onnxruntime once, as it is loaded
 THREADS = 2  # a lesson takes milliseconds: the trading loop keeps the processor
 
 # The blocks BERT treats as Chinese characters, each its own word.
@@ -95,6 +98,7 @@ class BuiltInModel:
     """The model, loaded: a text in, a vector of 384 numbers of length 1 out."""
 
     def __init__(self, folder: Path) -> None:
+        os.environ[NO_TELEMETRY] = "1"
         import onnxruntime
 
         options = onnxruntime.SessionOptions()
