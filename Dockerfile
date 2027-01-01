@@ -51,7 +51,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     && pnpm build && rm -f /tmp/ca.pem
 
 # ---- Qdrant: only its server binary is taken ----
-FROM qdrant/qdrant:v1.20.4 AS qdrant
+FROM qdrant/qdrant:v1.21.0 AS qdrant
 
 # ---- The agents' memory: its built-in model, at a fixed version whose checksum is verified ----
 FROM python:3.12-slim AS memory-model
