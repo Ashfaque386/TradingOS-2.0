@@ -6,7 +6,8 @@ release calendar) are taken by name and fetched from that same site, whatever ad
 gives, and a redirect off these hosts is refused.
 
 NSE is moving from nseindia.com to nseindia.in: on 25 December 2026 www.nseindia.com began sending
-every request on to www.nseindia.in, whose certificate is the exchange's own.
+every request on to www.nseindia.in, whose certificate is the exchange's own. RBI's website was
+replaced on 1 January 2027; the schedule's old page (Scripts/Annualpolicy.aspx) went with it.
 """
 
 import asyncio
@@ -18,14 +19,14 @@ from urllib.parse import quote
 import httpx
 
 from src.data.fundamentals import USER_AGENT
-from src.data.official_calendars import not_rbi_policy_page
+from src.data.official_calendars import RBI_SCHEDULE, not_rbi_page
 
 NSE_HOLIDAY_PAGE = "https://www.nseindia.com/resources/exchange-communication-holidays"
 NSE_HOLIDAY_API = "https://www.nseindia.com/api/holiday-master"
 NSE_CIRCULARS_PAGE = "https://www.nseindia.com/resources/exchange-communication-circulars"
 NSE_CIRCULARS_API = "https://www.nseindia.com/api/circulars"
 NSE_CIRCULAR_FILE = "https://nsearchives.nseindia.com/content/circulars/"
-RBI_POLICY_PAGE = "https://www.rbi.org.in/Scripts/Annualpolicy.aspx"
+RBI_POLICY_PAGE = "https://www.rbi.org.in/functions/monetary-policy/overview"
 MOSPI_CALENDAR_API = "https://www.mospi.gov.in/api/documents/get-latest-release-calender"
 MOSPI_FILES = "https://www.mospi.gov.in/"
 HOSTS = frozenset(
@@ -144,8 +145,12 @@ class CalendarSources:
         return (await self._get("NSE", NSE_CIRCULAR_FILE + name)).content
 
     async def rbi_policy_page(self) -> str:
+        """RBI's Monetary Policy overview, which has the year's meeting schedule on it."""
         response = await self._get("RBI", RBI_POLICY_PAGE)
-        if problem := not_rbi_policy_page(response.url.path, response.text):
+        problem = not_rbi_page(RBI_POLICY_PAGE, str(response.url), response.text)
+        if problem is None and RBI_SCHEDULE not in response.text:
+            problem = "RBI's Monetary Policy page has no meeting schedule on it"
+        if problem:
             raise CalendarSourceError(problem)
         return response.text
 

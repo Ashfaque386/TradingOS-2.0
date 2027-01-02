@@ -9,7 +9,7 @@ changed or was misread, and then nothing in it can be trusted.
   `CM` part is the cash market's list.
 - **NSE, next year**: the circular "Trading holidays for the calendar year ...", a PDF, out in
   December.
-- **RBI**: the meeting schedule on its Monetary Policy page, a financial year at a time.
+- **RBI**: the meeting schedule on its Monetary Policy overview, a financial year at a time.
 - **MOSPI**: the Advance Release Calendar, a PDF, for CPI, IIP and GDP.
 """
 
@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 MONTHS = (
@@ -197,50 +198,74 @@ class ComingDate:
     title: str
 
 
-_SCHEDULE_HEAD = re.compile(
-    r"Meeting Schedule of the Monetary Policy Committee for (?P<years>\d{4}\s*-\s*\d{2,4})"
-)
-_SCHEDULE_ROW = re.compile(
-    r"(?P<month>[A-Z][a-z]+)\s+"
-    r"(?P<days>\d{1,2}(?:\s*,\s*\d{1,2})*\s*(?:,\s*)?(?:and|to|-|–)\s*\d{1,2})"
-    r"\s*,\s*(?P<year>\d{4})"
+RBI_SCHEDULE = "Meeting Schedule of the Monetary Policy Committee"
+# The table right under that heading. RBI's page carries the same schedule once more in the data for
+# its own scripts, where no tag is written as a tag: that copy is never read.
+_SCHEDULE_TABLE = re.compile(
+    re.escape(RBI_SCHEDULE) + r"(?:(?!<h\d|<table).)*<table(?P<rows>.*?)</table>",
+    re.DOTALL | re.IGNORECASE,
 )
 
 
-def not_rbi_policy_page(path: str, page: str) -> str | None:
-    """What RBI sent instead of its Monetary Policy page, in words; None when it is that page.
-    `path` is that of the address that answered. Since 1 January 2027, with RBI's new website, the
-    page's address sends a request on to the home page, or answers "Request Rejected"; both come as
-    an ordinary answer (200), and neither is a policy page without a schedule."""
-    if not path.lower().endswith("/annualpolicy.aspx"):
+def words_of(markup: str) -> str:
+    """What a piece of a page says, without its tags."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", markup))).strip()
+
+
+def not_rbi_page(asked: str, answered: str, page: str) -> str | None:
+    """What RBI sent instead of the Monetary Policy page at `asked`, in words; None when it is that
+    page. `answered` is the address the answer came from. When RBI's website was replaced on
+    1 January 2027, the old page's address sent a request on to the home page, or answered "Request
+    Rejected"; both came as an ordinary answer (200), and read as a page with nothing new on it."""
+    if urlsplit(answered).path.rstrip("/") != urlsplit(asked).path:
         return "RBI's Monetary Policy page is no longer at its address"
     if "Monetary Policy" not in page:
         return "RBI turned the request away"
     return None
 
 
+def _meeting(text: str) -> list[date]:
+    """The days of one meeting: `April 6, 7 and 8, 2026`, `September 29, 30 and October 1, 2025`."""
+    source = "RBI's meeting schedule"
+    unreadable = CalendarFormatError(f"{source} has a meeting that cannot be read")
+    *words, year = re.findall(r"[A-Za-z]+|\d+", text)
+    if not re.fullmatch(r"20\d\d", year):
+        raise unreadable
+    days: list[date] = []
+    month: int | None = None
+    for word in words:
+        if word.isdigit():
+            days.append(_day(int(year), month, int(word), source))
+        elif word.lower() not in ("and", "to"):
+            month = _month(word)
+            if month is None:
+                raise unreadable
+    if not days or days != sorted(set(days)) or (days[-1] - days[0]).days > 6:
+        raise unreadable
+    return days
+
+
 def read_rbi_schedule(page: str) -> list[ComingDate]:
-    """The policy decision days in RBI's meeting schedule: the last day of each meeting. Empty when
-    the page has no schedule on it (RBI puts the new year's up in March)."""
+    """The policy decision days in RBI's meeting schedule: the last day of each meeting. The page
+    has one financial year's (April to February), the coming one's from March."""
     found: dict[date, ComingDate] = {}
-    for head in _SCHEDULE_HEAD.finditer(page):
-        table = page[head.end() : page.find("</table>", head.end())]
-        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", table)))
-        for row in _SCHEDULE_ROW.finditer(text):
-            days = [int(d) for d in re.findall(r"\d{1,2}", row["days"])]
-            if days != sorted(days) or days[-1] - days[0] > 6:
-                raise CalendarFormatError(
-                    "RBI's meeting schedule has a meeting that cannot be read"
-                )
-            day = _day(int(row["year"]), _month(row["month"]), days[-1], "RBI's meeting schedule")
+    for table in _SCHEDULE_TABLE.finditer(page):
+        for row in re.split(r"<tr\b", table["rows"], flags=re.IGNORECASE)[1:]:
+            text = words_of("<tr" + row)
+            if not re.search(r"\d", text):  # a heading
+                continue
+            days = _meeting(text)
+            day = days[-1]
             if day.weekday() >= 5:
                 raise CalendarFormatError(
                     f"RBI's meeting schedule ends a meeting on {day:%A %d %b %Y}, a weekend"
                 )
-            first = f"{MONTHS[day.month - 1].capitalize()} {days[0]}"
+            first = f"{MONTHS[days[0].month - 1].capitalize()} {days[0].day}"
             found[day] = ComingDate(
                 day, "rbi_policy", f"RBI policy decision (meeting from {first})"
             )
+    if not found:
+        raise CalendarFormatError("RBI's meeting schedule has no meeting that can be read")
     return [found[d] for d in sorted(found)]
 
 

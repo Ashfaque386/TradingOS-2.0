@@ -1,5 +1,6 @@
 """The coming economic dates, from RBI's meeting schedule and MOSPI's release calendar
-(src/data/macro_dates.py). The saved answers are the two sites' own, of 25 December 2026."""
+(src/data/macro_dates.py). The saved answers are the two sites' own: MOSPI's of 25 December 2026,
+RBI's of 2 January 2027."""
 
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -21,7 +22,7 @@ from src.models.orchestrator_decision import OrchestratorDecision
 from src.orchestration import calendar_jobs
 
 SAVED = Path(__file__).parent / "fixtures" / "calendars"
-RBI_PAGE = (SAVED / "rbi_policy_page.html").read_text(encoding="utf-8")
+RBI_PAGE = (SAVED / "rbi_monetary_policy_overview.html").read_text(encoding="utf-8")
 MOSPI_TEXT = (SAVED / "mospi_release_calendar_2026_27.txt").read_text(encoding="utf-8")
 TODAY = date(2026, 12, 25)
 NOW = datetime(2026, 12, 25, 2, 35, tzinfo=UTC)
@@ -95,12 +96,34 @@ async def test_a_moved_meeting_is_moved_and_a_failing_source_keeps_what_it_gave(
         assert sorted(r.status for r in runs) == ["partial", "success"]
 
 
-async def test_a_page_with_nothing_coming_yet_removes_nothing(db_session_factory):
-    await _refresh(db_session_factory, Sites())
+async def test_between_the_years_last_meeting_and_the_next_schedule_nothing_changes(
+    db_session_factory,
+):
+    """After the February meeting RBI's page still has the old year's dates, until March."""
+    await _refresh(db_session_factory, Sites(), today=date(2027, 2, 5))
+    held = await _events(db_session_factory)
 
-    outcome = await _refresh(db_session_factory, Sites(rbi="<html>No schedule yet</html>"))
+    outcome = await _refresh(db_session_factory, Sites(), today=date(2027, 2, 8))
 
-    assert outcome.changes == [] and outcome.listed["rbi"] == 0
+    assert outcome.failed == {} and outcome.listed["rbi"] == 0
+    assert ("2027-02-05", "rbi_policy", "rbi") in held
+    assert ("2027-02-05", "rbi_policy", "rbi") in await _events(db_session_factory)
+
+
+async def test_the_next_years_schedule_comes_in(db_session_factory):
+    await _refresh(db_session_factory, Sites(), today=date(2027, 2, 5))
+    table = RBI_PAGE[RBI_PAGE.index("<tbody>") : RBI_PAGE.index("</tbody>")]
+    days = ("April 5, 6 and 7, 2027", "June 2, 3 and 4, 2027")
+    coming = "<tbody>" + "".join(f"<tr> <td>{d}</td></tr>" for d in days)
+
+    outcome = await _refresh(
+        db_session_factory, Sites(rbi=RBI_PAGE.replace(table, coming)), today=date(2027, 3, 24)
+    )
+
+    assert [(c["what"], c["day"]) for c in outcome.changes if "RBI" in c["name"]] == [
+        ("added", "2027-04-07"),
+        ("added", "2027-06-04"),
+    ]
 
 
 async def test_rbi_turning_the_app_away_is_said_and_keeps_its_dates(db_session_factory):

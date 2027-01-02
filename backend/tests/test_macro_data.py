@@ -1,12 +1,14 @@
 """Released macro figures from MOSPI, past MPC decisions from RBI, and the dates entered in
 Settings (gap G28).
 
-MOSPI's rows and RBI's page below are made up in the shape each source has (checked 2026-12-05):
-MOSPI's API filters by year only and pages at 200 rows; RBI lists each meeting's resolution.
+MOSPI's rows below are made up in the shape its API has (checked 2026-12-05): it filters by year
+only and pages at 200 rows. RBI's page is its own, of 2 January 2027: the newest ten papers, with
+each meeting's resolution among them.
 """
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -16,6 +18,7 @@ from sqlalchemy import select
 from src.agents.tools import company_data
 from src.core.roles import Role
 from src.data.macro import (
+    RBI_STATEMENTS_PAGE,
     MacroRefreshResult,
     MacroSourceError,
     MacroSources,
@@ -87,28 +90,33 @@ def test_only_the_general_iip_is_read():
     ]
 
 
-RBI_PAGE = """
-<tr><td>Resolution of the Monetary Policy Committee (MPC) December 2 to 4, 2026<BR>
-<DIR><li><a href="https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64118">Full
-Document</a></li></DIR></td></tr>
-<tr><td><a href="https://www.rbi.org.in/x?prid=1">Minutes of the Monetary Policy Committee
-Meeting, October 5 to 7, 2026</a></td></tr>
-<tr><td>Resolution of the Monetary Policy Committee (MPC) April 30 to May 2, 2026<BR></td></tr>
-<tr><td>Resolution of the Monetary Policy Committee (MPC) December 2 to 4, 2026<BR></td></tr>
-"""
+RBI_PAGE = (
+    Path(__file__).parent / "fixtures" / "calendars" / "rbi_monetary_policy_statements.html"
+).read_text(encoding="utf-8")
+PAPERS = "https://www.rbi.org.in/press-releases/monetary-policy-statement-2026-27-resolution-"
 
 
-def test_each_mpc_resolution_is_dated_its_last_day_once():
+def test_each_mpc_resolution_is_dated_its_last_day_once_with_a_link_to_it():
     meetings = policy_meetings(RBI_PAGE)
 
-    assert [(m.day, m.url) for m in meetings] == [
-        (date(2026, 5, 2), None),
+    assert [(m.day, m.title) for m in meetings] == [
+        (
+            date(2026, 10, 7),
+            "Resolution of the Monetary Policy Committee (MPC) October 5 to 7, 2026",
+        ),
         (
             date(2026, 12, 4),
-            "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64118",
+            "Resolution of the Monetary Policy Committee (MPC) December 2 to 4, 2026",
         ),
     ]
-    assert meetings[1].title.startswith("Resolution of the Monetary Policy Committee")
+    assert meetings[1].url == f"{PAPERS}monetary-policy-committee-december-2-4-2026-64116"
+    assert str(meetings[0].url).startswith(PAPERS)
+
+
+def test_a_meeting_that_runs_into_the_next_month_is_dated_in_that_month():
+    [_, meeting] = policy_meetings(RBI_PAGE.replace("December 2 to 4", "November 30 to December 2"))
+
+    assert meeting.day == date(2026, 12, 2)
 
 
 # ---- fetching ----
@@ -197,6 +205,35 @@ async def test_a_resolution_on_rbis_home_page_is_not_read_as_the_policy_page():
             await source.policy_meetings()
 
 
+async def test_statements_without_a_decision_are_an_error_and_not_no_decisions():
+    page = RBI_PAGE.replace("Resolution of the", "Outcome of the")
+    async with sources(rbi=httpx.Response(200, text=page)) as source:
+        with pytest.raises(MacroSourceError, match="list no decision that can be read"):
+            await source.policy_meetings()
+
+
+async def test_a_decision_whose_page_rbi_moved_gets_the_new_address(db_session_factory):
+    """The links of RBI's old website all lead to the home page of the new one."""
+    title = "Resolution of the Monetary Policy Committee (MPC) December 2 to 4, 2026"
+    old = "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=64116"
+    async with db_session_factory() as db:
+        db.add(
+            MacroEvent(
+                day=date(2026, 12, 4), kind="rbi_policy", title=title, source="rbi", source_url=old
+            )
+        )
+        await db.commit()
+    seen: list[str] = []
+    async with db_session_factory() as db, sources(seen=seen) as source:
+        await refresh_macro(db, sources=source, today=date(2027, 1, 2))
+
+    assert RBI_STATEMENTS_PAGE in seen
+    async with db_session_factory() as db:
+        events = (await db.execute(select(MacroEvent).order_by(MacroEvent.day))).scalars().all()
+    assert [e.day for e in events] == [date(2026, 10, 7), date(2026, 12, 4)]
+    assert events[1].title == title and (events[1].source_url or "").startswith(PAPERS)
+
+
 async def _indicators(db_session_factory):
     async with db_session_factory() as db:
         rows = (await db.execute(select(MacroIndicator))).scalars().all()
@@ -225,7 +262,7 @@ async def test_a_run_stores_figures_and_meetings_and_a_revision_replaces_the_fig
     async with db_session_factory() as db:
         events = (await db.execute(select(MacroEvent))).scalars().all()
     assert sorted((e.day, e.source) for e in events) == [
-        (date(2026, 5, 2), "rbi"),
+        (date(2026, 10, 7), "rbi"),
         (date(2026, 12, 4), "rbi"),
     ]
 

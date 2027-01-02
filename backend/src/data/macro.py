@@ -6,8 +6,9 @@ person adds.
   CPI only on the 2012 base, which ends at December 2025: the 2024-base series is not on it
   (2026-12-05). The figures are stored with their month, and `indicator_summary` says when the
   newest is old, so a stale figure is never read as this month's.
-- **Past Monetary Policy Committee decisions**, from RBI's Monetary Policy page: the resolution
-  of each meeting, dated its last day.
+- **Past Monetary Policy Committee decisions**, from RBI's Monetary Policy Statements: the
+  resolution of each meeting, dated its last day. The page lists the newest ten papers, which is
+  the last two meetings or so; the older decisions are kept from the days they were on it.
 - **Coming dates** (the next MPC meetings, CPI, IIP and GDP releases) are read from RBI's meeting
   schedule and MOSPI's release calendar by `src.data.macro_dates`; a person can add, change or
   remove one in Settings > Economic calendar.
@@ -26,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.fundamentals import USER_AGENT
-from src.data.official_calendars import not_rbi_policy_page
+from src.data.official_calendars import not_rbi_page, words_of
 from src.models.calendar_exclusion import CalendarExclusion
 from src.models.macro import MACRO_EVENT_KINDS, MacroEvent, MacroIndicator
 from src.models.market_data_provenance import MarketDataProvenance
@@ -34,7 +35,8 @@ from src.models.market_data_provenance import MarketDataProvenance
 logger = structlog.get_logger(__name__)
 
 MOSPI_API = "https://api.mospi.gov.in/api"
-RBI_POLICY_PAGE = "https://www.rbi.org.in/Scripts/Annualpolicy.aspx"
+RBI = "https://www.rbi.org.in"
+RBI_STATEMENTS_PAGE = f"{RBI}/functions/monetary-policy/monetary-policy-statements"
 MONTHS = {
     name: number
     for number, name in enumerate(
@@ -66,7 +68,10 @@ _RESOLUTION = re.compile(
     r"(?P<m1>[A-Z][a-z]+)\s+(?P<d1>\d{1,2})\s*(?:to|-|–)\s*(?:(?P<m2>[A-Z][a-z]+)\s+)?"
     r"(?P<d2>\d{1,2}),\s*(?P<y>\d{4})"
 )
-_HREF = re.compile(r"href=[\"'](https://www\.rbi\.org\.in/[^\"']+)[\"']")
+# A link to a page of RBI's own (the PDF beside each paper is on another of its hosts).
+_PAPER = re.compile(
+    r"<a\b[^>]*?\bhref=[\"'](?P<path>/[^\"'\s]+)[\"'][^>]*>(?P<words>.*?)</a>", re.DOTALL
+)
 
 
 class MacroSourceError(Exception):
@@ -148,27 +153,24 @@ class PolicyMeeting:
 
 
 def policy_meetings(page: str) -> list[PolicyMeeting]:
-    """The MPC resolutions on RBI's Monetary Policy page, each dated the meeting's last day."""
+    """The MPC resolutions on RBI's statements page, each dated the meeting's last day."""
     found: dict[date, PolicyMeeting] = {}
-    for match in _RESOLUTION.finditer(page):
+    for paper in _PAPER.finditer(page):
+        match = _RESOLUTION.search(words_of(paper["words"]))
+        if match is None:
+            continue
         month = MONTHS.get((match.group("m2") or match.group("m1")).lower())
         if month is None:
             continue
         day = date(int(match.group("y")), month, int(match.group("d2")))
-        link = _HREF.search(page, match.end(), match.end() + 600)
         found.setdefault(
-            day,
-            PolicyMeeting(
-                day=day,
-                title=re.sub(r"\s+", " ", match.group(0)).strip()[:160],
-                url=link.group(1) if link else None,
-            ),
+            day, PolicyMeeting(day=day, title=match.group(0)[:160], url=RBI + paper["path"])
         )
     return sorted(found.values(), key=lambda m: m.day)
 
 
 class MacroSources:
-    """MOSPI's API and RBI's policy page."""
+    """MOSPI's API and RBI's policy statements."""
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._client = httpx.AsyncClient(
@@ -230,12 +232,15 @@ class MacroSources:
         return sorted(found.values(), key=lambda r: r.period)
 
     async def policy_meetings(self) -> list[PolicyMeeting]:
-        response = await self._client.get(RBI_POLICY_PAGE)
+        response = await self._client.get(RBI_STATEMENTS_PAGE)
         if response.status_code != 200:
-            raise MacroSourceError(f"RBI answered {response.status_code} for its policy page")
-        if problem := not_rbi_policy_page(response.url.path, response.text):
+            raise MacroSourceError(f"RBI answered {response.status_code} for its policy statements")
+        if problem := not_rbi_page(RBI_STATEMENTS_PAGE, str(response.url), response.text):
             raise MacroSourceError(problem)
-        return policy_meetings(response.text)
+        meetings = policy_meetings(response.text)
+        if not meetings:  # the newest ten papers have the last meeting's resolution among them
+            raise MacroSourceError("RBI's policy statements list no decision that can be read")
+        return meetings
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,8 +318,9 @@ async def refresh_macro(
             )
         ).scalars().first()  # fmt: skip
         if held_event is not None:
-            # A meeting known from the schedule gets its resolution, once RBI has published it.
-            if held_event.source == "rbi" and held_event.title != meeting.title:
+            # A meeting known from the schedule gets its resolution, once RBI has published it, and
+            # one whose page RBI moved gets the new address.
+            if held_event.source == "rbi":
                 held_event.title, held_event.source_url = meeting.title, meeting.url
         elif (meeting.day, "rbi_policy") not in left_out:
             db.add(

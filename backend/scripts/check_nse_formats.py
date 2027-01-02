@@ -61,6 +61,7 @@ MIN_SECTORS = 300
 # NSE shuts for 12 to 16 weekdays a year; CPI and IIP each come out every month, GDP each quarter.
 MIN_HOLIDAYS = 8
 MIN_RELEASES = 20
+MIN_MEETINGS = 4  # RBI must hold at least four policy meetings a year; it holds six
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,13 +129,12 @@ async def run_calendars(
                 lambda payload: len(read_holiday_master(payload).holidays),
                 MIN_HOLIDAYS,
             ),
-            # The page has no schedule on it for a while before RBI publishes the next year's.
             await _one(
                 "RBI's meeting schedule",
                 RBI_POLICY_PAGE,
                 sources.rbi_policy_page,
                 lambda page: len(read_rbi_schedule(page)),
-                0,
+                MIN_MEETINGS,
             ),
             # From a day long past, so that the whole year's releases are counted.
             await _one(

@@ -1,7 +1,8 @@
 """Reading NSE's, RBI's and MOSPI's own calendars (src/data/official_calendars.py).
 
 The fixtures are what the three sites sent on 25 December 2026 (MOSPI's as the PDF reader gives its
-text). A list is taken whole or not at all, so most of these are about lists that must be refused.
+text), and RBI's new website on 2 January 2027. A list is taken whole or not at all, so most of
+these are about lists that must be refused.
 """
 
 import json
@@ -24,7 +25,7 @@ SAVED = Path(__file__).parent / "fixtures" / "calendars"
 MASTER = json.loads((SAVED / "nse_holiday_master_2026.json").read_text(encoding="utf-8"))
 CIRCULARS = json.loads((SAVED / "nse_circulars_december_2026.json").read_text(encoding="utf-8"))
 CIRCULAR_PDF = (SAVED / "nse_holiday_circular_2027.pdf").read_bytes()
-RBI_PAGE = (SAVED / "rbi_policy_page.html").read_text(encoding="utf-8")
+RBI_PAGE = (SAVED / "rbi_monetary_policy_overview.html").read_text(encoding="utf-8")
 MOSPI_TEXT = (SAVED / "mospi_release_calendar_2026_27.txt").read_text(encoding="utf-8")
 
 
@@ -139,16 +140,49 @@ def test_a_policy_decision_is_dated_the_last_day_of_its_meeting():
     assert {c.kind for c in coming} == {"rbi_policy"}
 
 
-def test_a_page_with_no_schedule_has_no_dates_and_a_schedule_that_ends_on_a_weekend_is_refused():
-    assert read_rbi_schedule("<html>Resolutions</html>") == []
-    with pytest.raises(CalendarFormatError, match="a weekend"):
-        read_rbi_schedule(
-            RBI_PAGE.replace("February 3, 4 and 5, 2027", "February 4, 5 and 6, 2027")
-        )
-    with pytest.raises(CalendarFormatError, match="cannot be read"):
-        read_rbi_schedule(
-            RBI_PAGE.replace("February 3, 4 and 5, 2027", "February 25, 4 and 5, 2027")
-        )
+@pytest.mark.parametrize(
+    ("meeting", "day", "first"),
+    [
+        ("September 29, 30 and October 1, 2025", date(2025, 10, 1), "September 29"),
+        ("September 30, October 1 and 2, 2025", date(2025, 10, 2), "September 30"),
+        ("Feb. 3 to 5, 2027", date(2027, 2, 5), "February 3"),
+        ("February&nbsp;3&nbsp;&ndash;&nbsp;5, 2027", date(2027, 2, 5), "February 3"),
+    ],
+)
+def test_a_meeting_may_run_into_the_next_month_or_be_written_as_a_range(meeting, day, first):
+    page = RBI_PAGE.replace("<td>April 6, 7 and 8, 2026</td>", f"<td>{meeting}</td>", 1)
+
+    titles = {c.day: c.title for c in read_rbi_schedule(page)}
+
+    assert titles[day] == f"RBI policy decision (meeting from {first})"
+
+
+@pytest.mark.parametrize(
+    ("meeting", "words"),
+    [
+        ("February 4, 5 and 6, 2027", "a weekend"),
+        ("February 25, 4 and 5, 2027", "cannot be read"),
+        ("February 3, 4 and 25, 2027", "cannot be read"),
+        ("February 3, 4 and 5", "cannot be read"),
+        ("To be announced in week 3, 2027", "cannot be read"),
+        ("3, 4 and 5, 2027", "names no month"),
+        ("February 29, 2027", "is not a date"),
+    ],
+)
+def test_one_meeting_that_does_not_read_refuses_the_whole_schedule(meeting, words):
+    page = RBI_PAGE.replace("<td>February 3, 4 and 5, 2027</td>", f"<td>{meeting}</td>")
+    with pytest.raises(CalendarFormatError, match=words):
+        read_rbi_schedule(page)
+
+
+def test_only_the_table_under_the_headings_own_words_is_the_schedule():
+    """Another item's table is not the schedule, and nor is the copy in the page's own data."""
+    table = RBI_PAGE[RBI_PAGE.index("<table") : RBI_PAGE.index("</table>") + len("</table>")]
+    emptied = RBI_PAGE.replace(table, "")
+    elsewhere = emptied.replace("as amended from time to time.", table)
+    for page in (emptied, elsewhere, "<html>Resolutions</html>"):
+        with pytest.raises(CalendarFormatError, match="no meeting that can be read"):
+            read_rbi_schedule(page)
 
 
 # ---- MOSPI ----

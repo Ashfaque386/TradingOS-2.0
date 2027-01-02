@@ -1,7 +1,7 @@
 """The coming economic dates, read from the people who set them.
 
-- **RBI policy decisions**: the meeting schedule on RBI's Monetary Policy page, a financial year at
-  a time (April to February), put up in March.
+- **RBI policy decisions**: the meeting schedule on RBI's Monetary Policy overview, a financial year
+  at a time (April to February), put up in March.
 - **CPI, IIP and GDP releases**: MOSPI's Advance Release Calendar, a PDF for the financial year,
   brought up to date every month.
 
@@ -59,7 +59,7 @@ async def _apply(
     db: AsyncSession, source: str, coming: list[ComingDate], url: str, today: date
 ) -> list[dict[str, str]]:
     """Brings the coming dates of one source in step with what it lists."""
-    if not coming:  # nothing published for the coming months yet: keep what is there
+    if not coming:  # the year's last date is past and the next year's are not out: nothing to do
         return []
     held = (await db.execute(select(MacroEvent).where(MacroEvent.day >= today))).scalars().all()
     wanted = {(c.day, c.kind): c for c in coming if c.day >= today}

@@ -3,6 +3,7 @@ the three official calendars the way the app does and runs the same parsers; a c
 a refused download only warns. Offline: the files are the copies in tests/fixtures, served by a mock
 transport, so the row floors of the two trimmed ones are lowered for them."""
 
+import re
 from pathlib import Path
 
 import httpx
@@ -66,7 +67,7 @@ async def test_a_refused_download_only_warns(capsys):
 
 CALENDARS = Path(__file__).parent / "fixtures" / "calendars"
 HOLIDAYS = (CALENDARS / "nse_holiday_master_2026.json").read_text(encoding="utf-8")
-RBI = (CALENDARS / "rbi_policy_page.html").read_text(encoding="utf-8")
+RBI = (CALENDARS / "rbi_monetary_policy_overview.html").read_text(encoding="utf-8")
 RELEASES = (CALENDARS / "mospi_release_calendar_2026_27.txt").read_text(encoding="utf-8")
 
 
@@ -99,7 +100,7 @@ async def test_a_calendar_laid_out_differently_fails_and_a_refusal_only_warns(mo
     assert check.report(checks) == 1
 
 
-async def test_rbi_turning_the_check_away_warns_and_a_page_without_a_schedule_does_not(
+async def test_rbi_turning_the_check_away_warns_and_a_schedule_that_reads_as_too_few_fails(
     monkeypatch, capsys
 ):
     monkeypatch.setattr(check, "pdf_text", lambda _content: RELEASES)
@@ -109,8 +110,15 @@ async def test_rbi_turning_the_check_away_warns_and_a_page_without_a_schedule_do
     assert "::warning::RBI's meeting schedule: RBI turned the" in capsys.readouterr().out
 
     none_yet = await check.run_calendars(_sites(rbi="<title>Monetary Policy</title>"))
-    assert [c.outcome for c in none_yet] == ["ok", "ok", "ok"]
-    assert none_yet[1].detail == "0 rows read"
+    assert [c.outcome for c in none_yet] == ["ok", "unreachable", "ok"]
+    assert none_yet[1].detail == "RBI's Monetary Policy page has no meeting schedule on it"
+
+    other = await check.run_calendars(_sites(rbi=RBI.replace("<tr>", "<p>")))
+    only_february = re.sub(r"<tr> <td>\w+ \d, .*, 2026</td></tr>", "", RBI)
+    few = await check.run_calendars(_sites(rbi=only_february))
+    assert (other[1].outcome, few[1].outcome) == ("changed", "changed")
+    assert "no meeting that can be read" in other[1].detail
+    assert "fewer than the 4" in few[1].detail
 
 
 def test_the_live_addresses_are_the_ones_the_app_uses():

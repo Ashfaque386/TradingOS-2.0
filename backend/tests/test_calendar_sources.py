@@ -120,16 +120,17 @@ async def test_nse_may_send_a_request_on_to_its_new_address():
 
 
 async def test_a_site_that_turns_one_request_away_is_asked_again():
-    answers = iter([httpx.Response(403), httpx.Response(200, text="Monetary Policy")])
+    page = "Meeting Schedule of the Monetary Policy Committee"
+    answers = iter([httpx.Response(403), httpx.Response(200, text=page)])
     sources, asked = _sources(lambda r: next(answers), tries=3)
     async with sources:
-        assert await sources.rbi_policy_page() == "Monetary Policy"
-    assert len(asked) == 2
+        assert await sources.rbi_policy_page() == page
+    assert [r.url.path for r in asked] == ["/functions/monetary-policy/overview"] * 2
 
 
 async def test_rbis_home_page_is_not_its_policy_page():
-    """RBI's new website (1 January 2027) sends the old address on to its home page, which names
-    the Monetary Policy in its menu and has no schedule on it."""
+    """RBI's website sends an address it no longer has on to its home page, which names the
+    Monetary Policy in its menu: how the page of the old website went, on 1 January 2027."""
 
     def answer(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/":
@@ -144,11 +145,21 @@ async def test_rbis_home_page_is_not_its_policy_page():
 
 
 async def test_a_refusal_that_looks_like_an_answer_is_a_refusal_and_is_not_asked_again():
-    """RBI's site, since 1 January 2027: 200, and a page that only says "Request Rejected"."""
+    """RBI's site on 1 and 2 January 2027: 200, and a page that only says "Request Rejected"."""
     refusal = "<html><title>Request Rejected</title>The requested URL was rejected.</html>"
     sources, asked = _sources(lambda r: httpx.Response(200, text=refusal), tries=3)
     async with sources:
         with pytest.raises(CalendarSourceError, match="RBI turned the request away"):
+            await sources.rbi_policy_page()
+    assert len(asked) == 1
+
+
+async def test_a_policy_page_without_the_schedule_is_said():
+    """Taken for "nothing new", it would go unnoticed until the dates ran out."""
+    page = "<title>Monetary Policy Department | Overview</title>"
+    sources, asked = _sources(lambda r: httpx.Response(200, text=page), tries=3)
+    async with sources:
+        with pytest.raises(CalendarSourceError, match="has no meeting schedule on it"):
             await sources.rbi_policy_page()
     assert len(asked) == 1
 
