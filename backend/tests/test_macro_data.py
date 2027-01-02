@@ -17,6 +17,7 @@ from src.agents.tools import company_data
 from src.core.roles import Role
 from src.data.macro import (
     MacroRefreshResult,
+    MacroSourceError,
     MacroSources,
     PolicyMeeting,
     cpi_readings,
@@ -169,6 +170,31 @@ async def test_mospi_refusing_is_an_error_the_run_records(db_session_factory):
     async with db_session_factory() as db:
         run = (await db.execute(select(MarketDataProvenance))).scalar_one()
     assert (run.pipeline, run.status) == ("macro_data", "partial")
+
+
+async def test_rbi_turning_the_request_away_is_recorded_and_the_figures_still_come(
+    db_session_factory,
+):
+    refusal = httpx.Response(200, text="<html><title>Request Rejected</title></html>")
+    source = sources(iip={2026: [iip_row(2026, "October", "13.2")]}, rbi=refusal)
+    async with db_session_factory() as db, source:
+        result = await refresh_macro(db, sources=source, today=date(2026, 12, 5))
+
+    assert result.failed == {"rbi": "RBI turned the request away"} and result.readings == 1
+    async with db_session_factory() as db:
+        run = (await db.execute(select(MarketDataProvenance))).scalar_one()
+    assert (run.status, run.error_message) == ("partial", "rbi: RBI turned the request away")
+
+
+async def test_a_resolution_on_rbis_home_page_is_not_read_as_the_policy_page():
+    def moved(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/":
+            return httpx.Response(200, text=RBI_PAGE)
+        return httpx.Response(302, headers={"location": "https://www.rbi.org.in/"})
+
+    async with MacroSources(transport=httpx.MockTransport(moved)) as source:
+        with pytest.raises(MacroSourceError, match="no longer at its address"):
+            await source.policy_meetings()
 
 
 async def _indicators(db_session_factory):

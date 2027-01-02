@@ -18,6 +18,7 @@ from urllib.parse import quote
 import httpx
 
 from src.data.fundamentals import USER_AGENT
+from src.data.official_calendars import not_rbi_policy_page
 
 NSE_HOLIDAY_PAGE = "https://www.nseindia.com/resources/exchange-communication-holidays"
 NSE_HOLIDAY_API = "https://www.nseindia.com/api/holiday-master"
@@ -143,7 +144,10 @@ class CalendarSources:
         return (await self._get("NSE", NSE_CIRCULAR_FILE + name)).content
 
     async def rbi_policy_page(self) -> str:
-        return (await self._get("RBI", RBI_POLICY_PAGE)).text
+        response = await self._get("RBI", RBI_POLICY_PAGE)
+        if problem := not_rbi_policy_page(response.url.path, response.text):
+            raise CalendarSourceError(problem)
+        return response.text
 
     async def mospi_calendar(self) -> tuple[bytes, str]:
         """MOSPI's newest Advance Release Calendar, and its address."""

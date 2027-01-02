@@ -207,6 +207,18 @@ _SCHEDULE_ROW = re.compile(
 )
 
 
+def not_rbi_policy_page(path: str, page: str) -> str | None:
+    """What RBI sent instead of its Monetary Policy page, in words; None when it is that page.
+    `path` is that of the address that answered. Since 1 January 2027, with RBI's new website, the
+    page's address sends a request on to the home page, or answers "Request Rejected"; both come as
+    an ordinary answer (200), and neither is a policy page without a schedule."""
+    if not path.lower().endswith("/annualpolicy.aspx"):
+        return "RBI's Monetary Policy page is no longer at its address"
+    if "Monetary Policy" not in page:
+        return "RBI turned the request away"
+    return None
+
+
 def read_rbi_schedule(page: str) -> list[ComingDate]:
     """The policy decision days in RBI's meeting schedule: the last day of each meeting. Empty when
     the page has no schedule on it (RBI puts the new year's up in March)."""

@@ -99,6 +99,20 @@ async def test_a_calendar_laid_out_differently_fails_and_a_refusal_only_warns(mo
     assert check.report(checks) == 1
 
 
+async def test_rbi_turning_the_check_away_warns_and_a_page_without_a_schedule_does_not(
+    monkeypatch, capsys
+):
+    monkeypatch.setattr(check, "pdf_text", lambda _content: RELEASES)
+    refused = await check.run_calendars(_sites(rbi="<title>Request Rejected</title>"))
+    assert [c.outcome for c in refused] == ["ok", "unreachable", "ok"]
+    assert check.report(refused) == 0
+    assert "::warning::RBI's meeting schedule: RBI turned the" in capsys.readouterr().out
+
+    none_yet = await check.run_calendars(_sites(rbi="<title>Monetary Policy</title>"))
+    assert [c.outcome for c in none_yet] == ["ok", "ok", "ok"]
+    assert none_yet[1].detail == "0 rows read"
+
+
 def test_the_live_addresses_are_the_ones_the_app_uses():
     assert FO_MKTLOTS_URL.startswith("https://nsearchives.nseindia.com/")
     assert TOTAL_MARKET_URL.startswith("https://www.niftyindices.com/")

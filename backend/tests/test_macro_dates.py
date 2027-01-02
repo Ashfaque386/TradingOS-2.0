@@ -4,13 +4,14 @@
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import select
 
 from src.core.config import get_settings
 from src.core.roles import Role
 from src.data import macro_dates
-from src.data.calendar_sources import CalendarSourceError
+from src.data.calendar_sources import CalendarSourceError, CalendarSources
 from src.data.macro import MacroSources, refresh_macro
 from src.data.macro_dates import refresh_dates
 from src.models.audit_log import AuditLog
@@ -100,6 +101,29 @@ async def test_a_page_with_nothing_coming_yet_removes_nothing(db_session_factory
     outcome = await _refresh(db_session_factory, Sites(rbi="<html>No schedule yet</html>"))
 
     assert outcome.changes == [] and outcome.listed["rbi"] == 0
+
+
+async def test_rbi_turning_the_app_away_is_said_and_keeps_its_dates(db_session_factory):
+    """The whole way, from RBI's answer to the agent's line: it read as "nothing to change"."""
+
+    class Refused(Sites):
+        async def rbi_policy_page(self) -> str:
+            refusal = httpx.Response(200, text="<html><title>Request Rejected</title></html>")
+            site = httpx.MockTransport(lambda _request: refusal)
+            async with CalendarSources(site, pause_seconds=0) as sources:
+                return await sources.rbi_policy_page()
+
+    await _refresh(db_session_factory, Sites())
+    held = await _events(db_session_factory)
+
+    outcome = await _refresh(db_session_factory, Refused())
+
+    assert outcome.failed == {"rbi": "RBI turned the request away"}
+    assert outcome.listed == {"mospi": 9} and await _events(db_session_factory) == held
+    assert calendar_jobs.dates_in_words(outcome) == (
+        "Read the coming economic dates from MOSPI: nothing to change. "
+        "Not everything could be read: RBI turned the request away."
+    )
 
 
 async def test_todays_release_stays_when_the_source_no_longer_lists_it(db_session_factory):

@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.data.fundamentals import USER_AGENT
+from src.data.official_calendars import not_rbi_policy_page
 from src.models.calendar_exclusion import CalendarExclusion
 from src.models.macro import MACRO_EVENT_KINDS, MacroEvent, MacroIndicator
 from src.models.market_data_provenance import MarketDataProvenance
@@ -232,6 +233,8 @@ class MacroSources:
         response = await self._client.get(RBI_POLICY_PAGE)
         if response.status_code != 200:
             raise MacroSourceError(f"RBI answered {response.status_code} for its policy page")
+        if problem := not_rbi_policy_page(response.url.path, response.text):
+            raise MacroSourceError(problem)
         return policy_meetings(response.text)
 
 
